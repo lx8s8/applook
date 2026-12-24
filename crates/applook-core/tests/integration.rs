@@ -379,14 +379,15 @@ fn build_sample_aab_manifest_pb() -> Vec<u8> {
     };
     let make_elem = |name: &str, attrs: &[(&str, &str)], children: &[Vec<u8>]| -> Vec<u8> {
         let mut e = Vec::new();
-        pb_bytes(&mut e, 2, name.as_bytes());
+        // AOSP Resources.proto XmlElement: name = 3, attribute = 4, child = 5
+        pb_bytes(&mut e, 3, name.as_bytes());
         for &(k, v) in attrs {
-            pb_bytes(&mut e, 3, &make_attr(k, v));
+            pb_bytes(&mut e, 4, &make_attr(k, v));
         }
         for c in children {
             let mut node = Vec::new();
             pb_bytes(&mut node, 1, c);
-            pb_bytes(&mut e, 4, &node);
+            pb_bytes(&mut e, 5, &node);
         }
         e
     };
@@ -427,7 +428,8 @@ fn build_sample_aab_resources_pb() -> Vec<u8> {
         pb_bytes(&mut val, 4, &item);
         let mut cv = Vec::new();
         pb_bytes(&mut cv, 2, &val);
-        pb_bytes(&mut entry, 5, &cv);
+        // AOSP Resources.proto Entry: config_value = 6
+        pb_bytes(&mut entry, 6, &cv);
         entry
     };
 

@@ -163,29 +163,7 @@ pub fn inspect_aab<R: Read + Seek>(zip: &mut ZipArchive<R>, info: &mut PackageIn
             let name_pair = icon_ref_name
                 .as_ref()
                 .map(|(t, n)| (t.as_str(), n.as_str()));
-            let mut vals = lookup_proto_resources(&pb_res, icon_ref_id, name_pair);
-            vals.sort_by_key(|v| {
-                let is_xml = v
-                    .file_path
-                    .as_deref()
-                    .map_or(true, |p| p.ends_with(".xml"));
-                (is_xml, std::cmp::Reverse(v.density))
-            });
-            for v in vals {
-                if let Some(rel) = v.file_path {
-                    let full = if rel.starts_with("base/") {
-                        rel
-                    } else {
-                        format!("base/{rel}")
-                    };
-                    if let Some(bytes) = read_zip_entry(zip, &full, 8 << 20) {
-                        if is_supported_raster(&bytes) {
-                            info.icon_png_bytes = Some(bytes);
-                            break;
-                        }
-                    }
-                }
-            }
+            info.icon_png_bytes = resolve_aab_icon(zip, &pb_res, icon_ref_id, name_pair, 0);
         }
     }
 
@@ -1109,6 +1087,82 @@ fn resolve_arsc_icon<R: Read + Seek>(
     None
 }
 
+/// 递归解析 AAB 图标资源（优先高密度 PNG/WebP；支持引用别名与 Protobuf Adaptive Icon XML 追踪 foreground）
+fn resolve_aab_icon<R: Read + Seek>(
+    zip: &mut ZipArchive<R>,
+    pb_res: &[u8],
+    target_id: Option<u32>,
+    target_name: Option<(&str, &str)>,
+    depth: u8,
+) -> Option<Vec<u8>> {
+    if depth > 3 {
+        return None;
+    }
+    let mut vals = lookup_proto_resources(pb_res, target_id, target_name);
+    vals.sort_by_key(|v| {
+        let is_xml = v
+            .file_path
+            .as_deref()
+            .map_or(true, |p| p.ends_with(".xml"));
+        let eff_density = if v.density >= 0xFFFE { 0 } else { v.density };
+        (is_xml, std::cmp::Reverse(eff_density))
+    });
+
+    for v in &vals {
+        // 1. 直接文件引用（PNG/WebP 或 Adaptive Icon Protobuf XML）
+        if let Some(rel) = &v.file_path {
+            let full = if rel.starts_with("base/") {
+                rel.clone()
+            } else {
+                format!("base/{rel}")
+            };
+            if let Some(bytes) = read_zip_entry(zip, &full, 8 << 20) {
+                if is_supported_raster(&bytes) {
+                    return Some(bytes);
+                }
+                if full.ends_with(".xml") {
+                    // 解析 AAB 里的 Protobuf Adaptive Icon XML (<adaptive-icon><foreground android:drawable="@..."/>)
+                    if let Some(root) = parse_proto_xml_node(&bytes) {
+                        if let Some(fg_val) = find_proto_foreground_drawable(&root) {
+                            let fg_id = parse_res_id(&fg_val);
+                            let fg_name = parse_res_name(&fg_val);
+                            let fg_pair = fg_name.as_ref().map(|(t, n)| (t.as_str(), n.as_str()));
+                            if let Some(icon) = resolve_aab_icon(zip, pb_res, fg_id, fg_pair, depth + 1) {
+                                return Some(icon);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // 2. 资源别名引用（如 @drawable/app_icon -> @mipmap/ic_launcher）
+        if v.ref_id.is_some() || v.ref_name.is_some() {
+            let ref_pair = v
+                .ref_name
+                .as_deref()
+                .and_then(|s| s.split_once('/'));
+            if let Some(icon) = resolve_aab_icon(zip, pb_res, v.ref_id, ref_pair, depth + 1) {
+                return Some(icon);
+            }
+        }
+    }
+    None
+}
+
+fn find_proto_foreground_drawable(elem: &ProtoXmlElement) -> Option<String> {
+    if elem.name == "foreground" {
+        if let Some(d) = elem.attrs.get("drawable") {
+            return Some(d.clone());
+        }
+    }
+    for c in &elem.children {
+        if let Some(found) = find_proto_foreground_drawable(c) {
+            return Some(found);
+        }
+    }
+    None
+}
+
 fn fallback_android_icon<R: Read + Seek>(
     zip: &mut ZipArchive<R>,
     entries: &[String],
@@ -1122,19 +1176,38 @@ fn fallback_android_icon<R: Read + Seek>(
             .unwrap_or(9)
     };
 
+    // 第一轮：优先匹配标准启动图标命名（兼容 ic_launcher / launcher_icon / app_icon / ic_app）
     let candidate = entries
         .iter()
         .filter(|n| {
             let lower = n.to_ascii_lowercase();
             lower.starts_with(&res_prefix)
                 && (lower.ends_with(".png") || lower.ends_with(".webp"))
-                && (lower.contains("ic_launcher") || lower.contains("app_icon"))
+                && (lower.contains("ic_launcher")
+                    || lower.contains("launcher_icon")
+                    || lower.contains("app_icon")
+                    || lower.contains("ic_app"))
                 && !lower.contains("foreground")
                 && !lower.contains("background")
                 && !lower.contains("monochrome")
         })
         .min_by_key(|n| (density_rank(n), n.contains("round")))
-        .cloned()?;
+        .cloned()
+        // 第二轮：兜底匹配任何 mipmap-* 目录中的高密度图标（兼容自定义文件名与前景位图）
+        .or_else(|| {
+            entries
+                .iter()
+                .filter(|n| {
+                    let lower = n.to_ascii_lowercase();
+                    lower.starts_with(&res_prefix)
+                        && lower.contains("mipmap")
+                        && (lower.ends_with(".png") || lower.ends_with(".webp"))
+                        && !lower.contains("background")
+                        && !lower.contains("monochrome")
+                })
+                .min_by_key(|n| (density_rank(n), n.contains("foreground"), n.contains("round")))
+                .cloned()
+        })?;
 
     let bytes = read_zip_entry(zip, &candidate, 8 << 20)?;
     is_supported_raster(&bytes).then_some(bytes)

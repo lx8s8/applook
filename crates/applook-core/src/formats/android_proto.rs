@@ -1,5 +1,5 @@
 //! Android App Bundle (.aab) 专用的 Protobuf Manifest & ResourceTable 纯 Rust 解码器
-//! 零 protoc 外部依赖，直接按 Wire Format 解析 aapt.pb.XmlNode 与 aapt.pb.ResourceTable。
+//! 严格遵循 AOSP frameworks/base/tools/aapt2/Resources.proto 与 Configuration.proto 官方字段编号。
 
 use std::collections::HashMap;
 
@@ -18,9 +18,12 @@ pub struct ProtoResourceValue {
     pub density: u32,
     pub text: Option<String>,
     pub file_path: Option<String>,
+    /// 若该条目本身是别名引用（如 @drawable/xxx -> @mipmap/ic_launcher），记录指向的资源 ID 或名称
+    pub ref_id: Option<u32>,
+    pub ref_name: Option<String>,
 }
 
-/// 解析 AAB 中 `base/manifest/AndroidManifest.xml` (aapt.pb.XmlNode)
+/// 解析 AAB 中 `base/manifest/AndroidManifest.xml` 或 Adaptive Icon XML (aapt.pb.XmlNode)
 pub fn parse_proto_xml_node(bytes: &[u8]) -> Option<ProtoXmlElement> {
     let mut pos = 0usize;
     while pos < bytes.len() {
@@ -43,13 +46,13 @@ fn parse_proto_xml_element(bytes: &[u8]) -> Option<ProtoXmlElement> {
     while pos < bytes.len() {
         let (field, wire) = read_tag(bytes, &mut pos)?;
         match (field, wire) {
-            // XmlElement.name = 2 (string)
-            (2, 2) => {
+            // XmlElement.name = 3 (AOSP Resources.proto: 1=namespace_declaration, 2=namespace_uri, 3=name, 4=attribute, 5=child)
+            (3, 2) => {
                 let s = read_bytes(bytes, &mut pos)?;
                 elem.name = String::from_utf8_lossy(s).into_owned();
             }
-            // XmlElement.attribute = 3 (repeated XmlAttribute)
-            (3, 2) => {
+            // XmlElement.attribute = 4 (repeated XmlAttribute)
+            (4, 2) => {
                 let sub = read_bytes(bytes, &mut pos)?;
                 if let Some((k, v)) = parse_proto_xml_attr(sub) {
                     if !k.is_empty() {
@@ -57,8 +60,8 @@ fn parse_proto_xml_element(bytes: &[u8]) -> Option<ProtoXmlElement> {
                     }
                 }
             }
-            // XmlElement.child = 4 (repeated XmlNode)
-            (4, 2) => {
+            // XmlElement.child = 5 (repeated XmlNode)
+            (5, 2) => {
                 let sub = read_bytes(bytes, &mut pos)?;
                 if let Some(child) = parse_proto_xml_node(sub) {
                     elem.children.push(child);
@@ -73,22 +76,24 @@ fn parse_proto_xml_element(bytes: &[u8]) -> Option<ProtoXmlElement> {
 fn parse_proto_xml_attr(bytes: &[u8]) -> Option<(String, String)> {
     let mut name = String::new();
     let mut raw_value = String::new();
+    let mut resource_id = 0u32;
     let mut compiled_value: Option<String> = None;
     let mut pos = 0usize;
 
     while pos < bytes.len() {
         let (field, wire) = read_tag(bytes, &mut pos)?;
         match (field, wire) {
-            // XmlAttribute.name = 2
+            // XmlAttribute: 1=namespace_uri, 2=name, 3=value, 4=source, 5=resource_id, 6=compiled_item
             (2, 2) => {
                 name = String::from_utf8_lossy(read_bytes(bytes, &mut pos)?).into_owned();
             }
-            // XmlAttribute.value = 3
             (3, 2) => {
                 raw_value = String::from_utf8_lossy(read_bytes(bytes, &mut pos)?).into_owned();
             }
-            // XmlAttribute.compiled_item = 5 (aapt.pb.Item)
-            (5, 2) => {
+            (5, 0) => {
+                resource_id = read_varint(bytes, &mut pos)? as u32;
+            }
+            (6, 2) => {
                 let sub = read_bytes(bytes, &mut pos)?;
                 compiled_value = parse_proto_item_as_string(sub);
             }
@@ -96,12 +101,42 @@ fn parse_proto_xml_attr(bytes: &[u8]) -> Option<(String, String)> {
         }
     }
 
-    let val = if !raw_value.is_empty() {
-        raw_value
-    } else {
-        compiled_value.unwrap_or_default()
+    // 若属性名被资源混淆或缺失，回退使用标准框架 resource_id 映射
+    if name.is_empty() && resource_id != 0 {
+        if let Some(known) = known_proto_attr(resource_id) {
+            name = known.to_string();
+        }
+    }
+
+    // 优先取 compiled_item（因为 AndroidManifest.xml 的 @mipmap/ic_launcher 在 AAB 里常把精确资源 ID 放在 compiled_item.ref 中）
+    let val = match (compiled_value, raw_value.is_empty()) {
+        (Some(cv), _) if !cv.is_empty() => cv,
+        (_, false) => raw_value,
+        _ => String::new(),
     };
     Some((name, val))
+}
+
+fn known_proto_attr(res_id: u32) -> Option<&'static str> {
+    match res_id {
+        0x01010001 => Some("label"),
+        0x01010002 => Some("icon"),
+        0x01010003 => Some("name"),
+        0x0101000f => Some("debuggable"),
+        0x01010010 => Some("exported"),
+        0x01010014 => Some("drawable"),
+        0x0101020c => Some("minSdkVersion"),
+        0x0101021b => Some("versionCode"),
+        0x0101021c => Some("versionName"),
+        0x01010270 => Some("targetSdkVersion"),
+        0x01010280 => Some("allowBackup"),
+        0x0101028e => Some("required"),
+        0x010104ea => Some("extractNativeLibs"),
+        0x010104ec => Some("usesCleartextTraffic"),
+        0x0101052c => Some("roundIcon"),
+        0x01010572 => Some("compileSdkVersion"),
+        _ => None,
+    }
 }
 
 fn parse_proto_item_as_string(bytes: &[u8]) -> Option<String> {
@@ -109,7 +144,7 @@ fn parse_proto_item_as_string(bytes: &[u8]) -> Option<String> {
     while pos < bytes.len() {
         let (field, wire) = read_tag(bytes, &mut pos)?;
         match (field, wire) {
-            // Item.ref = 1 (Reference { id = 2, name = 3 })
+            // Item.ref = 1 (Reference { type = 1, id = 2, name = 3 })
             (1, 2) => {
                 let sub = read_bytes(bytes, &mut pos)?;
                 if let Some((id, rname)) = parse_proto_reference(sub) {
@@ -121,15 +156,8 @@ fn parse_proto_item_as_string(bytes: &[u8]) -> Option<String> {
                     }
                 }
             }
-            // Item.str = 2 (String { value = 1 })
-            (2, 2) => {
-                let sub = read_bytes(bytes, &mut pos)?;
-                if let Some(s) = parse_single_string_field1(sub) {
-                    return Some(s);
-                }
-            }
-            // Item.raw_str = 3
-            (3, 2) => {
+            // Item.str = 2 / raw_str = 3 / styled_str = 4
+            (2, 2) | (3, 2) | (4, 2) => {
                 let sub = read_bytes(bytes, &mut pos)?;
                 if let Some(s) = parse_single_string_field1(sub) {
                     return Some(s);
@@ -175,12 +203,11 @@ fn parse_proto_primitive(bytes: &[u8]) -> Option<String> {
     while pos < bytes.len() {
         let (field, wire) = read_tag(bytes, &mut pos)?;
         match (field, wire) {
-            // int_decimal_value = 4
-            (4, 0) => return Some(format!("{}", read_varint(bytes, &mut pos)? as i32)),
-            // int_hexadecimal_value = 5
-            (5, 0) => return Some(format!("0x{:x}", read_varint(bytes, &mut pos)? as u32)),
-            // boolean_value = 6
-            (6, 0) => {
+            // AOSP Resources.proto Primitive:
+            // int_decimal_value = 6, int_hexadecimal_value = 7, boolean_value = 8
+            (6, 0) => return Some(format!("{}", read_varint(bytes, &mut pos)? as i32)),
+            (7, 0) => return Some(format!("0x{:x}", read_varint(bytes, &mut pos)? as u32)),
+            (8, 0) => {
                 return Some(
                     if read_varint(bytes, &mut pos)? != 0 {
                         "true"
@@ -208,7 +235,7 @@ fn parse_single_string_field1(bytes: &[u8]) -> Option<String> {
     None
 }
 
-/// 按资源 ID (`0xPPTTIIII`) 或资源名 (`string/app_name`) 从 `base/resources.pb` 查找值
+/// 按资源 ID (`0xPPTTIIII`) 或资源名 (`mipmap/ic_launcher`) 从 `base/resources.pb` 查找值
 pub fn lookup_proto_resources(
     pb: &[u8],
     target_id: Option<u32>,
@@ -224,7 +251,7 @@ pub fn lookup_proto_resources(
         match (field, wire) {
             // ResourceTable.package = 2 (repeated Package)
             (2, 2) => {
-                if let Ok(sub) = read_bytes(pb, &mut pos).ok_or(()) {
+                if let Some(sub) = read_bytes(pb, &mut pos) {
                     scan_pb_package(sub, target_id, target_name, &mut out);
                 }
             }
@@ -368,8 +395,8 @@ fn scan_pb_entry(
                     entry_name = String::from_utf8_lossy(sub).into_owned();
                 }
             }
-            // Entry.config_value = 5 (repeated ConfigValue)
-            (5, 2) => {
+            // AOSP Resources.proto: Entry.config_value = 6 (5 是 overlayable_item)
+            (6, 2) => {
                 if let Some(sub) = read_bytes(entry, &mut pos) {
                     cfg_values.push(sub);
                 }
@@ -400,35 +427,41 @@ fn parse_pb_config_value(bytes: &[u8]) -> Option<ProtoResourceValue> {
     let mut density = 0u32;
     let mut text = None;
     let mut file_path = None;
+    let mut ref_id = None;
+    let mut ref_name = None;
     let mut pos = 0usize;
 
     while pos < bytes.len() {
         let (field, wire) = read_tag(bytes, &mut pos)?;
         match (field, wire) {
-            // ConfigValue.config = 1 (Configuration { locale = 4, density = 14 })
+            // ConfigValue.config = 1
             (1, 2) => {
                 let sub = read_bytes(bytes, &mut pos)?;
                 let (l, d) = parse_pb_configuration(sub);
                 locale = l;
                 density = d;
             }
-            // ConfigValue.value = 2 (Value { item = 4 })
+            // ConfigValue.value = 2
             (2, 2) => {
                 let sub = read_bytes(bytes, &mut pos)?;
-                let (t, f) = parse_pb_value(sub);
+                let (t, f, rid, rname) = parse_pb_value(sub);
                 text = t;
                 file_path = f;
+                ref_id = rid;
+                ref_name = rname;
             }
             _ => skip_field(bytes, &mut pos, wire)?,
         }
     }
 
-    if text.is_some() || file_path.is_some() {
+    if text.is_some() || file_path.is_some() || ref_id.is_some() || ref_name.is_some() {
         Some(ProtoResourceValue {
             locale,
             density,
             text,
             file_path,
+            ref_id,
+            ref_name,
         })
     } else {
         None
@@ -445,12 +478,13 @@ fn parse_pb_configuration(bytes: &[u8]) -> (String, u32) {
             None => break,
         };
         match (field, wire) {
-            (4, 2) => {
+            // AOSP Configuration.proto: locale = 3, density = 18
+            (3, 2) => {
                 if let Some(sub) = read_bytes(bytes, &mut pos) {
                     locale = String::from_utf8_lossy(sub).into_owned();
                 }
             }
-            (14, 0) => {
+            (18, 0) => {
                 if let Some(v) = read_varint(bytes, &mut pos) {
                     density = v as u32;
                 }
@@ -465,7 +499,7 @@ fn parse_pb_configuration(bytes: &[u8]) -> (String, u32) {
     (locale, density)
 }
 
-fn parse_pb_value(bytes: &[u8]) -> (Option<String>, Option<String>) {
+fn parse_pb_value(bytes: &[u8]) -> (Option<String>, Option<String>, Option<u32>, Option<String>) {
     let mut pos = 0usize;
     while pos < bytes.len() {
         let (field, wire) = match read_tag(bytes, &mut pos) {
@@ -473,10 +507,10 @@ fn parse_pb_value(bytes: &[u8]) -> (Option<String>, Option<String>) {
             None => break,
         };
         match (field, wire) {
-            // Value.item = 4 (Item)
+            // Value.item = 4
             (4, 2) => {
                 if let Some(sub) = read_bytes(bytes, &mut pos) {
-                    return parse_pb_item_text_or_file(sub);
+                    return parse_pb_item_payload(sub);
                 }
             }
             _ => {
@@ -486,10 +520,12 @@ fn parse_pb_value(bytes: &[u8]) -> (Option<String>, Option<String>) {
             }
         }
     }
-    (None, None)
+    (None, None, None, None)
 }
 
-fn parse_pb_item_text_or_file(bytes: &[u8]) -> (Option<String>, Option<String>) {
+fn parse_pb_item_payload(
+    bytes: &[u8],
+) -> (Option<String>, Option<String>, Option<u32>, Option<String>) {
     let mut pos = 0usize;
     while pos < bytes.len() {
         let (field, wire) = match read_tag(bytes, &mut pos) {
@@ -497,16 +533,26 @@ fn parse_pb_item_text_or_file(bytes: &[u8]) -> (Option<String>, Option<String>) 
             None => break,
         };
         match (field, wire) {
-            // Item.str = 2 / raw_str = 3
-            (2, 2) | (3, 2) => {
+            // Item.ref = 1
+            (1, 2) => {
                 if let Some(sub) = read_bytes(bytes, &mut pos) {
-                    return (parse_single_string_field1(sub), None);
+                    if let Some((id, rname)) = parse_proto_reference(sub) {
+                        let rid = (id != 0).then_some(id);
+                        let rn = (!rname.is_empty()).then_some(rname);
+                        return (None, None, rid, rn);
+                    }
+                }
+            }
+            // Item.str = 2 / raw_str = 3 / styled_str = 4
+            (2, 2) | (3, 2) | (4, 2) => {
+                if let Some(sub) = read_bytes(bytes, &mut pos) {
+                    return (parse_single_string_field1(sub), None, None, None);
                 }
             }
             // Item.file = 5 (FileReference { path = 1 })
             (5, 2) => {
                 if let Some(sub) = read_bytes(bytes, &mut pos) {
-                    return (None, parse_single_string_field1(sub));
+                    return (None, parse_single_string_field1(sub), None, None);
                 }
             }
             _ => {
@@ -516,7 +562,7 @@ fn parse_pb_item_text_or_file(bytes: &[u8]) -> (Option<String>, Option<String>) 
             }
         }
     }
-    (None, None)
+    (None, None, None, None)
 }
 
 fn read_nested_u32_field1(bytes: &[u8]) -> Option<u32> {
