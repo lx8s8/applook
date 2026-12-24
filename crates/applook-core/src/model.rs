@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 /// 支持的应用包格式枚举
@@ -148,6 +150,30 @@ pub struct DetectedRule {
     pub name: String,
     pub category: String, // Framework / SDK / Packer / Engine / Push / Analytics / Security
     pub source: String,   // 命中的库名、组件名或文件路径
+    /// 关联的规则详情 ID（可在 PackageInfo.rule_details 中查询完整中英文介绍与官网）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule_id: Option<String>,
+}
+
+/// 库 / SDK 规则详情（供预览界面点击弹窗展示，来源为离线 LibChecker-Rules 与内置扩展知识库）
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct RuleDetail {
+    pub id: String,
+    pub label: String,
+    pub category: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dev_team: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description_zh: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description_en: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_link: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contributors: Vec<String>,
+    pub rule_source: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub matched_sources: Vec<String>,
 }
 
 /// 原生动态库条目（Android .so 或 iOS Embedded Framework / .dylib）
@@ -166,6 +192,9 @@ pub struct NativeLibInfo {
     /// 命中的 SDK 规则标签
     pub rule_label: Option<String>,
     pub rule_category: Option<String>,
+    /// 关联的规则详情 ID
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule_id: Option<String>,
 }
 
 /// Android 组件明细（Activity / Service / Receiver / Provider）
@@ -175,6 +204,9 @@ pub struct ComponentInfo {
     pub kind: String, // activity / service / receiver / provider
     pub exported: Option<bool>,
     pub rule_label: Option<String>,
+    /// 关联的规则详情 ID
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule_id: Option<String>,
 }
 
 /// iOS Mach-O 主二进制静态安全体检结果（参考 BinaryExplorer / IPAAuditor）
@@ -252,6 +284,12 @@ pub struct PackageInfo {
     pub tech_tags: Vec<String>,
     /// 识别出的第三方 SDK / 框架 / 加固壳清单
     pub detected_rules: Vec<DetectedRule>,
+    /// 本包命中的库规则详情字典（rule_id -> RuleDetail，供前端点击弹窗展示）
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub rule_details: BTreeMap<String, RuleDetail>,
+    /// 离线规则库版本信息（如 "LibChecker-Rules v51"）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rules_version: Option<String>,
     /// 原生动态库（Android .so 或 iOS Frameworks/*.dylib）明细
     pub native_libs: Vec<NativeLibInfo>,
 
@@ -325,6 +363,8 @@ impl PackageInfo {
             icon_png_bytes: None,
             tech_tags: Vec::new(),
             detected_rules: Vec::new(),
+            rule_details: BTreeMap::new(),
+            rules_version: None,
             native_libs: Vec::new(),
             permissions: Vec::new(),
             features_required: Vec::new(),
@@ -370,7 +410,7 @@ impl PackageInfo {
         }
     }
 
-    /// 去重追加识别出的 SDK / 框架 / 加固规则
+    /// 去重追加识别出的 SDK / 框架 / 加固规则（基础版，不带详情字典）
     pub fn push_detected_rule(&mut self, name: &str, category: &str, source: &str) {
         if !self
             .detected_rules
@@ -381,8 +421,45 @@ impl PackageInfo {
                 name: name.to_string(),
                 category: category.to_string(),
                 source: source.to_string(),
+                rule_id: None,
             });
         }
+    }
+
+    /// 记录带完整详情的规则命中（自动写入 rule_details 字典并合并 matched_sources）
+    pub fn push_rule_detail(&mut self, detail: RuleDetail, matched_source: &str) -> String {
+        let id = detail.id.clone();
+        let name = detail.label.clone();
+        let category = detail.category.clone();
+
+        let entry = self.rule_details.entry(id.clone()).or_insert_with(|| {
+            let mut d = detail;
+            d.matched_sources.clear();
+            d
+        });
+        if !matched_source.is_empty()
+            && !entry.matched_sources.iter().any(|s| s == matched_source)
+            && entry.matched_sources.len() < 32
+        {
+            entry.matched_sources.push(matched_source.to_string());
+        }
+
+        if let Some(existing) = self.detected_rules.iter_mut().find(|r| {
+            r.rule_id.as_deref() == Some(id.as_str())
+                || (r.name == name && r.category == category)
+        }) {
+            if existing.rule_id.is_none() {
+                existing.rule_id = Some(id.clone());
+            }
+        } else {
+            self.detected_rules.push(DetectedRule {
+                name,
+                category,
+                source: matched_source.to_string(),
+                rule_id: Some(id.clone()),
+            });
+        }
+        id
     }
 }
 

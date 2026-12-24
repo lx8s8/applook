@@ -1,4 +1,4 @@
-//! 自适应深浅色 HTML 预览生成器（融合 QLAppBundle + LibChecker + BinaryExplorer 视觉布局，零 JS 依赖）
+//! 自适应深浅色 HTML 预览生成器（融合 QLAppBundle + LibChecker + BinaryExplorer 视觉布局，100% 离线交互弹窗）
 
 use crate::model::{ExpireStatus, KeyValue, PackageInfo};
 
@@ -143,22 +143,36 @@ pub fn render_package_html(info: &PackageInfo, custom_css: Option<&str>) -> Stri
         html.push_str("</section>");
     }
 
-    // 3. 识别出的 SDK / 框架 / 加固特征（LibChecker 风格规则卡片）
+    // 3. 识别出的 SDK / 框架 / 加固特征（LibChecker 风格可点击规则卡片）
     if !info.detected_rules.is_empty() {
-        html.push_str("<section class=\"card\"><h2>识别框架 / SDK / 特征 (");
+        let has_any_detail = info
+            .detected_rules
+            .iter()
+            .any(|r| r.rule_id.as_deref().is_some_and(|id| info.rule_details.contains_key(id)));
+        html.push_str("<section class=\"card\"><div class=\"card-head\"><h2>识别框架 / SDK / 特征 (");
         html.push_str(&info.detected_rules.len().to_string());
-        html.push_str(")</h2><div class=\"rule-grid\">");
+        html.push_str(")</h2>");
+        if has_any_detail {
+            html.push_str("<span class=\"card-hint\">点击条目查看库详情</span>");
+        }
+        html.push_str("</div><div class=\"rule-grid\">");
         for rule in &info.detected_rules {
-            let cat_cls = match rule.category.as_str() {
-                "Packer" => "cat-packer",
-                "Framework" => "cat-framework",
-                "Push" => "cat-push",
-                "Ads" => "cat-ads",
-                "Analytics" => "cat-analytics",
-                "Security" => "cat-security",
-                _ => "cat-sdk",
-            };
-            html.push_str("<div class=\"rule-chip\">");
+            let cat_cls = category_badge_class(&rule.category);
+            let clickable_id = rule
+                .rule_id
+                .as_deref()
+                .filter(|id| info.rule_details.contains_key(*id));
+            if let Some(rid) = clickable_id {
+                html.push_str("<button type=\"button\" class=\"rule-chip rule-clickable\" data-rule-id=\"");
+                html.push_str(&escape_html(rid));
+                html.push_str("\" data-matched=\"");
+                html.push_str(&escape_html(&rule.source));
+                html.push_str("\" title=\"点击查看 ");
+                html.push_str(&escape_html(&rule.name));
+                html.push_str(" 详细信息\">");
+            } else {
+                html.push_str("<div class=\"rule-chip\">");
+            }
             html.push_str("<span class=\"rule-cat ");
             html.push_str(cat_cls);
             html.push_str("\">");
@@ -169,7 +183,12 @@ pub fn render_package_html(info: &PackageInfo, custom_css: Option<&str>) -> Stri
             html.push_str("</span>");
             html.push_str("<span class=\"rule-src\">");
             html.push_str(&escape_html(&rule.source));
-            html.push_str("</span></div>");
+            html.push_str("</span>");
+            if clickable_id.is_some() {
+                html.push_str("<span class=\"info-dot\" aria-hidden=\"true\">ⓘ</span></button>");
+            } else {
+                html.push_str("</div>");
+            }
         }
         html.push_str("</div></section>");
     }
@@ -343,9 +362,23 @@ pub fn render_package_html(info: &PackageInfo, custom_css: Option<&str>) -> Stri
                 }
                 html.push_str("<td>");
                 if let Some(lbl) = &lib.rule_label {
-                    html.push_str("<span class=\"mini-tag\">");
-                    html.push_str(&escape_html(lbl));
-                    html.push_str("</span>");
+                    if let Some(rid) = lib
+                        .rule_id
+                        .as_deref()
+                        .filter(|id| info.rule_details.contains_key(*id))
+                    {
+                        html.push_str("<button type=\"button\" class=\"mini-tag tag-clickable\" data-rule-id=\"");
+                        html.push_str(&escape_html(rid));
+                        html.push_str("\" data-matched=\"");
+                        html.push_str(&escape_html(&lib.name));
+                        html.push_str("\" title=\"点击查看库详情\">");
+                        html.push_str(&escape_html(lbl));
+                        html.push_str(" <span class=\"info-dot\">ⓘ</span></button>");
+                    } else {
+                        html.push_str("<span class=\"mini-tag\">");
+                        html.push_str(&escape_html(lbl));
+                        html.push_str("</span>");
+                    }
                 } else {
                     html.push_str("<span class=\"muted-text\">-</span>");
                 }
@@ -428,9 +461,23 @@ pub fn render_package_html(info: &PackageInfo, custom_css: Option<&str>) -> Stri
                     html.push_str("<span class=\"mini-tag tag-warn\">exported</span> ");
                 }
                 if let Some(lbl) = &comp.rule_label {
-                    html.push_str("<span class=\"mini-tag\">");
-                    html.push_str(&escape_html(lbl));
-                    html.push_str("</span>");
+                    if let Some(rid) = comp
+                        .rule_id
+                        .as_deref()
+                        .filter(|id| info.rule_details.contains_key(*id))
+                    {
+                        html.push_str("<button type=\"button\" class=\"mini-tag tag-clickable\" data-rule-id=\"");
+                        html.push_str(&escape_html(rid));
+                        html.push_str("\" data-matched=\"");
+                        html.push_str(&escape_html(&comp.name));
+                        html.push_str("\" title=\"点击查看库详情\">");
+                        html.push_str(&escape_html(lbl));
+                        html.push_str(" <span class=\"info-dot\">ⓘ</span></button>");
+                    } else {
+                        html.push_str("<span class=\"mini-tag\">");
+                        html.push_str(&escape_html(lbl));
+                        html.push_str("</span>");
+                    }
                 }
                 html.push_str("</td></tr>");
             }
@@ -708,9 +755,41 @@ pub fn render_package_html(info: &PackageInfo, custom_css: Option<&str>) -> Stri
 
     html.push_str("<footer class=\"footer\">AppLook v");
     html.push_str(env!("CARGO_PKG_VERSION"));
-    html.push_str(" · Cross-platform App Package Inspector</footer>");
-    html.push_str("</main></body></html>");
+    html.push_str(" · Cross-platform App Package Inspector");
+    if let Some(rv) = &info.rules_version {
+        html.push_str(" · ");
+        html.push_str(&escape_html(rv));
+    }
+    html.push_str("</footer></main>");
+
+    // 14. 离线库详情弹窗（仅在存在命中的规则详情时注入 JSON 与交互脚本）
+    if !info.rule_details.is_empty() {
+        let json_raw = serde_json::to_string(&info.rule_details).unwrap_or_else(|_| "{}".to_string());
+        // 防止数据中出现 "</script>" 或 "<!--" 破坏内联脚本块
+        let json_safe = json_raw.replace("</", "<\\/").replace("<!--", "<\\!--");
+        html.push_str(RULE_MODAL_HTML);
+        html.push_str("<script id=\"applook-rule-data\" type=\"application/json\">");
+        html.push_str(&json_safe);
+        html.push_str("</script><script>");
+        html.push_str(RULE_MODAL_JS);
+        html.push_str("</script>");
+    }
+
+    html.push_str("</body></html>");
     html
+}
+
+fn category_badge_class(category: &str) -> &'static str {
+    match category {
+        "Packer" => "cat-packer",
+        "Framework" => "cat-framework",
+        "Push" => "cat-push",
+        "Ads" => "cat-ads",
+        "Analytics" => "cat-analytics",
+        "Security" => "cat-security",
+        "Payment" => "cat-payment",
+        _ => "cat-sdk",
+    }
 }
 
 fn push_grid_item(html: &mut String, label: &str, value: &str) {
@@ -917,12 +996,28 @@ body {
 .pill-tech { color: #3b82f6; }
 .pill-danger { color: var(--expired); border-color: var(--expired); }
 
+.card-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; margin-bottom: 8px;
+}
+.card-head h2 { margin: 0 !important; }
+.card-hint { font-size: 11px; color: var(--muted); font-weight: 500; }
+
 .rule-grid { display: flex; flex-wrap: wrap; gap: 8px; }
 .rule-chip {
   display: inline-flex; align-items: center; gap: 6px;
   background: var(--code-bg); border: 1px solid var(--border);
   border-radius: 8px; padding: 4px 9px; font-size: 12px;
+  color: var(--text); font-family: inherit; text-align: left;
 }
+.rule-clickable {
+  cursor: pointer; transition: border-color 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
+}
+.rule-clickable:hover {
+  border-color: #3b82f6; box-shadow: 0 2px 8px rgba(59,130,246,0.16); transform: translateY(-1px);
+}
+.rule-clickable:active { transform: translateY(0); }
+.info-dot { font-size: 11px; color: #3b82f6; opacity: 0.85; font-weight: 600; }
 .rule-cat {
   font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px; color: #fff;
 }
@@ -932,9 +1027,10 @@ body {
 .cat-ads { background: #d97706; }
 .cat-analytics { background: #0891b2; }
 .cat-security { background: #059669; }
+.cat-payment { background: #0d9488; }
 .cat-sdk { background: #4b5563; }
 .rule-name { font-weight: 600; }
-.rule-src { font-size: 11px; color: var(--muted); font-family: ui-monospace, Menlo, monospace; }
+.rule-src { font-size: 11px; color: var(--muted); font-family: ui-monospace, Menlo, monospace; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .alert {
   background: var(--alert-bg); border: 1px solid var(--alert-border); color: var(--alert-text);
@@ -992,9 +1088,78 @@ body {
 .mini-tag {
   display: inline-block; padding: 1px 6px; border-radius: 4px;
   font-size: 10.5px; font-weight: 600; background: var(--code-bg); border: 1px solid var(--border);
+  color: var(--text); font-family: inherit;
+}
+.tag-clickable {
+  cursor: pointer; transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.tag-clickable:hover {
+  border-color: #3b82f6; background: rgba(59,130,246,0.12);
 }
 .tag-warn { color: var(--expiring); border-color: var(--expiring); }
 .muted-text { color: var(--muted); }
+
+/* 离线库详情弹窗（毛玻璃质感，自适应深浅色） */
+.ld-backdrop {
+  position: fixed; inset: 0; z-index: 9999;
+  background: rgba(15, 18, 26, 0.52);
+  backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  display: none; align-items: center; justify-content: center; padding: 18px;
+}
+.ld-backdrop.open { display: flex; }
+.ld-modal {
+  width: 100%; max-width: 540px; max-height: 82vh; overflow-y: auto;
+  background: var(--card); color: var(--text);
+  border: 1px solid var(--border); border-radius: 14px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.36);
+  padding: 18px 20px; display: flex; flex-direction: column; gap: 12px;
+}
+.ld-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.ld-title-wrap { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.ld-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.ld-title { margin: 0; font-size: 17px; font-weight: 700; word-break: break-word; }
+.ld-meta { font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px; }
+.ld-close {
+  border: 1px solid var(--border); background: var(--code-bg); color: var(--muted);
+  border-radius: 8px; width: 28px; height: 28px; cursor: pointer; font-size: 14px;
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+}
+.ld-close:hover { color: var(--text); border-color: #3b82f6; }
+.ld-lang-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ld-section-lbl { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+.ld-lang-tabs { display: inline-flex; gap: 4px; background: var(--code-bg); padding: 2px; border-radius: 7px; border: 1px solid var(--border); }
+.ld-lang-btn {
+  border: none; background: transparent; color: var(--muted); font-size: 11px; font-weight: 600;
+  padding: 2px 8px; border-radius: 5px; cursor: pointer; font-family: inherit;
+}
+.ld-lang-btn.active { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,0.12); }
+.ld-desc {
+  margin: 0; font-size: 13px; line-height: 1.65; white-space: pre-wrap; word-break: break-word;
+  background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px; padding: 11px 13px;
+}
+.ld-sources { display: flex; flex-wrap: wrap; gap: 5px; }
+.ld-src-pill {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px; padding: 2px 7px; border-radius: 5px;
+  background: var(--code-bg); border: 1px solid var(--border); word-break: break-all;
+}
+.ld-src-pill.current { border-color: #3b82f6; color: #3b82f6; font-weight: 600; }
+.ld-footer {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+  padding-top: 10px; border-top: 1px solid var(--border);
+}
+.ld-link-group { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.ld-link {
+  color: #3b82f6; text-decoration: none; font-size: 12px; font-weight: 600;
+  word-break: break-all;
+}
+.ld-link:hover { text-decoration: underline; }
+.ld-copy-btn {
+  border: 1px solid var(--border); background: var(--code-bg); color: var(--text);
+  border-radius: 6px; padding: 3px 9px; font-size: 11px; font-weight: 600; cursor: pointer; font-family: inherit;
+}
+.ld-copy-btn:hover { border-color: #3b82f6; }
+.ld-contrib { font-size: 11px; color: var(--muted); }
 
 .cert-box { padding: 10px; border-radius: 8px; background: var(--code-bg); margin-bottom: 8px; }
 .cert-box:last-child { margin-bottom: 0; }
@@ -1014,4 +1179,198 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
 .status-expiring { color: var(--expiring); }
 .status-expired { color: var(--expired); }
 .footer { text-align: center; font-size: 11px; color: var(--muted); padding: 4px 0 8px; }
+"#;
+
+const RULE_MODAL_HTML: &str = r##"
+<div id="ld-backdrop" class="ld-backdrop" role="dialog" aria-modal="true" aria-labelledby="ld-title">
+  <div class="ld-modal" id="ld-modal">
+    <div class="ld-header">
+      <div class="ld-title-wrap">
+        <div class="ld-title-row">
+          <span id="ld-cat" class="rule-cat cat-sdk">SDK</span>
+          <h3 id="ld-title" class="ld-title"></h3>
+        </div>
+        <div id="ld-meta" class="ld-meta"></div>
+      </div>
+      <button type="button" id="ld-close" class="ld-close" aria-label="关闭">✕</button>
+    </div>
+    <div>
+      <div class="ld-lang-row">
+        <span class="ld-section-lbl">简介说明</span>
+        <div id="ld-lang-tabs" class="ld-lang-tabs" style="display:none;">
+          <button type="button" class="ld-lang-btn active" data-lang="zh">中文</button>
+          <button type="button" class="ld-lang-btn" data-lang="en">EN</button>
+        </div>
+      </div>
+      <p id="ld-desc" class="ld-desc"></p>
+    </div>
+    <div id="ld-sources-wrap" style="display:none;">
+      <div class="ld-section-lbl" style="margin-bottom:6px;">本包命中项</div>
+      <div id="ld-sources" class="ld-sources"></div>
+    </div>
+    <div id="ld-contrib" class="ld-contrib" style="display:none;"></div>
+    <div id="ld-footer" class="ld-footer" style="display:none;">
+      <div class="ld-link-group">
+        <a id="ld-link" class="ld-link" href="#" target="_blank" rel="noopener noreferrer"></a>
+        <button type="button" id="ld-copy" class="ld-copy-btn">复制链接</button>
+      </div>
+    </div>
+  </div>
+</div>
+"##;
+
+const RULE_MODAL_JS: &str = r#"
+(function() {
+  var dataEl = document.getElementById('applook-rule-data');
+  if (!dataEl) return;
+  var rules = {};
+  try { rules = JSON.parse(dataEl.textContent || '{}'); } catch (e) { return; }
+
+  var backdrop = document.getElementById('ld-backdrop');
+  var titleEl = document.getElementById('ld-title');
+  var catEl = document.getElementById('ld-cat');
+  var metaEl = document.getElementById('ld-meta');
+  var descEl = document.getElementById('ld-desc');
+  var langTabs = document.getElementById('ld-lang-tabs');
+  var sourcesWrap = document.getElementById('ld-sources-wrap');
+  var sourcesEl = document.getElementById('ld-sources');
+  var contribEl = document.getElementById('ld-contrib');
+  var footerEl = document.getElementById('ld-footer');
+  var linkEl = document.getElementById('ld-link');
+  var copyBtn = document.getElementById('ld-copy');
+  var closeBtn = document.getElementById('ld-close');
+
+  var currentRule = null;
+  var currentLang = 'zh';
+
+  var catClassMap = {
+    Packer: 'cat-packer', Framework: 'cat-framework', Push: 'cat-push',
+    Ads: 'cat-ads', Analytics: 'cat-analytics', Security: 'cat-security',
+    Payment: 'cat-payment', SDK: 'cat-sdk'
+  };
+
+  function updateDesc() {
+    if (!currentRule) return;
+    var text = currentLang === 'en'
+      ? (currentRule.description_en || currentRule.description_zh)
+      : (currentRule.description_zh || currentRule.description_en);
+    descEl.textContent = text || '该规则来自离线 LibChecker-Rules 规则库，上游暂未收录详细文字说明。';
+    var btns = langTabs.querySelectorAll('.ld-lang-btn');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle('active', btns[i].getAttribute('data-lang') === currentLang);
+    }
+  }
+
+  function openRule(id, matchedSource) {
+    var r = rules[id];
+    if (!r) return;
+    currentRule = r;
+    titleEl.textContent = r.label || id;
+    catEl.textContent = r.category || 'SDK';
+    catEl.className = 'rule-cat ' + (catClassMap[r.category] || 'cat-sdk');
+
+    var metas = [];
+    if (r.dev_team) metas.push('开发团队：' + r.dev_team);
+    if (r.rule_source) metas.push('规则库：' + r.rule_source);
+    metaEl.textContent = metas.join('  ·  ');
+
+    var hasZh = !!(r.description_zh && r.description_zh.trim());
+    var hasEn = !!(r.description_en && r.description_en.trim());
+    currentLang = hasZh ? 'zh' : 'en';
+    langTabs.style.display = (hasZh && hasEn) ? 'inline-flex' : 'none';
+    updateDesc();
+
+    sourcesEl.innerHTML = '';
+    var list = Array.isArray(r.matched_sources) ? r.matched_sources.slice() : [];
+    if (matchedSource && list.indexOf(matchedSource) === -1) list.unshift(matchedSource);
+    if (list.length > 0) {
+      sourcesWrap.style.display = 'block';
+      for (var i = 0; i < list.length; i++) {
+        var sp = document.createElement('span');
+        sp.className = 'ld-src-pill' + (list[i] === matchedSource ? ' current' : '');
+        sp.textContent = list[i];
+        sourcesEl.appendChild(sp);
+      }
+    } else {
+      sourcesWrap.style.display = 'none';
+    }
+
+    if (Array.isArray(r.contributors) && r.contributors.length > 0) {
+      contribEl.style.display = 'block';
+      contribEl.textContent = '规则贡献者：' + r.contributors.join(', ');
+    } else {
+      contribEl.style.display = 'none';
+    }
+
+    if (r.source_link && /^https?:\/\//i.test(r.source_link)) {
+      footerEl.style.display = 'flex';
+      linkEl.href = r.source_link;
+      linkEl.textContent = '🔗 ' + r.source_link;
+      copyBtn.textContent = '复制链接';
+    } else {
+      footerEl.style.display = 'none';
+    }
+
+    backdrop.classList.add('open');
+  }
+
+  function closeModal() {
+    backdrop.classList.remove('open');
+    currentRule = null;
+  }
+
+  document.addEventListener('click', function(ev) {
+    var target = ev.target && ev.target.closest ? ev.target.closest('[data-rule-id]') : null;
+    if (target) {
+      ev.preventDefault();
+      openRule(target.getAttribute('data-rule-id'), target.getAttribute('data-matched') || '');
+      return;
+    }
+    var langBtn = ev.target && ev.target.closest ? ev.target.closest('.ld-lang-btn') : null;
+    if (langBtn) {
+      currentLang = langBtn.getAttribute('data-lang') || 'zh';
+      updateDesc();
+    }
+  });
+
+  closeBtn.addEventListener('click', closeModal);
+  backdrop.addEventListener('click', function(ev) {
+    if (ev.target === backdrop) closeModal();
+  });
+  document.addEventListener('keydown', function(ev) {
+    if (ev.key === 'Escape' && backdrop.classList.contains('open')) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeModal();
+    }
+  });
+
+  copyBtn.addEventListener('click', function() {
+    if (!currentRule || !currentRule.source_link) return;
+    var url = currentRule.source_link;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(function() {
+        copyBtn.textContent = '已复制 ✓';
+      }).catch(function() {
+        fallbackCopy(url);
+      });
+    } else {
+      fallbackCopy(url);
+    }
+  });
+
+  function fallbackCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand('copy');
+      copyBtn.textContent = '已复制 ✓';
+    } catch (e) {}
+    document.body.removeChild(ta);
+  }
+})();
 "#;

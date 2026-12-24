@@ -12,7 +12,10 @@ use super::android_axml::{parse_axml, AxmlEvent};
 use super::android_elf::inspect_elf_header;
 use super::android_proto::{lookup_proto_resources, parse_proto_xml_node, ProtoXmlElement};
 use super::certs::extract_pkcs7_certificates;
-use super::rules::{match_android_component, match_android_native_lib};
+use super::rules::{
+    match_android_component, match_android_native_lib, match_well_known_feature,
+    rules_version_label,
+};
 use super::{read_zip_entry, zip_entry_names, MAX_EMBEDDED_APK_BYTES, MAX_RESOURCE_BYTES};
 use crate::icon::is_supported_raster;
 use crate::model::{
@@ -341,7 +344,19 @@ fn merge_inner_apk_info(dst: &mut PackageInfo, src: PackageInfo) {
     for tag in src.tech_tags {
         dst.push_tech_tag(tag);
     }
+    for (k, v) in src.rule_details {
+        dst.rule_details.entry(k).or_insert(v);
+    }
+    if dst.rules_version.is_none() {
+        dst.rules_version = src.rules_version;
+    }
     for r in src.detected_rules {
+        if let Some(id) = r.rule_id.as_deref() {
+            if let Some(detail) = dst.rule_details.get(id).cloned() {
+                dst.push_rule_detail(detail, &r.source);
+                continue;
+            }
+        }
         dst.push_detected_rule(&r.name, &r.category, &r.source);
     }
     if dst.supported_locales.is_empty() {
@@ -444,16 +459,22 @@ fn analyze_android_native_libs<R: Read + Seek>(
             }
         }
 
-        // 匹配 LibChecker 规则库
+        // 匹配离线全量 LibChecker-Rules 与内置补充规则库
         let mut rule_label = None;
         let mut rule_category = None;
-        if let Some((label, cat)) = match_android_native_lib(so_name) {
-            rule_label = Some(label.to_string());
-            rule_category = Some(cat.to_string());
-            info.push_detected_rule(label, cat, so_name);
+        let mut rule_id = None;
+        if let Some(detail) = match_android_native_lib(so_name) {
+            let label = detail.label.clone();
+            let cat = detail.category.clone();
+            let id = info.push_rule_detail(detail, so_name);
+            info.rules_version = Some(rules_version_label().to_string());
+            rule_label = Some(label.clone());
+            rule_category = Some(cat.clone());
+            rule_id = Some(id);
             if cat == "Packer" {
                 info.push_tech_tag(format!("加固: {label}"));
-                info.warnings.push(format!("检测到商业加固壳特征：{label} ({so_name})"));
+                info.warnings
+                    .push(format!("检测到商业加固壳特征：{label} ({so_name})"));
             } else if cat == "Framework" {
                 info.push_tech_tag(label);
             }
@@ -469,6 +490,7 @@ fn analyze_android_native_libs<R: Read + Seek>(
             alignment_note,
             rule_label,
             rule_category,
+            rule_id,
         });
     }
 
@@ -574,22 +596,33 @@ fn analyze_android_archive_features<R: Read + Seek>(
     }
     if has_compose {
         info.push_tech_tag("Jetpack Compose");
-        info.push_detected_rule("Jetpack Compose", "Framework", "META-INF/androidx.compose.*");
+        if let Some(detail) = match_well_known_feature("jetpack_compose") {
+            info.push_rule_detail(detail, "META-INF/androidx.compose.*");
+            info.rules_version = Some(rules_version_label().to_string());
+        }
     }
     if has_androidx {
         info.push_tech_tag("AndroidX");
     }
     if has_xposed {
         info.push_tech_tag("Xposed Module");
-        info.push_detected_rule("Xposed / LSPosed Module", "Framework", "xposed_init");
+        if let Some(detail) = match_well_known_feature("xposed") {
+            info.push_rule_detail(detail, "xposed_init");
+        }
     }
     if has_flutter_assets {
         info.push_tech_tag("Flutter");
-        info.push_detected_rule("Flutter", "Framework", "flutter_assets/");
+        if let Some(detail) = match_well_known_feature("flutter") {
+            info.push_rule_detail(detail, "flutter_assets/");
+            info.rules_version = Some(rules_version_label().to_string());
+        }
     }
     if has_rn_bundle {
         info.push_tech_tag("React Native");
-        info.push_detected_rule("React Native", "Framework", "index.android.bundle");
+        if let Some(detail) = match_well_known_feature("react_native") {
+            info.push_rule_detail(detail, "index.android.bundle");
+            info.rules_version = Some(rules_version_label().to_string());
+        }
     }
 
     // 读取 Android Gradle Plugin 版本（app-metadata.properties）
@@ -804,10 +837,25 @@ fn record_component(
     exported_attr: Option<&String>,
 ) {
     let exported = exported_attr.map(|v| v == "true");
+    // 兼容 AndroidManifest 中以 "." 开头的相对类名
+    let fqcn = if class_name.starts_with('.') {
+        if let Some(pkg) = info.package_id.as_deref() {
+            format!("{pkg}{class_name}")
+        } else {
+            class_name.to_string()
+        }
+    } else {
+        class_name.to_string()
+    };
+
     let mut rule_label = None;
-    if let Some((label, cat)) = match_android_component(class_name) {
-        rule_label = Some(label.to_string());
-        info.push_detected_rule(label, cat, class_name);
+    let mut rule_id = None;
+    if let Some(detail) = match_android_component(kind, &fqcn) {
+        let label = detail.label.clone();
+        let id = info.push_rule_detail(detail, &fqcn);
+        info.rules_version = Some(rules_version_label().to_string());
+        rule_label = Some(label);
+        rule_id = Some(id);
     }
     // 防止超大型应用几千个组件撑爆预览 JSON，保留前 300 个代表性组件（优先保留带规则/exported 组件）
     if info.components.len() < 300 || rule_label.is_some() || exported == Some(true) {
@@ -816,6 +864,7 @@ fn record_component(
             kind: kind.to_string(),
             exported,
             rule_label,
+            rule_id,
         });
     }
 }

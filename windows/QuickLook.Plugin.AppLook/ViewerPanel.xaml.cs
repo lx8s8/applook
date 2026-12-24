@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -24,6 +26,7 @@ namespace QuickLook.Plugin.AppLook
         private readonly Brush _expiringBrush;
         private readonly Brush _expiredBrush;
         private readonly Brush _techBrush;
+        private Dictionary<string, RuleDetail> _currentRuleDetails;
 
         public ViewerPanel(bool isDark)
         {
@@ -61,6 +64,7 @@ namespace QuickLook.Plugin.AppLook
         public void Render(PackageInfo info)
         {
             RootStack.Children.Clear();
+            _currentRuleDetails = info.RuleDetails ?? new Dictionary<string, RuleDetail>();
 
             // 1. 头部核心卡片（含文件关联快捷按钮）
             RootStack.Children.Add(BuildHeroCard(info));
@@ -92,13 +96,44 @@ namespace QuickLook.Plugin.AppLook
                 RootStack.Children.Add(warnBorder);
             }
 
-            // 3. 识别框架 / SDK / 加固特征（LibChecker 风格）
+            // 3. 识别框架 / SDK / 加固特征（LibChecker 风格可点击芯片，点击弹出离线库详情）
             if (info.DetectedRules?.Count > 0)
             {
-                var ruleRows = info.DetectedRules
-                    .Select(r => new KeyValueItem { Key = $"[{r.Category}] {r.Name}", Value = r.Source })
-                    .ToList();
-                AddKvSection($"识别框架 / SDK / 特征 ({info.DetectedRules.Count})", ruleRows, expanded: true);
+                var card = CreateCard();
+                var header = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+                header.Children.Add(new TextBlock
+                {
+                    Text = $"识别框架 / SDK / 特征 ({info.DetectedRules.Count})".ToUpperInvariant(),
+                    FontSize = 11.5,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = _mutedBrush,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                if (_currentRuleDetails.Count > 0)
+                {
+                    var hint = new TextBlock
+                    {
+                        Text = "点击条目查看库详情",
+                        FontSize = 11,
+                        Foreground = _mutedBrush,
+                        HorizontalAlignment = HorizontalAlignment.Right,
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                    DockPanel.SetDock(hint, Dock.Right);
+                    header.Children.Add(hint);
+                }
+
+                var wrap = new WrapPanel();
+                foreach (var r in info.DetectedRules)
+                {
+                    wrap.Children.Add(BuildRuleChip(r));
+                }
+
+                var sp = new StackPanel();
+                sp.Children.Add(header);
+                sp.Children.Add(wrap);
+                card.Child = sp;
+                RootStack.Children.Add(card);
             }
 
             // 4. 描述与 Archive 备注
@@ -197,20 +232,25 @@ namespace QuickLook.Plugin.AppLook
                     var listStack = new StackPanel { Margin = new Thickness(4, 6, 0, 0) };
                     foreach (var l in libs.Take(150))
                     {
-                        var sdk = string.IsNullOrWhiteSpace(l.RuleLabel) ? "" : $"  [{l.RuleLabel}]";
                         var align = string.IsNullOrWhiteSpace(l.AlignmentNote) ? "" : $"  ({l.AlignmentNote})";
-                        listStack.Children.Add(new TextBox
+                        var row = new WrapPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 0, 2) };
+                        row.Children.Add(new TextBox
                         {
-                            Text = $"• {l.Name}  ·  {l.SizeHuman}{align}{sdk}",
+                            Text = $"• {l.Name}  ·  {l.SizeHuman}{align}",
                             IsReadOnly = true,
                             Background = Brushes.Transparent,
                             BorderThickness = new Thickness(0),
                             Foreground = _textBrush,
                             FontFamily = new FontFamily("Consolas"),
                             FontSize = 11.5,
-                            Margin = new Thickness(0, 1, 0, 1),
+                            VerticalAlignment = VerticalAlignment.Center,
                             TextWrapping = TextWrapping.Wrap
                         });
+                        if (!string.IsNullOrWhiteSpace(l.RuleLabel))
+                        {
+                            row.Children.Add(BuildRuleInlineTag(l.RuleLabel, l.RuleId, l.Name));
+                        }
+                        listStack.Children.Add(row);
                     }
                     subExp.Content = listStack;
                     subBorder.Child = subExp;
@@ -242,13 +282,45 @@ namespace QuickLook.Plugin.AppLook
 
                 if (info.Components?.Count > 0)
                 {
-                    var compLines = info.Components.Select(c =>
+                    var compCard = CreateCard();
+                    var compExp = new Expander
                     {
-                        var exp = c.Exported == true ? " [exported]" : "";
-                        var sdk = string.IsNullOrWhiteSpace(c.RuleLabel) ? "" : $" [{c.RuleLabel}]";
-                        return $"[{c.Kind}] {c.Name}{exp}{sdk}";
-                    }).ToList();
-                    AddListSection($"四大组件明细 ({info.Components.Count})", compLines, expanded: false);
+                        Header = new TextBlock
+                        {
+                            Text = $"四大组件明细 ({info.Components.Count})".ToUpperInvariant(),
+                            FontSize = 11.5,
+                            FontWeight = FontWeights.Bold,
+                            Foreground = _mutedBrush
+                        },
+                        IsExpanded = false,
+                        Foreground = _textBrush
+                    };
+                    var compStack = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+                    foreach (var c in info.Components)
+                    {
+                        var expTxt = c.Exported == true ? " [exported]" : "";
+                        var row = new WrapPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 0, 2) };
+                        row.Children.Add(new TextBox
+                        {
+                            Text = $"• [{c.Kind}] {c.Name}{expTxt}",
+                            IsReadOnly = true,
+                            Background = Brushes.Transparent,
+                            BorderThickness = new Thickness(0),
+                            Foreground = _textBrush,
+                            FontFamily = new FontFamily("Consolas"),
+                            FontSize = 11.5,
+                            VerticalAlignment = VerticalAlignment.Center,
+                            TextWrapping = TextWrapping.Wrap
+                        });
+                        if (!string.IsNullOrWhiteSpace(c.RuleLabel))
+                        {
+                            row.Children.Add(BuildRuleInlineTag(c.RuleLabel, c.RuleId, c.Name));
+                        }
+                        compStack.Children.Add(row);
+                    }
+                    compExp.Content = compStack;
+                    compCard.Child = compExp;
+                    RootStack.Children.Add(compCard);
                 }
             }
 
@@ -678,6 +750,352 @@ namespace QuickLook.Plugin.AppLook
             "Windows" => "#0284C7",
             _ => "#64748B"
         };
+
+        private static string CategoryColor(string category) => category switch
+        {
+            "Packer" => "#DC2626",
+            "Framework" => "#2563EB",
+            "Push" => "#7C3AED",
+            "Ads" => "#D97706",
+            "Analytics" => "#0891B2",
+            "Security" => "#059669",
+            "Payment" => "#0D9488",
+            _ => "#4B5563"
+        };
+
+        private UIElement BuildRuleChip(DetectedRule rule)
+        {
+            var hasDetail = !string.IsNullOrWhiteSpace(rule.RuleId)
+                && _currentRuleDetails != null
+                && _currentRuleDetails.ContainsKey(rule.RuleId);
+
+            var inner = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            inner.Children.Add(new Border
+            {
+                Background = BrushFromHex(CategoryColor(rule.Category)),
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(5, 1, 5, 1),
+                Margin = new Thickness(0, 0, 6, 0),
+                Child = new TextBlock
+                {
+                    Text = rule.Category ?? "SDK",
+                    Foreground = Brushes.White,
+                    FontSize = 10,
+                    FontWeight = FontWeights.Bold
+                }
+            });
+            inner.Children.Add(new TextBlock
+            {
+                Text = rule.Name ?? "",
+                Foreground = _textBrush,
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(0, 0, 6, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            if (!string.IsNullOrWhiteSpace(rule.Source))
+            {
+                inner.Children.Add(new TextBlock
+                {
+                    Text = rule.Source,
+                    Foreground = _mutedBrush,
+                    FontFamily = new FontFamily("Consolas"),
+                    FontSize = 11,
+                    MaxWidth = 220,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+            }
+            if (hasDetail)
+            {
+                inner.Children.Add(new TextBlock
+                {
+                    Text = " ⓘ",
+                    Foreground = _techBrush,
+                    FontSize = 11.5,
+                    FontWeight = FontWeights.Bold,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+            }
+
+            if (!hasDetail)
+            {
+                return new Border
+                {
+                    Background = _pillBrush,
+                    BorderBrush = _borderBrush,
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(8),
+                    Padding = new Thickness(8, 4, 8, 4),
+                    Margin = new Thickness(0, 0, 8, 6),
+                    Child = inner
+                };
+            }
+
+            var btn = new Button
+            {
+                Content = inner,
+                Background = _pillBrush,
+                BorderBrush = _borderBrush,
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(8, 4, 8, 4),
+                Margin = new Thickness(0, 0, 8, 6),
+                Cursor = Cursors.Hand,
+                ToolTip = $"点击查看 {rule.Name} 详细说明"
+            };
+            var rid = rule.RuleId;
+            var src = rule.Source;
+            btn.Click += (_, __) => ShowRuleDetailWindow(rid, src);
+            return btn;
+        }
+
+        private UIElement BuildRuleInlineTag(string label, string ruleId, string matchedSource)
+        {
+            var hasDetail = !string.IsNullOrWhiteSpace(ruleId)
+                && _currentRuleDetails != null
+                && _currentRuleDetails.ContainsKey(ruleId);
+            if (!hasDetail)
+            {
+                return new Border
+                {
+                    Background = _pillBrush,
+                    BorderBrush = _borderBrush,
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(4),
+                    Padding = new Thickness(6, 1, 6, 1),
+                    Margin = new Thickness(6, 0, 0, 0),
+                    Child = new TextBlock { Text = label, Foreground = _textBrush, FontSize = 10.5, FontWeight = FontWeights.SemiBold }
+                };
+            }
+
+            var btn = new Button
+            {
+                Content = label + " ⓘ",
+                Background = _pillBrush,
+                Foreground = _techBrush,
+                BorderBrush = _borderBrush,
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(6, 1, 6, 1),
+                Margin = new Thickness(6, 0, 0, 0),
+                FontSize = 10.5,
+                FontWeight = FontWeights.SemiBold,
+                Cursor = Cursors.Hand,
+                ToolTip = $"点击查看 {label} 详细说明"
+            };
+            btn.Click += (_, __) => ShowRuleDetailWindow(ruleId, matchedSource);
+            return btn;
+        }
+
+        private void ShowRuleDetailWindow(string ruleId, string matchedSource)
+        {
+            if (_currentRuleDetails == null || !_currentRuleDetails.TryGetValue(ruleId, out var detail))
+                return;
+
+            var dlg = new Window
+            {
+                Title = $"{detail.Label} · 库详情",
+                Width = 520,
+                SizeToContent = SizeToContent.Height,
+                MaxHeight = 620,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                ResizeMode = ResizeMode.NoResize,
+                Background = _cardBrush,
+                Foreground = _textBrush,
+                FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI")
+            };
+            var owner = Window.GetWindow(this);
+            if (owner != null) dlg.Owner = owner;
+
+            var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            var root = new StackPanel { Margin = new Thickness(20) };
+
+            // 头部徽章与名称
+            var titleRow = new WrapPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 6) };
+            titleRow.Children.Add(BuildBadge(detail.Category ?? "SDK", CategoryColor(detail.Category)));
+            titleRow.Children.Add(new TextBlock
+            {
+                Text = detail.Label ?? ruleId,
+                FontSize = 17,
+                FontWeight = FontWeights.Bold,
+                Foreground = _textBrush,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextWrapping = TextWrapping.Wrap
+            });
+            root.Children.Add(titleRow);
+
+            var metaParts = new List<string>();
+            if (!string.IsNullOrWhiteSpace(detail.DevTeam)) metaParts.Add("开发团队：" + detail.DevTeam);
+            if (!string.IsNullOrWhiteSpace(detail.RuleSource)) metaParts.Add("规则库：" + detail.RuleSource);
+            if (metaParts.Count > 0)
+            {
+                root.Children.Add(new TextBlock
+                {
+                    Text = string.Join("  ·  ", metaParts),
+                    Foreground = _mutedBrush,
+                    FontSize = 12,
+                    Margin = new Thickness(0, 0, 0, 12),
+                    TextWrapping = TextWrapping.Wrap
+                });
+            }
+
+            // 中英文简介正文
+            var descText = !string.IsNullOrWhiteSpace(detail.DescriptionZh)
+                ? detail.DescriptionZh
+                : (!string.IsNullOrWhiteSpace(detail.DescriptionEn)
+                    ? detail.DescriptionEn
+                    : "该规则来自离线 LibChecker-Rules 规则库，上游暂未收录详细文字说明。");
+
+            var descBox = new TextBox
+            {
+                Text = descText,
+                IsReadOnly = true,
+                Background = _pillBrush,
+                BorderBrush = _borderBrush,
+                BorderThickness = new Thickness(1),
+                Foreground = _textBrush,
+                Padding = new Thickness(10),
+                FontSize = 13,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 10)
+            };
+            root.Children.Add(descBox);
+
+            if (!string.IsNullOrWhiteSpace(detail.DescriptionZh) && !string.IsNullOrWhiteSpace(detail.DescriptionEn))
+            {
+                var enExp = new Expander
+                {
+                    Header = new TextBlock { Text = "English Description", FontSize = 11.5, Foreground = _mutedBrush },
+                    IsExpanded = false,
+                    Margin = new Thickness(0, 0, 0, 10)
+                };
+                enExp.Content = new TextBox
+                {
+                    Text = detail.DescriptionEn,
+                    IsReadOnly = true,
+                    Background = _pillBrush,
+                    BorderBrush = _borderBrush,
+                    BorderThickness = new Thickness(1),
+                    Foreground = _textBrush,
+                    Padding = new Thickness(8),
+                    FontSize = 12,
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 6, 0, 0)
+                };
+                root.Children.Add(enExp);
+            }
+
+            // 本包命中来源
+            var sources = new List<string>();
+            if (!string.IsNullOrWhiteSpace(matchedSource)) sources.Add(matchedSource);
+            if (detail.MatchedSources != null)
+            {
+                foreach (var s in detail.MatchedSources)
+                {
+                    if (!string.IsNullOrWhiteSpace(s) && !sources.Contains(s))
+                        sources.Add(s);
+                }
+            }
+            if (sources.Count > 0)
+            {
+                root.Children.Add(new TextBlock
+                {
+                    Text = "本包命中项",
+                    FontSize = 11,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = _mutedBrush,
+                    Margin = new Thickness(0, 2, 0, 4)
+                });
+                root.Children.Add(new TextBox
+                {
+                    Text = string.Join("\n", sources),
+                    IsReadOnly = true,
+                    Background = _pillBrush,
+                    BorderBrush = _borderBrush,
+                    BorderThickness = new Thickness(1),
+                    Foreground = _textBrush,
+                    FontFamily = new FontFamily("Consolas"),
+                    FontSize = 11.5,
+                    Padding = new Thickness(8),
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 0, 0, 10)
+                });
+            }
+
+            if (detail.Contributors?.Count > 0)
+            {
+                root.Children.Add(new TextBlock
+                {
+                    Text = "规则贡献者：" + string.Join(", ", detail.Contributors),
+                    Foreground = _mutedBrush,
+                    FontSize = 11.5,
+                    Margin = new Thickness(0, 0, 0, 10),
+                    TextWrapping = TextWrapping.Wrap
+                });
+            }
+
+            // 底部按钮栏（官网链接 + 复制 + 关闭）
+            var btnBar = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 6, 0, 0)
+            };
+            if (!string.IsNullOrWhiteSpace(detail.SourceLink)
+                && (detail.SourceLink.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                    || detail.SourceLink.StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
+            {
+                var url = detail.SourceLink;
+                var openBtn = new Button
+                {
+                    Content = "打开项目官网",
+                    Padding = new Thickness(12, 5, 12, 5),
+                    Margin = new Thickness(0, 0, 8, 0),
+                    Cursor = Cursors.Hand
+                };
+                openBtn.Click += (_, __) =>
+                {
+                    try
+                    {
+                        Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                    }
+                    catch { }
+                };
+                btnBar.Children.Add(openBtn);
+
+                var copyBtn = new Button
+                {
+                    Content = "复制链接",
+                    Padding = new Thickness(12, 5, 12, 5),
+                    Margin = new Thickness(0, 0, 8, 0),
+                    Cursor = Cursors.Hand
+                };
+                copyBtn.Click += (_, __) =>
+                {
+                    try
+                    {
+                        Clipboard.SetText(url);
+                        copyBtn.Content = "已复制 ✓";
+                    }
+                    catch { }
+                };
+                btnBar.Children.Add(copyBtn);
+            }
+
+            var closeBtn = new Button
+            {
+                Content = "关闭",
+                IsCancel = true,
+                Padding = new Thickness(14, 5, 14, 5),
+                Cursor = Cursors.Hand
+            };
+            closeBtn.Click += (_, __) => dlg.Close();
+            btnBar.Children.Add(closeBtn);
+            root.Children.Add(btnBar);
+
+            scroll.Content = root;
+            dlg.Content = scroll;
+            dlg.ShowDialog();
+        }
 
         private static Brush BrushFromHex(string hex)
         {

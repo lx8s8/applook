@@ -510,19 +510,28 @@ fn test_apk_libchecker_features_and_ffi() {
     assert_eq!(info.agp_version.as_deref(), Some("8.7.2"));
     assert_eq!(info.native_libs.len(), 2);
 
-    // 验证 ELF 16KB 对齐检测（libmmkv=16KB true, libflutter=4KB false）
+    // 验证 ELF 16KB 对齐检测（libmmkv=16KB true, libflutter=4KB false）及离线 LibChecker-Rules 详情
     let mmkv = info.native_libs.iter().find(|l| l.name == "libmmkv.so").unwrap();
     assert_eq!(mmkv.page_16kb_aligned, Some(true));
-    assert_eq!(mmkv.rule_label.as_deref(), Some("Tencent MMKV"));
+    assert!(mmkv.rule_label.as_deref().unwrap_or("").contains("MMKV"));
+    let mmkv_rid = mmkv.rule_id.as_deref().expect("MMKV 应绑定规则详情 ID");
+    let mmkv_detail = info.rule_details.get(mmkv_rid).expect("rule_details 应包含 MMKV 详情");
+    assert!(mmkv_detail.description_zh.is_some() || mmkv_detail.description_en.is_some());
+    assert!(mmkv_detail.source_link.as_deref().unwrap_or("").contains("http"));
+
     let flutter = info.native_libs.iter().find(|l| l.name == "libflutter.so").unwrap();
     assert_eq!(flutter.page_16kb_aligned, Some(false));
     assert_eq!(flutter.rule_label.as_deref(), Some("Flutter"));
     assert!(info.page_16kb_summary.as_deref().unwrap().contains("1/2"));
+    assert!(info.rules_version.as_deref().unwrap_or("").contains("LibChecker-Rules"));
 
     // 验证组件明细 + exported + FCM 规则匹配
     assert_eq!(info.components.len(), 2);
     assert!(info.components.iter().any(|c| c.name == ".MainActivity" && c.exported == Some(true)));
-    assert!(info.detected_rules.iter().any(|r| r.name.contains("Firebase Cloud Messaging")));
+    assert!(info
+        .detected_rules
+        .iter()
+        .any(|r| r.name.contains("Firebase") || r.name.contains("FCM")));
     assert!(info.tech_tags.iter().any(|t| t == "Kotlin"));
     assert!(info.tech_tags.iter().any(|t| t == "Jetpack Compose"));
     assert!(info.tech_tags.iter().any(|t| t == "Pure 64-bit"));
@@ -552,10 +561,12 @@ fn test_apk_libchecker_features_and_ffi() {
         let html_ptr = applook_core::ffi::applook_render_html(cpath.as_ptr(), std::ptr::null());
         assert!(!html_ptr.is_null());
         let html = CStr::from_ptr(html_ptr).to_str().unwrap();
-        assert!(html.contains("Tencent MMKV"));
+        assert!(html.contains("MMKV"));
         assert!(html.contains("Jetpack Compose"));
         assert!(html.contains("abi-group"));
         assert!(html.contains("arm64-v8a"));
+        assert!(html.contains("applook-rule-data"));
+        assert!(html.contains("ld-backdrop"));
         applook_core::ffi::applook_free_string(html_ptr);
     }
 

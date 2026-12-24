@@ -8,7 +8,7 @@ use serde_json::Value;
 use zip::ZipArchive;
 
 use super::android_elf::inspect_elf_header;
-use super::rules::match_android_native_lib;
+use super::rules::{match_android_native_lib, rules_version_label};
 use super::{read_zip_entry, zip_entry_names};
 use crate::icon::is_supported_raster;
 use crate::model::{format_bytes, KeyValue, NativeLibInfo, PackageInfo};
@@ -55,10 +55,15 @@ pub fn inspect_hap<R: Read + Seek>(zip: &mut ZipArchive<R>, info: &mut PackageIn
                     }
                     let mut rule_label = None;
                     let mut rule_category = None;
-                    if let Some((label, cat)) = match_android_native_lib(lib_name) {
-                        rule_label = Some(label.to_string());
-                        rule_category = Some(cat.to_string());
-                        info.push_detected_rule(label, cat, e);
+                    let mut rule_id = None;
+                    if let Some(detail) = match_android_native_lib(lib_name) {
+                        let label = detail.label.clone();
+                        let cat = detail.category.clone();
+                        let id = info.push_rule_detail(detail, e);
+                        info.rules_version = Some(rules_version_label().to_string());
+                        rule_label = Some(label);
+                        rule_category = Some(cat);
+                        rule_id = Some(id);
                     }
                     info.native_libs.push(NativeLibInfo {
                         name: lib_name.to_string(),
@@ -70,6 +75,7 @@ pub fn inspect_hap<R: Read + Seek>(zip: &mut ZipArchive<R>, info: &mut PackageIn
                         alignment_note: align_note,
                         rule_label,
                         rule_category,
+                        rule_id,
                     });
                 }
             }

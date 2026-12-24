@@ -121,7 +121,11 @@ namespace QuickLook.Plugin.AppLook
                 if (string.IsNullOrWhiteSpace(json))
                     return null;
 
-                var serializer = new DataContractJsonSerializer(typeof(PackageInfo));
+                var settings = new DataContractJsonSerializerSettings
+                {
+                    UseSimpleDictionaryFormat = true
+                };
+                var serializer = new DataContractJsonSerializer(typeof(PackageInfo), settings);
                 using var ms = new MemoryStream(Encoding.UTF8.GetBytes(json));
                 return serializer.ReadObject(ms) as PackageInfo;
             }

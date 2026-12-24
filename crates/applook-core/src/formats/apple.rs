@@ -282,9 +282,14 @@ fn apply_macho_analysis(macho: crate::model::MachoAnalysis, info: &mut PackageIn
     // 匹配 Mach-O 链接库中的第三方框架（如 @rpath/Flutter.framework/Flutter）
     for dylib in &macho.linked_dylibs {
         if dylib.starts_with("@rpath/") || dylib.starts_with("@executable_path/") {
-            if let Some(seg) = dylib.split('/').rfind(|s| s.ends_with(".framework") || s.ends_with(".dylib")) {
-                if let Some((label, cat)) = match_ios_framework(seg) {
-                    info.push_detected_rule(label, cat, seg);
+            if let Some(seg) = dylib
+                .split('/')
+                .rfind(|s| s.ends_with(".framework") || s.ends_with(".dylib"))
+            {
+                if let Some(detail) = match_ios_framework(seg) {
+                    let label = detail.label.clone();
+                    let cat = detail.category.clone();
+                    info.push_rule_detail(detail, seg);
                     if cat == "Framework" {
                         info.push_tech_tag(label);
                     }
@@ -336,15 +341,24 @@ fn push_ios_framework_entry(info: &mut PackageInfo, name: &str, size: u64) {
     };
     let mut rule_label = None;
     let mut rule_category = None;
-    if let Some((label, cat)) = match_ios_framework(name) {
-        rule_label = Some(label.to_string());
-        rule_category = Some(cat.to_string());
-        info.push_detected_rule(label, cat, name);
+    let mut rule_id = None;
+    if let Some(detail) = match_ios_framework(name) {
+        let label = detail.label.clone();
+        let cat = detail.category.clone();
+        let id = info.push_rule_detail(detail, name);
+        rule_label = Some(label.clone());
+        rule_category = Some(cat.clone());
+        rule_id = Some(id);
         if cat == "Framework" {
-            info.push_tech_tag(label);
+            info.push_tech_tag(label.clone());
         }
-        if cat == "Security" && (name.to_ascii_lowercase().contains("frida") || name.to_ascii_lowercase().contains("substrate") || name.to_ascii_lowercase().contains("ellekit")) {
-            info.warnings.push(format!("检测到注入动态库：{label} ({name})"));
+        if cat == "Security"
+            && (name.to_ascii_lowercase().contains("frida")
+                || name.to_ascii_lowercase().contains("substrate")
+                || name.to_ascii_lowercase().contains("ellekit"))
+        {
+            info.warnings
+                .push(format!("检测到注入动态库：{label} ({name})"));
         }
     }
     info.native_libs.push(NativeLibInfo {
@@ -357,6 +371,7 @@ fn push_ios_framework_entry(info: &mut PackageInfo, name: &str, size: u64) {
         alignment_note: None,
         rule_label,
         rule_category,
+        rule_id,
     });
 }
 

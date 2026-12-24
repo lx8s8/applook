@@ -19,6 +19,22 @@ namespace QuickLook.Plugin.AppLook
         [DataMember(Name = "name")] public string Name { get; set; }
         [DataMember(Name = "category")] public string Category { get; set; }
         [DataMember(Name = "source")] public string Source { get; set; }
+        [DataMember(Name = "rule_id")] public string RuleId { get; set; }
+    }
+
+    [DataContract]
+    public sealed class RuleDetail
+    {
+        [DataMember(Name = "id")] public string Id { get; set; }
+        [DataMember(Name = "label")] public string Label { get; set; }
+        [DataMember(Name = "category")] public string Category { get; set; }
+        [DataMember(Name = "dev_team")] public string DevTeam { get; set; }
+        [DataMember(Name = "description_zh")] public string DescriptionZh { get; set; }
+        [DataMember(Name = "description_en")] public string DescriptionEn { get; set; }
+        [DataMember(Name = "source_link")] public string SourceLink { get; set; }
+        [DataMember(Name = "contributors")] public List<string> Contributors { get; set; }
+        [DataMember(Name = "rule_source")] public string RuleSource { get; set; }
+        [DataMember(Name = "matched_sources")] public List<string> MatchedSources { get; set; }
     }
 
     [DataContract]
@@ -32,6 +48,7 @@ namespace QuickLook.Plugin.AppLook
         [DataMember(Name = "page_16kb_aligned")] public bool? Page16kbAligned { get; set; }
         [DataMember(Name = "alignment_note")] public string AlignmentNote { get; set; }
         [DataMember(Name = "rule_label")] public string RuleLabel { get; set; }
+        [DataMember(Name = "rule_id")] public string RuleId { get; set; }
     }
 
     [DataContract]
@@ -41,6 +58,7 @@ namespace QuickLook.Plugin.AppLook
         [DataMember(Name = "kind")] public string Kind { get; set; }
         [DataMember(Name = "exported")] public bool? Exported { get; set; }
         [DataMember(Name = "rule_label")] public string RuleLabel { get; set; }
+        [DataMember(Name = "rule_id")] public string RuleId { get; set; }
     }
 
     [DataContract]
@@ -147,6 +165,8 @@ namespace QuickLook.Plugin.AppLook
 
         [DataMember(Name = "tech_tags")] public List<string> TechTags { get; set; }
         [DataMember(Name = "detected_rules")] public List<DetectedRule> DetectedRules { get; set; }
+        [DataMember(Name = "rule_details")] public Dictionary<string, RuleDetail> RuleDetails { get; set; }
+        [DataMember(Name = "rules_version")] public string RulesVersion { get; set; }
         [DataMember(Name = "native_libs")] public List<NativeLibInfo> NativeLibs { get; set; }
 
         [DataMember(Name = "permissions")] public List<string> Permissions { get; set; }
