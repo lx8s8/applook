@@ -16,6 +16,25 @@ namespace QuickLook.Plugin.AppLook
         private static bool _loaded;
         private static readonly object LoadLock = new object();
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SYSTEM_INFO
+        {
+            public ushort wProcessorArchitecture;
+            public ushort wReserved;
+            public uint dwPageSize;
+            public IntPtr lpMinimumApplicationAddress;
+            public IntPtr lpMaximumApplicationAddress;
+            public IntPtr dwActiveProcessorMask;
+            public uint dwNumberOfProcessors;
+            public uint dwProcessorType;
+            public uint dwAllocationGranularity;
+            public ushort wProcessorLevel;
+            public ushort wProcessorRevision;
+        }
+
+        [DllImport("kernel32.dll")]
+        private static extern void GetSystemInfo(out SYSTEM_INFO lpSystemInfo);
+
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern IntPtr LoadLibrary(string lpFileName);
 
@@ -29,6 +48,21 @@ namespace QuickLook.Plugin.AppLook
         private static extern void applook_free_string(IntPtr ptr);
 
         /// <summary>
+        /// 获取当前进程指令集对应的 native 子目录名（兼容 .NET Framework 4.6.2，无 RuntimeInformation 依赖）
+        /// </summary>
+        private static string CurrentArchFolder()
+        {
+            GetSystemInfo(out var si);
+            // PROCESSOR_ARCHITECTURE_ARM64 = 12, PROCESSOR_ARCHITECTURE_AMD64 = 9, INTEL = 0
+            return si.wProcessorArchitecture switch
+            {
+                12 => "arm64",
+                9 => "x64",
+                _ => IntPtr.Size == 8 ? "x64" : "x86"
+            };
+        }
+
+        /// <summary>
         /// 按当前进程架构预加载 native/x64 或 native/arm64 下的 applook_core.dll
         /// </summary>
         public static void EnsureLoaded()
@@ -38,12 +72,7 @@ namespace QuickLook.Plugin.AppLook
             {
                 if (_loaded) return;
                 var asmDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? AppDomain.CurrentDomain.BaseDirectory;
-                var archFolder = RuntimeInformation.ProcessArchitecture switch
-                {
-                    Architecture.Arm64 => "arm64",
-                    Architecture.X64 => "x64",
-                    _ => "x86"
-                };
+                var archFolder = CurrentArchFolder();
 
                 var candidates = new[]
                 {

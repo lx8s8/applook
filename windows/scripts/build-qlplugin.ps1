@@ -24,7 +24,9 @@ function Build-RustDll([string]$TargetTriple, [string]$ArchName) {
     Push-Location $RootDir
     try {
         cargo build --release -p applook-core --target $TargetTriple
+        if ($LASTEXITCODE -ne 0) { throw "cargo build ($TargetTriple) 失败，退出码: $LASTEXITCODE" }
         $dllSrc = Join-Path $RootDir "target\$TargetTriple\release\applook_core.dll"
+        if (-not (Test-Path $dllSrc)) { throw "未找到生成的 DLL: $dllSrc" }
         $archOut = Join-Path $NativeDir $ArchName
         New-Item -ItemType Directory -Force -Path $archOut | Out-Null
         Copy-Item $dllSrc (Join-Path $archOut "applook_core.dll") -Force
@@ -42,6 +44,7 @@ if ($Arch -eq "arm64" -or $Arch -eq "both") {
 
 Write-Host "==> 编译 WPF 插件 (QuickLook.Plugin.AppLook)" -ForegroundColor Cyan
 dotnet build (Join-Path $ProjDir "QuickLook.Plugin.AppLook.csproj") -c Release
+if ($LASTEXITCODE -ne 0) { throw "dotnet build 失败，退出码: $LASTEXITCODE" }
 
 $OutDir = Join-Path $ProjDir "bin\Release"
 $StageDir = Join-Path $DistDir "stage"
@@ -50,11 +53,18 @@ New-Item -ItemType Directory -Force -Path $StageDir | Out-Null
 
 # 复制产物，剔除 QuickLook 宿主已自带的 QuickLook.Common.dll 与调试符号
 Get-ChildItem -Path $OutDir | Where-Object {
-    $_.Name -notin @("QuickLook.Common.dll", "QuickLook.Common.pdb", "QuickLook.Plugin.AppLook.pdb") -and
+    $_.Name -notin @("QuickLook.Common.dll", "QuickLook.Common.pdb", "QuickLook.Plugin.AppLook.pdb", "QuickLook.Plugin.Metadata.Base.config", "native") -and
     $_.Extension -notin @(".pdb", ".xml")
 } | ForEach-Object {
     Copy-Item $_.FullName -Destination $StageDir -Recurse -Force
 }
+
+# 显式放入标准插件元数据与全部架构的 Rust 原生 DLL
+Copy-Item (Join-Path $ProjDir "QuickLook.Plugin.Metadata.Base.config") (Join-Path $StageDir "QuickLook.Plugin.Metadata.config") -Force
+Copy-Item $NativeDir -Destination $StageDir -Recurse -Force
+
+Write-Host "==> 即将打包的文件清单:" -ForegroundColor Cyan
+Get-ChildItem -Path $StageDir -Recurse -File | ForEach-Object { Write-Host "  $($_.FullName.Substring($StageDir.Length + 1)) ($($_.Length) bytes)" }
 
 $ZipPath = Join-Path $DistDir "QuickLook.Plugin.AppLook.zip"
 $PluginPath = Join-Path $DistDir "QuickLook.Plugin.AppLook.qlplugin"
@@ -62,6 +72,7 @@ if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
 if (Test-Path $PluginPath) { Remove-Item $PluginPath -Force }
 
 Compress-Archive -Path "$StageDir\*" -DestinationPath $ZipPath -Force
+if (-not (Test-Path $ZipPath)) { throw "打包失败，未生成 $ZipPath" }
 Move-Item $ZipPath $PluginPath -Force
 Remove-Item $StageDir -Recurse -Force
 

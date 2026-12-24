@@ -8,13 +8,13 @@
     <PlatformTarget>AnyCPU</PlatformTarget>
     <Nullable>disable</Nullable>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <Version>0.1.0.0</Version>
+    <Version>0.2.0.0</Version>
     <Authors>AppLook Contributors</Authors>
     <Description>Cross-platform App Package Preview Plugin for QL-Win/QuickLook &amp; RustyFiles</Description>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="QuickLook.Common" Version="1.0.0" />
+    <PackageReference Include="QuickLook.Common" Version="4.5.0" />
   </ItemGroup>
 
   <ItemGroup>
