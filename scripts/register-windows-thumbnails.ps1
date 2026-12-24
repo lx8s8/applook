@@ -1,11 +1,3 @@
-﻿<#
-.SYNOPSIS
-  注册或卸载 AppLook Windows 资源管理器 / RustyFiles 缩略图扩展（免管理员权限，HKCU 每用户注册）
-
-.EXAMPLE
-  .\register-windows-thumbnails.ps1
-  .\register-windows-thumbnails.ps1 -Unregister
-#>
 param(
     [string]$DllPath = "",
     [switch]$Unregister
@@ -17,7 +9,10 @@ $ThumbIid = "{E357FCCD-A995-4576-B01F-234630154E96}"
 $Extensions = @(".apk", ".aab", ".apkm", ".apks", ".xapk", ".aar", ".ipa", ".tipa", ".hap", ".hsp", ".deb", ".msix", ".appx", ".msixbundle", ".appxbundle", ".nupkg")
 
 $isZh = [System.Globalization.CultureInfo]::CurrentUICulture.Name.StartsWith("zh", [System.StringComparison]::OrdinalIgnoreCase)
-function Say([string]$zh, [string]$en) { if ($isZh) { Write-Host $zh } else { Write-Host $en } }
+function T([string]$s) { [regex]::Unescape($s) }
+function Say([string]$zh, [string]$en) {
+    if ($isZh) { Write-Host $zh } else { Write-Host $en }
+}
 
 Add-Type -TypeDefinition @"
 using System;
@@ -40,7 +35,7 @@ if ($Unregister) {
     }
     Remove-Item -Path "HKCU:\Software\Classes\CLSID\$Clsid" -Recurse -Force -ErrorAction SilentlyContinue
     [AppLookShellNotify]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)
-    Say "✓ 已卸载 AppLook Windows 缩略图扩展并刷新图标缓存。" "✓ AppLook Windows Thumbnail Extension unregistered."
+    Say (T '\u2713 \u5df2\u5378\u8f7d AppLook Windows \u7f29\u7565\u56fe\u6269\u5c55\u5e76\u5237\u65b0\u56fe\u6807\u7f13\u5b58\u3002') "OK: AppLook Windows Thumbnail Extension unregistered."
     exit 0
 }
 
@@ -50,7 +45,7 @@ if ([string]::IsNullOrWhiteSpace($DllPath)) {
     $cand2 = Join-Path $PSScriptRoot "applook_thumb.dll"
     if (Test-Path $cand1) { $DllPath = $cand1 }
     elseif (Test-Path $cand2) { $DllPath = $cand2 }
-    else { throw "未找到 applook_thumb DLL，请通过 -DllPath 指定路径" }
+    else { throw "applook_thumb DLL not found; specify path via -DllPath" }
 }
 
 $ResolvedDll = (Resolve-Path $DllPath).Path
@@ -59,7 +54,6 @@ New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 $DestDll = Join-Path $InstallDir "applook_thumb.dll"
 Copy-Item -Path $ResolvedDll -Destination $DestDll -Force
 
-# 注册 HKCU COM CLSID（InprocServer32，ThreadingModel=Apartment，支持 dllhost 进程隔离）
 $ClsidKey = "HKCU:\Software\Classes\CLSID\$Clsid"
 New-Item -Path $ClsidKey -Force | Out-Null
 Set-ItemProperty -Path $ClsidKey -Name "(default)" -Value "AppLook Package Thumbnail Provider"
@@ -75,7 +69,6 @@ foreach ($ext in $Extensions) {
     Set-ItemProperty -Path $extKey -Name "(default)" -Value $Clsid
 }
 
-# 刷新 Windows Shell 文件关联与缩略图缓存
 [AppLookShellNotify]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)
-Say "✓ 已为 $($Extensions.Count) 种应用包注册缩略图扩展：$DestDll" "✓ Registered AppLook Thumbnail Provider for $($Extensions.Count) formats: $DestDll"
-Say "提示：若资源管理器已有旧图标缓存，重启一次 Explorer 或刷新文件夹即可看到带角标的高清应用图标。" "Tip: Refresh the folder (or restart Explorer once) to see package thumbnails with format badges."
+Say ((T '\u2713 \u5df2\u4e3a ') + $Extensions.Count + (T ' \u79cd\u5e94\u7528\u5305\u6ce8\u518c\u7f29\u7565\u56fe\u6269\u5c55\uff1a') + $DestDll) ("OK: Registered AppLook Thumbnail Provider for " + $Extensions.Count + " formats: " + $DestDll)
+Say (T '\u63d0\u793a\uff1a\u82e5\u8d44\u6e90\u7ba1\u7406\u5668\u5df2\u6709\u65e7\u56fe\u6807\u7f13\u5b58\uff0c\u91cd\u542f\u4e00\u6b21 Explorer \u6216\u5237\u65b0\u6587\u4ef6\u5939\u5373\u53ef\u770b\u5230\u5e26\u89d2\u6807\u7684\u9ad8\u6e05\u5e94\u7528\u56fe\u6807\u3002') "Tip: Refresh the folder (or restart Explorer once) to see package thumbnails with format badges."
