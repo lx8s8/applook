@@ -156,14 +156,18 @@ fn scan_package_for_entry(
                 let entry_count = read_u32(tchunk, 12).unwrap_or(0);
                 let entries_start = read_u32(tchunk, 16).unwrap_or(0) as usize;
 
-                // ResTable_config 从 offset 20 开始
+                // ResTable_config 从 offset 20 开始（依据 AOSP ResourceTypes.h）：
+                // +0..+4 (20..24): size
+                // +4..+8 (24..28): imsi (mcc/mnc)
+                // +8..+12 (28..32): locale (language[2], country[2])
+                // +12 (32): orientation, +13 (33): touchscreen, +14..+16 (34..36): density
                 let language = if tchunk.len() >= 30 {
                     [tchunk[28], tchunk[29]]
                 } else {
                     [0, 0]
                 };
-                let density = if tchunk.len() >= 38 {
-                    read_u16(tchunk, 36).unwrap_or(0)
+                let density = if tchunk.len() >= 36 {
+                    read_u16(tchunk, 34).unwrap_or(0)
                 } else {
                     0
                 };
