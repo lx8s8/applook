@@ -29,6 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace
 
   build-macos:
@@ -39,8 +40,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - name: Install XcodeGen
-        run: brew install xcodegen
+      - uses: Swatinem/rust-cache@v2
+      - name: Install XcodeGen (Prebuilt Universal)
+        run: |
+          curl -fsSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen_pkg
+          sudo /tmp/xcodegen_pkg/xcodegen/install.sh /usr/local
+          rm -rf /tmp/xcodegen.zip /tmp/xcodegen_pkg
+          xcodegen --version
       - name: Build Universal AppLook.app
         run: UNIVERSAL=1 ./macos/scripts/build.sh
       - name: Verify Universal Binaries
@@ -65,6 +72,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc,aarch64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
