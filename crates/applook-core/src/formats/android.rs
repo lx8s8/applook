@@ -1,0 +1,910 @@
+//! Android 生态应用包解析器：支持 APK / APK.1 / AAB / APKM / APKS / XAPK
+
+use std::collections::{BTreeSet, HashMap};
+use std::io::{Cursor, Read, Seek};
+use std::path::Path;
+
+use zip::ZipArchive;
+
+use super::android_arsc::{extract_locales, lookup_resource_values};
+use super::android_axml::{parse_axml, AxmlEvent};
+use super::android_proto::{lookup_proto_resources, parse_proto_xml_node, ProtoXmlElement};
+use super::certs::extract_pkcs7_certificates;
+use super::{read_zip_entry, zip_entry_names, MAX_EMBEDDED_APK_BYTES, MAX_RESOURCE_BYTES};
+use crate::icon::is_supported_raster;
+use crate::model::{KeyValue, PackageInfo, PackageKind};
+
+/// 解析标准 APK（及 `.apk.1`）
+pub fn inspect_apk<R: Read + Seek>(
+    zip: &mut ZipArchive<R>,
+    raw_file_tail: Option<&[u8]>,
+    info: &mut PackageInfo,
+) {
+    // 1. 解析二进制 AndroidManifest.xml
+    let mut label_ref: Option<u32> = None;
+    let mut icon_refs: Vec<u32> = Vec::new();
+    let mut min_sdk: Option<String> = None;
+    let mut target_sdk: Option<String> = None;
+    let mut compile_sdk: Option<String> = None;
+
+    if let Some(manifest_bytes) = read_zip_entry(zip, "AndroidManifest.xml", MAX_RESOURCE_BYTES) {
+        if let Some(events) = parse_axml(&manifest_bytes) {
+            extract_manifest_from_axml(
+                &events,
+                info,
+                &mut label_ref,
+                &mut icon_refs,
+                &mut min_sdk,
+                &mut target_sdk,
+                &mut compile_sdk,
+            );
+        } else {
+            info.warnings
+                .push("AndroidManifest.xml 二进制解析失败（可能经过加固或非标准压缩）".to_string());
+        }
+    } else {
+        info.warnings
+            .push("包内未找到 AndroidManifest.xml".to_string());
+    }
+
+    apply_android_sdks(info, min_sdk, target_sdk, compile_sdk);
+
+    // 2. 读取 resources.arsc 解析真实多语言应用名、语言列表与高密度图标
+    let arsc = read_zip_entry(zip, "resources.arsc", MAX_RESOURCE_BYTES);
+    if let Some(arsc_bytes) = &arsc {
+        if info.app_name.is_none() {
+            if let Some(id) = label_ref {
+                info.app_name = pick_best_arsc_string(arsc_bytes, id);
+            }
+        }
+        let locales = extract_locales(arsc_bytes);
+        if !locales.is_empty() {
+            info.supported_locales = locales;
+        }
+        for &id in &icon_refs {
+            if let Some(icon_bytes) = resolve_arsc_icon(zip, arsc_bytes, id, 0) {
+                info.icon_png_bytes = Some(icon_bytes);
+                break;
+            }
+        }
+    }
+
+    // 3. 扫描 ZIP 目录：ABI 架构、兜底图标、v1 签名证书
+    let entries = zip_entry_names(zip);
+    collect_android_abis(&entries, "", info);
+
+    if info.icon_png_bytes.is_none() {
+        info.icon_png_bytes = fallback_android_icon(zip, &entries, "");
+    }
+
+    // 4. 探测签名方案与提取证书
+    detect_apk_signatures(zip, &entries, raw_file_tail, info);
+}
+
+/// 解析 Android App Bundle (`.aab`)
+pub fn inspect_aab<R: Read + Seek>(zip: &mut ZipArchive<R>, info: &mut PackageInfo) {
+    let entries = zip_entry_names(zip);
+
+    // 收集动态功能模块名（所有含 `<module>/manifest/AndroidManifest.xml` 的顶层目录）
+    let mut modules = BTreeSet::new();
+    for name in &entries {
+        if let Some(prefix) = name.strip_suffix("/manifest/AndroidManifest.xml") {
+            if !prefix.contains('/') {
+                modules.insert(prefix.to_string());
+            }
+        }
+    }
+    info.split_modules = modules.into_iter().collect();
+
+    // 1. 解析 Protobuf 编码的 base/manifest/AndroidManifest.xml
+    let mut label_ref_id: Option<u32> = None;
+    let mut label_ref_name: Option<(String, String)> = None;
+    let mut icon_ref_id: Option<u32> = None;
+    let mut icon_ref_name: Option<(String, String)> = None;
+    let mut min_sdk: Option<String> = None;
+    let mut target_sdk: Option<String> = None;
+    let mut compile_sdk: Option<String> = None;
+
+    if let Some(pb_manifest) =
+        read_zip_entry(zip, "base/manifest/AndroidManifest.xml", MAX_RESOURCE_BYTES)
+    {
+        if let Some(root) = parse_proto_xml_node(&pb_manifest) {
+            extract_manifest_from_proto(
+                &root,
+                info,
+                &mut label_ref_id,
+                &mut label_ref_name,
+                &mut icon_ref_id,
+                &mut icon_ref_name,
+                &mut min_sdk,
+                &mut target_sdk,
+                &mut compile_sdk,
+            );
+        } else {
+            info.warnings
+                .push("base/manifest/AndroidManifest.xml Protobuf 解析失败".to_string());
+        }
+    } else {
+        info.warnings
+            .push("AAB 包内未找到 base/manifest/AndroidManifest.xml".to_string());
+    }
+
+    apply_android_sdks(info, min_sdk, target_sdk, compile_sdk);
+
+    // 2. 解析 base/resources.pb 获取应用名与高密度图标路径
+    if let Some(pb_res) = read_zip_entry(zip, "base/resources.pb", MAX_RESOURCE_BYTES) {
+        if info.app_name.is_none() && (label_ref_id.is_some() || label_ref_name.is_some()) {
+            let name_pair = label_ref_name
+                .as_ref()
+                .map(|(t, n)| (t.as_str(), n.as_str()));
+            let vals = lookup_proto_resources(&pb_res, label_ref_id, name_pair);
+            // 优先默认空 locale，其次英文/中文
+            info.app_name = vals
+                .into_iter()
+                .filter_map(|v| Some((v.locale, v.text?)))
+                .min_by_key(|(loc, _)| match loc.as_str() {
+                    "" => 0,
+                    "zh" | "zh-CN" => 1,
+                    "en" => 2,
+                    _ => 3,
+                })
+                .map(|(_, s)| s);
+        }
+
+        if icon_ref_id.is_some() || icon_ref_name.is_some() {
+            let name_pair = icon_ref_name
+                .as_ref()
+                .map(|(t, n)| (t.as_str(), n.as_str()));
+            let mut vals = lookup_proto_resources(&pb_res, icon_ref_id, name_pair);
+            vals.sort_by_key(|v| {
+                let is_xml = v
+                    .file_path
+                    .as_deref()
+                    .map_or(true, |p| p.ends_with(".xml"));
+                (is_xml, std::cmp::Reverse(v.density))
+            });
+            for v in vals {
+                if let Some(rel) = v.file_path {
+                    let full = if rel.starts_with("base/") {
+                        rel
+                    } else {
+                        format!("base/{rel}")
+                    };
+                    if let Some(bytes) = read_zip_entry(zip, &full, 8 << 20) {
+                        if is_supported_raster(&bytes) {
+                            info.icon_png_bytes = Some(bytes);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. 收集 AAB 架构与兜底图标
+    collect_android_abis(&entries, "base/", info);
+    if info.icon_png_bytes.is_none() {
+        info.icon_png_bytes = fallback_android_icon(zip, &entries, "base/");
+    }
+
+    // 4. 检测 JAR 签名证书（如果 AAB 已用 jarsigner 签名）
+    detect_apk_signatures(zip, &entries, None, info);
+}
+
+/// 解析 Android 分包容器（`.apkm` / `.apks` / `.xapk`）
+pub fn inspect_split_bundle<R: Read + Seek>(zip: &mut ZipArchive<R>, info: &mut PackageInfo) {
+    let entries = zip_entry_names(zip);
+
+    // 列出内嵌 APK 分包
+    let mut inner_apks: Vec<String> = entries
+        .iter()
+        .filter(|n| n.to_ascii_lowercase().ends_with(".apk"))
+        .cloned()
+        .collect();
+    inner_apks.sort();
+    info.split_apks = inner_apks.clone();
+
+    // 1. 解析 APKM 的 info.json 或 XAPK 的 manifest.json
+    if let Some(json_bytes) = read_zip_entry(zip, "info.json", 4 << 20)
+        .or_else(|| read_zip_entry(zip, "manifest.json", 4 << 20))
+    {
+        if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&json_bytes) {
+            if let Some(name) = val
+                .get("app_name")
+                .or_else(|| val.get("name"))
+                .and_then(|v| v.as_str())
+            {
+                info.app_name = Some(name.to_string());
+            }
+            if let Some(pkg) = val
+                .get("pname")
+                .or_else(|| val.get("package_name"))
+                .and_then(|v| v.as_str())
+            {
+                info.package_id = Some(pkg.to_string());
+            }
+            if let Some(vn) = val
+                .get("release_version")
+                .or_else(|| val.get("version_name"))
+                .and_then(|v| v.as_str())
+            {
+                info.version_name = Some(vn.to_string());
+            }
+            if let Some(vc) = val.get("versioncode").or_else(|| val.get("version_code")) {
+                if let Some(s) = vc.as_str() {
+                    info.version_code = Some(s.to_string());
+                } else if let Some(n) = vc.as_i64() {
+                    info.version_code = Some(n.to_string());
+                }
+            }
+            if let Some(min_api) = val
+                .get("min_api")
+                .or_else(|| val.get("min_sdk_version"))
+                .and_then(|v| v.as_str().map(|s| s.to_string()).or_else(|| v.as_i64().map(|n| n.to_string())))
+            {
+                info.min_os = Some(format_android_sdk(&min_api));
+            }
+            if let Some(arches) = val.get("arches").and_then(|v| v.as_array()) {
+                for a in arches {
+                    if let Some(s) = a.as_str() {
+                        if !info.architectures.iter().any(|x| x == s) {
+                            info.architectures.push(s.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. XAPK / APKM 顶层往往直接放有 icon.png
+    for icon_name in ["icon.png", "icon.webp"] {
+        if let Some(bytes) = read_zip_entry(zip, icon_name, 4 << 20) {
+            if is_supported_raster(&bytes) {
+                info.icon_png_bytes = Some(bytes);
+                break;
+            }
+        }
+    }
+
+    // 3. 寻找内层主 base.apk 并深度解析 Manifest、权限与签名（受内存上限保护）
+    let primary_apk = inner_apks
+        .iter()
+        .find(|n| {
+            let lower = n.to_ascii_lowercase();
+            lower == "base.apk" || lower.ends_with("/base.apk")
+        })
+        .or_else(|| {
+            inner_apks
+                .iter()
+                .find(|n| !n.to_ascii_lowercase().contains("split_config"))
+        })
+        .or_else(|| inner_apks.first())
+        .cloned();
+
+    if let Some(apk_name) = primary_apk {
+        if let Some(apk_bytes) = read_zip_entry(zip, &apk_name, MAX_EMBEDDED_APK_BYTES) {
+            let tail_start = apk_bytes.len().saturating_sub(256 * 1024);
+            let tail = &apk_bytes[tail_start..];
+            if let Ok(mut inner_zip) = ZipArchive::new(Cursor::new(&apk_bytes)) {
+                let mut inner_info = PackageInfo::new(
+                    PackageKind::Apk,
+                    apk_name.clone(),
+                    apk_name,
+                    apk_bytes.len() as u64,
+                );
+                inspect_apk(&mut inner_zip, Some(tail), &mut inner_info);
+                merge_inner_apk_info(info, inner_info);
+            }
+        } else {
+            info.extra_fields.push(KeyValue {
+                key: "Primary APK".to_string(),
+                value: format!("{apk_name} (exceeds in-memory preview limit)"),
+            });
+        }
+    }
+
+    // 补充从 split_config.*.apk 文件名推导出的 ABI 架构
+    for name in &inner_apks {
+        let lower = name.to_ascii_lowercase();
+        for abi in ["arm64_v8a", "armeabi_v7a", "x86_64", "x86"] {
+            if lower.contains(abi) {
+                let normalized = abi.replace('_', "-");
+                if !info.architectures.iter().any(|x| x == &normalized) {
+                    info.architectures.push(normalized);
+                }
+            }
+        }
+    }
+}
+
+fn merge_inner_apk_info(dst: &mut PackageInfo, src: PackageInfo) {
+    if dst.app_name.is_none() {
+        dst.app_name = src.app_name;
+    }
+    if dst.package_id.is_none() {
+        dst.package_id = src.package_id;
+    }
+    if dst.version_name.is_none() {
+        dst.version_name = src.version_name;
+    }
+    if dst.version_code.is_none() {
+        dst.version_code = src.version_code;
+    }
+    if dst.min_os.is_none() {
+        dst.min_os = src.min_os;
+    }
+    if dst.target_os.is_none() {
+        dst.target_os = src.target_os;
+    }
+    if dst.compile_sdk.is_none() {
+        dst.compile_sdk = src.compile_sdk;
+    }
+    if dst.icon_png_bytes.is_none() {
+        dst.icon_png_bytes = src.icon_png_bytes;
+    }
+    for abi in src.architectures {
+        if !dst.architectures.iter().any(|x| x == &abi) {
+            dst.architectures.push(abi);
+        }
+    }
+    if dst.supported_locales.is_empty() {
+        dst.supported_locales = src.supported_locales;
+    }
+    dst.permissions = src.permissions;
+    dst.features_required = src.features_required;
+    dst.features_optional = src.features_optional;
+    dst.launch_activity = src.launch_activity;
+    dst.activities_count = src.activities_count;
+    dst.services_count = src.services_count;
+    dst.receivers_count = src.receivers_count;
+    dst.providers_count = src.providers_count;
+    dst.debuggable = src.debuggable;
+    dst.signature_schemes = src.signature_schemes;
+    dst.certificates = src.certificates;
+}
+
+fn extract_manifest_from_axml(
+    events: &[AxmlEvent],
+    info: &mut PackageInfo,
+    label_ref: &mut Option<u32>,
+    icon_refs: &mut Vec<u32>,
+    min_sdk: &mut Option<String>,
+    target_sdk: &mut Option<String>,
+    compile_sdk: &mut Option<String>,
+) {
+    let mut perms = BTreeSet::new();
+    let mut req_features = BTreeSet::new();
+    let mut opt_features = BTreeSet::new();
+
+    // 追踪当前 activity 及其 intent-filter 是否同时含 MAIN + LAUNCHER
+    let mut current_activity: Option<String> = None;
+    let mut in_intent_filter = false;
+    let mut has_main = false;
+    let mut has_launcher = false;
+
+    for ev in events {
+        match ev {
+            AxmlEvent::StartElement { name, attrs } => match name.as_str() {
+                "manifest" => {
+                    if let Some(pkg) = attrs.get("package") {
+                        info.package_id = Some(pkg.clone());
+                    }
+                    if let Some(vn) = attrs.get("versionName") {
+                        if !vn.starts_with('@') {
+                            info.version_name = Some(vn.clone());
+                        }
+                    }
+                    if let Some(vc) = attrs.get("versionCode") {
+                        info.version_code = Some(vc.clone());
+                    }
+                    if let Some(cs) = attrs.get("compileSdkVersion") {
+                        *compile_sdk = Some(cs.clone());
+                    }
+                }
+                "uses-sdk" => {
+                    if let Some(v) = attrs.get("minSdkVersion") {
+                        *min_sdk = Some(v.clone());
+                    }
+                    if let Some(v) = attrs.get("targetSdkVersion") {
+                        *target_sdk = Some(v.clone());
+                    }
+                }
+                "uses-permission" | "uses-permission-sdk-23" => {
+                    if let Some(p) = attrs.get("name") {
+                        perms.insert(p.clone());
+                    }
+                }
+                "uses-feature" => {
+                    let feat = attrs
+                        .get("name")
+                        .cloned()
+                        .or_else(|| attrs.get("glEsVersion").map(|g| format!("OpenGL ES {g}")));
+                    if let Some(f) = feat {
+                        let required = attrs.get("required").map(|s| s != "false").unwrap_or(true);
+                        if required {
+                            req_features.insert(f);
+                        } else {
+                            opt_features.insert(f);
+                        }
+                    }
+                }
+                "application" => {
+                    if let Some(lbl) = attrs.get("label") {
+                        if let Some(id) = parse_res_id(lbl) {
+                            *label_ref = Some(id);
+                        } else if !lbl.is_empty() {
+                            info.app_name = Some(lbl.clone());
+                        }
+                    }
+                    for key in ["icon", "roundIcon"] {
+                        if let Some(ic) = attrs.get(key) {
+                            if let Some(id) = parse_res_id(ic) {
+                                icon_refs.push(id);
+                            }
+                        }
+                    }
+                    if let Some(dbg) = attrs.get("debuggable") {
+                        let is_dbg = dbg == "true";
+                        info.debuggable = Some(is_dbg);
+                        if is_dbg {
+                            info.warnings
+                                .push("android:debuggable=\"true\"（此 APK 为调试构建）".to_string());
+                        }
+                    }
+                }
+                "activity" | "activity-alias" => {
+                    info.activities_count += 1;
+                    current_activity = attrs.get("name").cloned();
+                }
+                "service" => info.services_count += 1,
+                "receiver" => info.receivers_count += 1,
+                "provider" => info.providers_count += 1,
+                "intent-filter" if current_activity.is_some() => {
+                    in_intent_filter = true;
+                    has_main = false;
+                    has_launcher = false;
+                }
+                "action" if in_intent_filter => {
+                    if attrs.get("name").map(|s| s.as_str()) == Some("android.intent.action.MAIN") {
+                        has_main = true;
+                    }
+                }
+                "category" if in_intent_filter => {
+                    if attrs.get("name").map(|s| s.as_str())
+                        == Some("android.intent.category.LAUNCHER")
+                    {
+                        has_launcher = true;
+                    }
+                }
+                _ => {}
+            },
+            AxmlEvent::EndElement { name } => match name.as_str() {
+                "intent-filter" => {
+                    if in_intent_filter && has_main && has_launcher && info.launch_activity.is_none()
+                    {
+                        info.launch_activity = current_activity.clone();
+                    }
+                    in_intent_filter = false;
+                }
+                "activity" | "activity-alias" => {
+                    current_activity = None;
+                }
+                _ => {}
+            },
+        }
+    }
+
+    info.permissions = perms.into_iter().collect();
+    info.features_required = req_features.into_iter().collect();
+    info.features_optional = opt_features.into_iter().collect();
+}
+
+#[allow(clippy::too_many_arguments)]
+fn extract_manifest_from_proto(
+    elem: &ProtoXmlElement,
+    info: &mut PackageInfo,
+    label_ref_id: &mut Option<u32>,
+    label_ref_name: &mut Option<(String, String)>,
+    icon_ref_id: &mut Option<u32>,
+    icon_ref_name: &mut Option<(String, String)>,
+    min_sdk: &mut Option<String>,
+    target_sdk: &mut Option<String>,
+    compile_sdk: &mut Option<String>,
+) {
+    let mut perms = BTreeSet::new();
+    let mut req_features = BTreeSet::new();
+    let mut opt_features = BTreeSet::new();
+
+    fn walk(
+        el: &ProtoXmlElement,
+        info: &mut PackageInfo,
+        label_ref_id: &mut Option<u32>,
+        label_ref_name: &mut Option<(String, String)>,
+        icon_ref_id: &mut Option<u32>,
+        icon_ref_name: &mut Option<(String, String)>,
+        min_sdk: &mut Option<String>,
+        target_sdk: &mut Option<String>,
+        compile_sdk: &mut Option<String>,
+        perms: &mut BTreeSet<String>,
+        req_features: &mut BTreeSet<String>,
+        opt_features: &mut BTreeSet<String>,
+    ) {
+        match el.name.as_str() {
+            "manifest" => {
+                if let Some(pkg) = el.attrs.get("package") {
+                    info.package_id = Some(pkg.clone());
+                }
+                if let Some(vn) = el.attrs.get("versionName") {
+                    info.version_name = Some(vn.clone());
+                }
+                if let Some(vc) = el.attrs.get("versionCode") {
+                    info.version_code = Some(vc.clone());
+                }
+                if let Some(cs) = el.attrs.get("compileSdkVersion") {
+                    *compile_sdk = Some(cs.clone());
+                }
+            }
+            "uses-sdk" => {
+                if let Some(v) = el.attrs.get("minSdkVersion") {
+                    *min_sdk = Some(v.clone());
+                }
+                if let Some(v) = el.attrs.get("targetSdkVersion") {
+                    *target_sdk = Some(v.clone());
+                }
+            }
+            "uses-permission" | "uses-permission-sdk-23" => {
+                if let Some(p) = el.attrs.get("name") {
+                    perms.insert(p.clone());
+                }
+            }
+            "uses-feature" => {
+                let feat = el
+                    .attrs
+                    .get("name")
+                    .cloned()
+                    .or_else(|| el.attrs.get("glEsVersion").map(|g| format!("OpenGL ES {g}")));
+                if let Some(f) = feat {
+                    let required = el.attrs.get("required").map(|s| s != "false").unwrap_or(true);
+                    if required {
+                        req_features.insert(f);
+                    } else {
+                        opt_features.insert(f);
+                    }
+                }
+            }
+            "application" => {
+                if let Some(lbl) = el.attrs.get("label") {
+                    if let Some(id) = parse_res_id(lbl) {
+                        *label_ref_id = Some(id);
+                    } else if let Some(pair) = parse_res_name(lbl) {
+                        *label_ref_name = Some(pair);
+                    } else if !lbl.is_empty() {
+                        info.app_name = Some(lbl.clone());
+                    }
+                }
+                if let Some(ic) = el.attrs.get("icon").or_else(|| el.attrs.get("roundIcon")) {
+                    if let Some(id) = parse_res_id(ic) {
+                        *icon_ref_id = Some(id);
+                    } else if let Some(pair) = parse_res_name(ic) {
+                        *icon_ref_name = Some(pair);
+                    }
+                }
+                if let Some(dbg) = el.attrs.get("debuggable") {
+                    let is_dbg = dbg == "true";
+                    info.debuggable = Some(is_dbg);
+                    if is_dbg {
+                        info.warnings
+                            .push("android:debuggable=\"true\"（此 AAB 为调试构建）".to_string());
+                    }
+                }
+            }
+            "activity" | "activity-alias" => {
+                info.activities_count += 1;
+                if info.launch_activity.is_none() {
+                    let is_launcher = el.children.iter().any(|c| {
+                        c.name == "intent-filter"
+                            && c.children.iter().any(|a| {
+                                a.name == "action"
+                                    && a.attrs.get("name").map(|s| s.as_str())
+                                        == Some("android.intent.action.MAIN")
+                            })
+                            && c.children.iter().any(|cat| {
+                                cat.name == "category"
+                                    && cat.attrs.get("name").map(|s| s.as_str())
+                                        == Some("android.intent.category.LAUNCHER")
+                            })
+                    });
+                    if is_launcher {
+                        info.launch_activity = el.attrs.get("name").cloned();
+                    }
+                }
+            }
+            "service" => info.services_count += 1,
+            "receiver" => info.receivers_count += 1,
+            "provider" => info.providers_count += 1,
+            _ => {}
+        }
+
+        for child in &el.children {
+            walk(
+                child,
+                info,
+                label_ref_id,
+                label_ref_name,
+                icon_ref_id,
+                icon_ref_name,
+                min_sdk,
+                target_sdk,
+                compile_sdk,
+                perms,
+                req_features,
+                opt_features,
+            );
+        }
+    }
+
+    walk(
+        elem,
+        info,
+        label_ref_id,
+        label_ref_name,
+        icon_ref_id,
+        icon_ref_name,
+        min_sdk,
+        target_sdk,
+        compile_sdk,
+        &mut perms,
+        &mut req_features,
+        &mut opt_features,
+    );
+
+    info.permissions = perms.into_iter().collect();
+    info.features_required = req_features.into_iter().collect();
+    info.features_optional = opt_features.into_iter().collect();
+}
+
+fn apply_android_sdks(
+    info: &mut PackageInfo,
+    min_sdk: Option<String>,
+    target_sdk: Option<String>,
+    compile_sdk: Option<String>,
+) {
+    if let Some(s) = min_sdk {
+        info.min_os = Some(format_android_sdk(&s));
+    }
+    if let Some(s) = target_sdk {
+        info.target_os = Some(format_android_sdk(&s));
+    }
+    if let Some(s) = compile_sdk {
+        info.compile_sdk = Some(format_android_sdk(&s));
+    }
+}
+
+fn pick_best_arsc_string(arsc: &[u8], id: u32) -> Option<String> {
+    let vals = lookup_resource_values(arsc, id);
+    vals.into_iter()
+        .filter_map(|v| Some((v.language, v.string?)))
+        .min_by_key(|(lang, _)| match *lang {
+            [0, 0] => 0,
+            [b'z', b'h'] => 1,
+            [b'e', b'n'] => 2,
+            _ => 3,
+        })
+        .map(|(_, s)| s)
+}
+
+/// 解析图标资源 ID（优先高密度 PNG/WebP；若为 Adaptive Icon XML 则追踪 foreground 位图）
+fn resolve_arsc_icon<R: Read + Seek>(
+    zip: &mut ZipArchive<R>,
+    arsc: &[u8],
+    id: u32,
+    depth: u8,
+) -> Option<Vec<u8>> {
+    if depth > 2 {
+        return None;
+    }
+    let mut files: Vec<(u16, String)> = lookup_resource_values(arsc, id)
+        .into_iter()
+        .filter_map(|v| Some((v.density, v.string?)))
+        .filter(|(_, p)| p.starts_with("res/"))
+        .collect();
+
+    // 先选高密度位图，XML（anydpi）排最后
+    files.sort_by_key(|(density, path)| {
+        let is_xml = path.ends_with(".xml");
+        let eff_density = if *density >= 0xFFFE { 0 } else { *density };
+        (is_xml, std::cmp::Reverse(eff_density))
+    });
+
+    for (_, path) in files {
+        let Some(bytes) = read_zip_entry(zip, &path, 8 << 20) else {
+            continue;
+        };
+        if is_supported_raster(&bytes) {
+            return Some(bytes);
+        }
+        // Adaptive Icon XML: 追踪 <foreground android:drawable="@0x..."/>
+        if path.ends_with(".xml") {
+            if let Some(events) = parse_axml(&bytes) {
+                for ev in events {
+                    if let AxmlEvent::StartElement { name, attrs } = ev {
+                        if name == "foreground" {
+                            if let Some(fg_ref) = attrs.get("drawable").and_then(|s| parse_res_id(s))
+                            {
+                                if let Some(icon) = resolve_arsc_icon(zip, arsc, fg_ref, depth + 1)
+                                {
+                                    return Some(icon);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn collect_android_abis(entries: &[String], prefix: &str, info: &mut PackageInfo) {
+    let lib_prefix = format!("{prefix}lib/");
+    let mut abis = BTreeSet::new();
+    for e in entries {
+        if let Some(rest) = e.strip_prefix(&lib_prefix) {
+            if let Some(abi) = rest.split('/').next() {
+                if !abi.is_empty() {
+                    abis.insert(abi.to_string());
+                }
+            }
+        }
+    }
+    for abi in abis {
+        if !info.architectures.iter().any(|x| x == &abi) {
+            info.architectures.push(abi);
+        }
+    }
+}
+
+fn fallback_android_icon<R: Read + Seek>(
+    zip: &mut ZipArchive<R>,
+    entries: &[String],
+    prefix: &str,
+) -> Option<Vec<u8>> {
+    let res_prefix = format!("{prefix}res/");
+    let density_rank = |n: &str| {
+        ["xxxhdpi", "xxhdpi", "xhdpi", "hdpi", "mdpi"]
+            .iter()
+            .position(|d| n.contains(d))
+            .unwrap_or(9)
+    };
+
+    let candidate = entries
+        .iter()
+        .filter(|n| {
+            let lower = n.to_ascii_lowercase();
+            lower.starts_with(&res_prefix)
+                && (lower.ends_with(".png") || lower.ends_with(".webp"))
+                && (lower.contains("ic_launcher") || lower.contains("app_icon"))
+                && !lower.contains("foreground")
+                && !lower.contains("background")
+                && !lower.contains("monochrome")
+        })
+        .min_by_key(|n| (density_rank(n), n.contains("round")))
+        .cloned()?;
+
+    let bytes = read_zip_entry(zip, &candidate, 8 << 20)?;
+    is_supported_raster(&bytes).then_some(bytes)
+}
+
+fn detect_apk_signatures<R: Read + Seek>(
+    zip: &mut ZipArchive<R>,
+    entries: &[String],
+    raw_file_tail: Option<&[u8]>,
+    info: &mut PackageInfo,
+) {
+    // v1 (JAR 签名)：检查 META-INF/*.RSA / *.DSA / *.EC
+    let mut has_v1 = false;
+    for name in entries {
+        let upper = name.to_ascii_uppercase();
+        if upper.starts_with("META-INF/")
+            && (upper.ends_with(".RSA") || upper.ends_with(".DSA") || upper.ends_with(".EC"))
+        {
+            has_v1 = true;
+            if let Some(bytes) = read_zip_entry(zip, name, 2 << 20) {
+                for cert in extract_pkcs7_certificates(&bytes) {
+                    info.certificates.push(cert);
+                }
+            }
+        }
+    }
+    if has_v1 {
+        info.signature_schemes.push("v1 (JAR)".to_string());
+    }
+
+    // 探测 APK Signing Block 魔数 "APK Sig Block 42" 以及 v2/v3 Block ID
+    if let Some(tail) = raw_file_tail {
+        if let Some(magic_pos) = find_subsequence(tail, b"APK Sig Block 42") {
+            let scan_start = magic_pos.saturating_sub(64 * 1024);
+            let block = &tail[scan_start..magic_pos];
+            // v2 ID = 0x7109871a, v3 ID = 0xf05368c0, v3.1 ID = 0x1b93ad61 (little-endian)
+            if find_subsequence(block, &0x7109_871au32.to_le_bytes()).is_some() {
+                info.signature_schemes.push("v2".to_string());
+            }
+            if find_subsequence(block, &0xf053_68c0u32.to_le_bytes()).is_some() {
+                info.signature_schemes.push("v3".to_string());
+            }
+            if find_subsequence(block, &0x1b93_ad61u32.to_le_bytes()).is_some() {
+                info.signature_schemes.push("v3.1".to_string());
+            }
+            if info.signature_schemes.is_empty() || (has_v1 && info.signature_schemes.len() == 1) {
+                info.signature_schemes.push("v2/v3".to_string());
+            }
+        }
+    }
+}
+
+/// 读取文件末尾用于探测 APK Signing Block（最大 256 KB，避免读取整包）
+pub fn read_apk_tail_for_sig_block(path: &Path) -> Option<Vec<u8>> {
+    use std::fs::File;
+    use std::io::SeekFrom;
+    let mut f = File::open(path).ok()?;
+    let len = f.metadata().ok()?.len();
+    let read_len = len.min(512 * 1024);
+    f.seek(SeekFrom::End(-(read_len as i64))).ok()?;
+    let mut buf = vec![0u8; read_len as usize];
+    f.read_exact(&mut buf).ok()?;
+    Some(buf)
+}
+
+fn find_subsequence(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+fn parse_res_id(s: &str) -> Option<u32> {
+    let hex = s.strip_prefix("@0x").or_else(|| s.strip_prefix("0x"))?;
+    u32::from_str_radix(hex, 16).ok()
+}
+
+fn parse_res_name(s: &str) -> Option<(String, String)> {
+    let rest = s.strip_prefix('@')?;
+    let (ty, name) = rest.split_once('/')?;
+    if !ty.is_empty() && !name.is_empty() {
+        Some((ty.to_string(), name.to_string()))
+    } else {
+        None
+    }
+}
+
+/// 将 Android API Level 映射为易读的 Android 系统版本名
+pub fn format_android_sdk(sdk: &str) -> String {
+    let Ok(api) = sdk.trim().parse::<u32>() else {
+        return format!("API {sdk}");
+    };
+    let name = match api {
+        19 => Some("4.4 KitKat"),
+        21 => Some("5.0 Lollipop"),
+        22 => Some("5.1 Lollipop"),
+        23 => Some("6.0 Marshmallow"),
+        24 => Some("7.0 Nougat"),
+        25 => Some("7.1 Nougat"),
+        26 => Some("8.0 Oreo"),
+        27 => Some("8.1 Oreo"),
+        28 => Some("9 Pie"),
+        29 => Some("10"),
+        30 => Some("11"),
+        31 => Some("12"),
+        32 => Some("12L"),
+        33 => Some("13"),
+        34 => Some("14"),
+        35 => Some("15"),
+        36 => Some("16"),
+        37 => Some("17"),
+        _ => None,
+    };
+    match name {
+        Some(ver) => format!("Android {ver} (API {api})"),
+        None => format!("API {api}"),
+    }
+}
+
+#[allow(dead_code)]
+fn _unused_map(_: HashMap<String, String>) {}

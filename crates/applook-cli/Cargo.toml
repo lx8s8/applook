@@ -1,0 +1,10 @@
+[package]
+name = "applook-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "CLI utility to inspect app packages and generate HTML previews with applook-core"
+
+[dependencies]
+applook-core = { path = "../applook-core" }
+serde_json = "1"

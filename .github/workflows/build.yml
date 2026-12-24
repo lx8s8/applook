@@ -1,0 +1,57 @@
+name: Build AppLook (macOS & Windows)
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test-core:
+    name: Rust Core Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --workspace
+
+  build-macos:
+    name: Build macOS AppLook.app (Universal)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Build Universal AppLook.app
+        run: UNIVERSAL=1 ./macos/scripts/build.sh
+      - name: Package zip
+        run: |
+          cd macos/build
+          ditto -c -k --sequesterRsrc --keepParent AppLook.app AppLook-macOS-universal.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AppLook-macOS-universal
+          path: macos/build/AppLook-macOS-universal.zip
+
+  build-windows:
+    name: Build Windows QuickLook.Plugin.AppLook (.qlplugin)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc,aarch64-pc-windows-msvc
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build .qlplugin (x64 + arm64)
+        shell: pwsh
+        run: ./windows/scripts/build-qlplugin.ps1 -Arch both
+      - uses: actions/upload-artifact@v4
+        with:
+          name: QuickLook.Plugin.AppLook
+          path: windows/dist/QuickLook.Plugin.AppLook.qlplugin

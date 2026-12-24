@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net462</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>QuickLook.Plugin.AppLook</AssemblyName>
+    <RootNamespace>QuickLook.Plugin.AppLook</RootNamespace>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Nullable>disable</Nullable>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <Version>0.1.0.0</Version>
+    <Authors>AppLook Contributors</Authors>
+    <Description>Cross-platform App Package Preview Plugin for QL-Win/QuickLook &amp; RustyFiles</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="QuickLook.Common" Version="1.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Runtime.Serialization" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="QuickLook.Plugin.Metadata.Base.config">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <TargetPath>QuickLook.Plugin.Metadata.config</TargetPath>
+    </None>
+    <None Include="native\**\applook_core.dll" Condition="Exists('native')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+</Project>

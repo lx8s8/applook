@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/applook-core",
+    "crates/applook-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["AppLook Contributors"]
+repository = "https://github.com/lx8s8/applook"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = "symbols"

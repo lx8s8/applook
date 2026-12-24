@@ -1,0 +1,5 @@
+module AppLookCoreFFI {
+    header "../../crates/applook-core/include/applook_core.h"
+    link "applook_core"
+    export *
+}

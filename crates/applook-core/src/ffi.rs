@@ -1,0 +1,119 @@
+//! C ABI 导出层：同时供 macOS Swift (`staticlib`) 与 Windows C# P/Invoke (`cdylib`) 调用
+
+use std::ffi::{CStr, CString};
+use std::os::raw::c_char;
+use std::path::Path;
+use std::ptr;
+
+/// 解析应用包并返回 UTF-8 JSON 字符串（需调用 `applook_free_string` 释放）
+#[no_mangle]
+pub unsafe extern "C" fn applook_inspect_json(path_utf8: *const c_char) -> *mut c_char {
+    let Some(path) = cstr_to_str(path_utf8) else {
+        return ptr::null_mut();
+    };
+    let result = std::panic::catch_unwind(|| {
+        let info = crate::inspect_path(Path::new(path)).ok()?;
+        serde_json::to_string(&info).ok()
+    });
+    match result {
+        Ok(Some(json)) => string_to_c(json),
+        _ => ptr::null_mut(),
+    }
+}
+
+/// 解析应用包并渲染为 HTML 字符串（custom_css_utf8 可传 NULL；需调用 `applook_free_string` 释放）
+#[no_mangle]
+pub unsafe extern "C" fn applook_render_html(
+    path_utf8: *const c_char,
+    custom_css_utf8: *const c_char,
+) -> *mut c_char {
+    let Some(path) = cstr_to_str(path_utf8) else {
+        return ptr::null_mut();
+    };
+    let custom_css = cstr_to_str(custom_css_utf8);
+    let result = std::panic::catch_unwind(|| {
+        crate::render_html_for_path(Path::new(path), custom_css).ok()
+    });
+    match result {
+        Ok(Some(html)) => string_to_c(html),
+        _ => ptr::null_mut(),
+    }
+}
+
+/// 提取归一化后的标准 PNG 图标字节（需调用 `applook_free_bytes` 释放）
+#[no_mangle]
+pub unsafe extern "C" fn applook_extract_icon_png(
+    path_utf8: *const c_char,
+    max_size: u32,
+    out_len: *mut usize,
+) -> *mut u8 {
+    if !out_len.is_null() {
+        *out_len = 0;
+    }
+    let Some(path) = cstr_to_str(path_utf8) else {
+        return ptr::null_mut();
+    };
+    let result = std::panic::catch_unwind(|| {
+        crate::extract_icon_png(Path::new(path), max_size).ok().flatten()
+    });
+    match result {
+        Ok(Some(mut bytes)) if !bytes.is_empty() => {
+            bytes.shrink_to_fit();
+            let len = bytes.len();
+            let ptr = bytes.as_mut_ptr();
+            std::mem::forget(bytes);
+            if !out_len.is_null() {
+                *out_len = len;
+            }
+            ptr
+        }
+        _ => ptr::null_mut(),
+    }
+}
+
+/// 判断路径是否属于支持的应用包类型（1 支持，0 不支持）
+#[no_mangle]
+pub unsafe extern "C" fn applook_is_supported_path(path_utf8: *const c_char) -> i32 {
+    let Some(path) = cstr_to_str(path_utf8) else {
+        return 0;
+    };
+    if crate::is_supported_path(Path::new(path)) {
+        1
+    } else {
+        0
+    }
+}
+
+/// 释放由 C API 返回的 UTF-8 字符串
+#[no_mangle]
+pub unsafe extern "C" fn applook_free_string(ptr: *mut c_char) {
+    if !ptr.is_null() {
+        drop(CString::from_raw(ptr));
+    }
+}
+
+/// 释放由 `applook_extract_icon_png` 返回的字节数组
+#[no_mangle]
+pub unsafe extern "C" fn applook_free_bytes(ptr: *mut u8, len: usize) {
+    if !ptr.is_null() && len > 0 {
+        drop(Vec::from_raw_parts(ptr, len, len));
+    }
+}
+
+unsafe fn cstr_to_str<'a>(ptr: *const c_char) -> Option<&'a str> {
+    if ptr.is_null() {
+        return None;
+    }
+    CStr::from_ptr(ptr).to_str().ok()
+}
+
+fn string_to_c(mut s: String) -> *mut c_char {
+    // 清理内部可能存在的 NUL 字节防止 CString::new 失败
+    if s.contains('\0') {
+        s = s.replace('\0', "");
+    }
+    match CString::new(s) {
+        Ok(cs) => cs.into_raw(),
+        Err(_) => ptr::null_mut(),
+    }
+}

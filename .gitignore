@@ -1,0 +1,24 @@
+# Rust
+/target/
+Cargo.lock
+
+# macOS / Xcode
+macos/build/
+macos/*.xcodeproj/
+macos/DerivedData/
+*.xcarchive
+*.app
+*.appex
+.DS_Store
+
+# Windows / .NET
+windows/**/bin/
+windows/**/obj/
+windows/.vs/
+windows/dist/
+*.qlplugin
+*.user
+
+# Misc
+*.tmp
+*.log
