@@ -1,11 +1,11 @@
 //! Windows Shell COM `IThumbnailProvider` 原生实现（支持 `IInitializeWithStream` + `IInitializeWithFile`）
-//! 通过 HKCU 每用户注册即可在 Windows Explorer 与 RustyFiles 中为 APK / AAB / IPA / HAP / MSIX / DEB 显示透明圆角真图标+格式角标。
+//! 全程 100% 纯内存按需 Seek 读取 Windows `IStream`（零磁盘临时文件、零全包拷贝），
+//! 完全兼容 Windows 10/11 `dllhost.exe` AppContainer 缩略图隔离沙箱。
 
 #![cfg(windows)]
 
 use std::ffi::{c_void, OsString};
-use std::fs::{self, File};
-use std::io::Write;
+use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
 use std::ptr;
@@ -26,7 +26,10 @@ const E_INVALIDARG: HResult = 0x8007_0057_u32 as i32;
 const CLASS_E_NOAGGREGATION: HResult = 0x8004_0110_u32 as i32;
 const CLASS_E_CLASSNOTAVAILABLE: HResult = 0x8004_0111_u32 as i32;
 const WTSAT_ARGB: u32 = 2;
-const MAX_STREAM_COPY_BYTES: usize = 256 << 20;
+
+const STREAM_SEEK_SET: u32 = 0;
+const STREAM_SEEK_CUR: u32 = 1;
+const STREAM_SEEK_END: u32 = 2;
 
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -156,6 +159,151 @@ extern "system" {
     fn CoTaskMemFree(pv: *mut c_void);
 }
 
+// ----------------- 零拷贝 IStream -> Read + Seek 适配器 -----------------
+
+/// 持有 Windows COM `IStream` 引用并在纯内存中提供随机读取（STA Apartment 线程调用）
+struct OwnedComStream {
+    raw: *mut IStream,
+    file_name: String,
+}
+
+// 缩略图 COM 对象在 Apartment 模型下按单线程序列化访问，Mutex 保护内部访问安全
+unsafe impl Send for OwnedComStream {}
+
+impl OwnedComStream {
+    unsafe fn from_borrowed(pstream: *mut IStream, file_name: String) -> Self {
+        ((*(*pstream).vtbl).add_ref)(pstream);
+        Self {
+            raw: pstream,
+            file_name,
+        }
+    }
+}
+
+impl Drop for OwnedComStream {
+    fn drop(&mut self) {
+        if !self.raw.is_null() {
+            unsafe {
+                ((*(*self.raw).vtbl).release)(self.raw);
+            }
+            self.raw = ptr::null_mut();
+        }
+    }
+}
+
+struct ComStreamReader {
+    raw: *mut IStream,
+}
+
+impl Read for ComStreamReader {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        let to_read = buf.len().min(u32::MAX as usize) as u32;
+        let mut read_bytes = 0u32;
+        let hr = unsafe {
+            ((*(*self.raw).vtbl).read)(
+                self.raw,
+                buf.as_mut_ptr() as *mut c_void,
+                to_read,
+                &mut read_bytes,
+            )
+        };
+        if hr < 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::Other,
+                format!("IStream::Read failed: 0x{:08X}", hr as u32),
+            ));
+        }
+        Ok(read_bytes as usize)
+    }
+}
+
+impl Seek for ComStreamReader {
+    fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+        let (delta, origin) = match pos {
+            SeekFrom::Start(n) => (n as i64, STREAM_SEEK_SET),
+            SeekFrom::Current(n) => (n, STREAM_SEEK_CUR),
+            SeekFrom::End(n) => (n, STREAM_SEEK_END),
+        };
+        let mut new_pos = 0u64;
+        let hr = unsafe { ((*(*self.raw).vtbl).seek)(self.raw, delta, origin, &mut new_pos) };
+        if hr < 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::Other,
+                format!("IStream::Seek failed: 0x{:08X}", hr as u32),
+            ));
+        }
+        Ok(new_pos)
+    }
+}
+
+/// 当 IStream::Stat 未返回原始文件名时，根据文件头部特征推断默认扩展名，确保仍能正确解析 ZIP 包
+fn infer_fallback_filename(pstream: *mut IStream) -> String {
+    let mut reader = ComStreamReader { raw: pstream };
+    if reader.seek(SeekFrom::Start(0)).is_err() {
+        return "package.apk".to_string();
+    }
+    let mut magic = [0u8; 8];
+    let n = reader.read(&mut magic).unwrap_or(0);
+    let _ = reader.seek(SeekFrom::Start(0));
+    if n >= 8 && &magic == b"!<arch>\n" {
+        return "package.deb".to_string();
+    }
+    if n >= 4 && &magic[..4] == b"xar!" {
+        return "package.pkg".to_string();
+    }
+    // 标准 ZIP 容器：探测核心特征文件区分 APK / AAB / IPA / HAP / MSIX / NUPKG
+    if let Ok(zip) = zip::ZipArchive::new(BufReader::new(ComStreamReader { raw: pstream })) {
+        let mut has_android_manifest = false;
+        let mut has_base_manifest = false;
+        let mut has_payload_app = false;
+        let mut has_hap = false;
+        let mut has_msix = false;
+        let mut has_nuspec = false;
+        let mut has_apk_child = false;
+        for name in zip.file_names().take(512) {
+            let l = name.to_ascii_lowercase();
+            if l == "androidmanifest.xml" {
+                has_android_manifest = true;
+            } else if l == "base/manifest/androidmanifest.xml" {
+                has_base_manifest = true;
+            } else if l.starts_with("payload/") && l.contains(".app/") {
+                has_payload_app = true;
+            } else if l == "module.json" || l == "config.json" {
+                has_hap = true;
+            } else if l == "appxmanifest.xml" || l == "appxmetadata/appxbundlemanifest.xml" {
+                has_msix = true;
+            } else if l.ends_with(".nuspec") {
+                has_nuspec = true;
+            } else if l.ends_with(".apk") {
+                has_apk_child = true;
+            }
+        }
+        if has_base_manifest {
+            return "package.aab".to_string();
+        }
+        if has_payload_app {
+            return "package.ipa".to_string();
+        }
+        if has_hap {
+            return "package.hap".to_string();
+        }
+        if has_msix {
+            return "package.msix".to_string();
+        }
+        if has_nuspec {
+            return "package.nupkg".to_string();
+        }
+        if has_apk_child && !has_android_manifest {
+            return "package.apks".to_string();
+        }
+    }
+    let _ = ComStreamReader { raw: pstream }.seek(SeekFrom::Start(0));
+    "package.apk".to_string()
+}
+
 // ----------------- COM Vtable 定义 -----------------
 
 #[repr(C)]
@@ -193,23 +341,24 @@ struct ClassFactoryVtbl {
 
 // ----------------- AppLookThumbProvider 多接口 COM 对象 -----------------
 
+enum ThumbSource {
+    File(PathBuf),
+    Stream(OwnedComStream),
+}
+
 #[repr(C)]
 struct ThumbProviderObj {
     vtbl_thumb: *const ThumbnailProviderVtbl,
     vtbl_file: *const InitializeWithFileVtbl,
     vtbl_stream: *const InitializeWithStreamVtbl,
     ref_count: AtomicU32,
-    target_path: Mutex<Option<(PathBuf, bool)>>, // (路径, 是否为需要清理的临时文件)
+    source: Mutex<Option<ThumbSource>>,
 }
 
 impl Drop for ThumbProviderObj {
     fn drop(&mut self) {
-        if let Ok(mut guard) = self.target_path.lock() {
-            if let Some((path, is_temp)) = guard.take() {
-                if is_temp {
-                    let _ = fs::remove_file(path);
-                }
-            }
+        if let Ok(mut guard) = self.source.lock() {
+            guard.take();
         }
         DLL_REF_COUNT.fetch_sub(1, Ordering::AcqRel);
     }
@@ -321,11 +470,8 @@ unsafe extern "system" fn file_initialize(this: *mut c_void, psz_path: *const u1
     }
     let slice = std::slice::from_raw_parts(psz_path, len);
     let path = PathBuf::from(OsString::from_wide(slice));
-    if let Ok(mut guard) = (*obj).target_path.lock() {
-        if let Some((old, true)) = guard.take() {
-            let _ = fs::remove_file(old);
-        }
-        *guard = Some((path, false));
+    if let Ok(mut guard) = (*obj).source.lock() {
+        *guard = Some(ThumbSource::File(path));
         S_OK
     } else {
         E_FAIL
@@ -339,74 +485,30 @@ unsafe extern "system" fn stream_initialize(this: *mut c_void, pstream: *mut ISt
     let obj = obj_from_stream_ptr(this);
     let vtbl = (*pstream).vtbl;
 
-    // 1. 通过 IStream::Stat 获取原始文件名（保留扩展名供 applook-core 判断格式）
+    // 尝试通过 IStream::Stat 获取原始文件名（保留扩展名供角标与格式分发）
     let mut stat: StatStg = std::mem::zeroed();
-    let mut file_name = String::from("package.apk");
-    if ((*vtbl).stat)(pstream, &mut stat, 0) == S_OK {
-        if !stat.pwcs_name.is_null() {
-            let mut len = 0usize;
-            while *stat.pwcs_name.add(len) != 0 && len < 4096 {
-                len += 1;
-            }
-            let raw = OsString::from_wide(std::slice::from_raw_parts(stat.pwcs_name, len));
-            CoTaskMemFree(stat.pwcs_name as *mut c_void);
-            if let Some(name) = PathBuf::from(raw).file_name().and_then(|n| n.to_str()) {
-                if !name.is_empty() {
-                    file_name = name.to_string();
-                }
-            }
+    let mut file_name: Option<String> = None;
+    if ((*vtbl).stat)(pstream, &mut stat, 0) == S_OK && !stat.pwcs_name.is_null() {
+        let mut len = 0usize;
+        while *stat.pwcs_name.add(len) != 0 && len < 4096 {
+            len += 1;
         }
-        if stat.cb_size as usize > MAX_STREAM_COPY_BYTES {
-            return E_FAIL;
+        let raw = OsString::from_wide(std::slice::from_raw_parts(stat.pwcs_name, len));
+        CoTaskMemFree(stat.pwcs_name as *mut c_void);
+        if let Some(name) = PathBuf::from(raw).file_name().and_then(|n| n.to_str()) {
+            if !name.is_empty() && name.contains('.') {
+                file_name = Some(name.to_string());
+            }
         }
     }
 
-    // 2. 重置流游标并安全拷贝至临时文件
-    let mut _new_pos = 0u64;
-    let _ = ((*vtbl).seek)(pstream, 0, 0, &mut _new_pos);
+    let resolved_name = file_name.unwrap_or_else(|| infer_fallback_filename(pstream));
+    let owned = OwnedComStream::from_borrowed(pstream, resolved_name);
 
-    static SEQ: AtomicU32 = AtomicU32::new(1);
-    let unique = SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp_path = std::env::temp_dir().join(format!(
-        "applook_thumb_{}_{}_{}",
-        std::process::id(),
-        unique,
-        file_name
-    ));
-    let Ok(mut out) = File::create(&tmp_path) else {
-        return E_FAIL;
-    };
-
-    let mut buf = vec![0u8; 64 * 1024];
-    let mut total = 0usize;
-    loop {
-        let mut read_bytes = 0u32;
-        let hr = ((*vtbl).read)(pstream, buf.as_mut_ptr() as *mut c_void, buf.len() as u32, &mut read_bytes);
-        if hr < 0 {
-            drop(out);
-            let _ = fs::remove_file(&tmp_path);
-            return E_FAIL;
-        }
-        if read_bytes == 0 {
-            break;
-        }
-        total += read_bytes as usize;
-        if total > MAX_STREAM_COPY_BYTES || out.write_all(&buf[..read_bytes as usize]).is_err() {
-            drop(out);
-            let _ = fs::remove_file(&tmp_path);
-            return E_FAIL;
-        }
-    }
-    drop(out);
-
-    if let Ok(mut guard) = (*obj).target_path.lock() {
-        if let Some((old, true)) = guard.take() {
-            let _ = fs::remove_file(old);
-        }
-        *guard = Some((tmp_path, true));
+    if let Ok(mut guard) = (*obj).source.lock() {
+        *guard = Some(ThumbSource::Stream(owned));
         S_OK
     } else {
-        let _ = fs::remove_file(&tmp_path);
         E_FAIL
     }
 }
@@ -424,21 +526,37 @@ unsafe extern "system" fn thumb_get_thumbnail(
     *pdw_alpha = WTSAT_ARGB;
 
     let obj = this as *mut ThumbProviderObj;
-    let path = match (*obj).target_path.lock() {
-        Ok(g) => match g.as_ref() {
-            Some((p, _)) => p.clone(),
-            None => return E_FAIL,
-        },
-        Err(_) => return E_FAIL,
+    let Ok(guard) = (*obj).source.lock() else {
+        return E_FAIL;
+    };
+    let Some(ref src) = *guard else {
+        return E_FAIL;
     };
 
-    let res = std::panic::catch_unwind(|| {
-        let size = cx.clamp(32, 512);
-        let icon_png = applook_core::extract_icon_png(&path, size).ok().flatten();
-        let (badge_txt, badge_rgb) = badge_for_path(&path);
+    let size = cx.clamp(32, 512);
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let (icon_png, pseudo_path) = match src {
+            ThumbSource::File(path) => {
+                let png = applook_core::extract_icon_png(path, size).ok().flatten();
+                (png, path.clone())
+            }
+            ThumbSource::Stream(owned) => {
+                let mut reader = ComStreamReader { raw: owned.raw };
+                let _ = reader.seek(SeekFrom::Start(0));
+                let png = applook_core::extract_icon_png_from_reader(
+                    &owned.file_name,
+                    BufReader::new(reader),
+                    size,
+                )
+                .ok()
+                .flatten();
+                (png, PathBuf::from(&owned.file_name))
+            }
+        };
+        let (badge_txt, badge_rgb) = badge_for_path(&pseudo_path);
         let bgra = compose_thumbnail_bgra(icon_png.as_deref(), badge_txt, badge_rgb, size);
         create_argb_hbitmap(size, &bgra)
-    });
+    }));
 
     match res {
         Ok(Some(hbmp)) => {
@@ -539,7 +657,7 @@ unsafe extern "system" fn cf_create_instance(
         vtbl_file: &FILE_VTBL,
         vtbl_stream: &STREAM_VTBL,
         ref_count: AtomicU32::new(1),
-        target_path: Mutex::new(None),
+        source: Mutex::new(None),
     }));
     let hr = common_qi(obj, riid, ppv);
     common_release(obj);

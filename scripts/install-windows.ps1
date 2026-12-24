@@ -3,7 +3,8 @@ param(
     [string]$Repo = "lx8s8/applook",
     [string]$File = "",
     [switch]$SkipQuickLookCheck,
-    [switch]$SkipThumbnails
+    [switch]$SkipThumbnails,
+    [switch]$SkipExplorerRestart
 )
 
 $ErrorActionPreference = "Stop"
@@ -110,7 +111,11 @@ try {
             Expand-Archive -Path $thumbZip -DestinationPath $thumbDir -Force
             $regScript = Join-Path $thumbDir "register-windows-thumbnails.ps1"
             if (Test-Path $regScript) {
-                & $regScript
+                if ($SkipExplorerRestart) {
+                    & $regScript
+                } else {
+                    & $regScript -ClearCache
+                }
             }
         } catch {
             Say ((T '! \u7f29\u7565\u56fe\u6269\u5c55\u6ce8\u518c\u8df3\u8fc7\uff08\u4e0d\u5f71\u54cd\u7a7a\u683c\u9884\u89c8\uff09\uff1a') + $_.Exception.Message) ("! Thumbnail extension skipped (Spacebar preview still works): " + $_.Exception.Message)
@@ -127,7 +132,7 @@ try {
         }
     }
 
-    Say (T '\u2713 \u5b8c\u6210\uff01\u73b0\u5728\u53ef\u4ee5\u5728 RustyFiles \u6216\u8d44\u6e90\u7ba1\u7406\u5668\u4e2d\u9009\u4e2d .apk/.aab/.ipa/.hap \u6309\u7a7a\u683c\u9884\u89c8\u3002') "Done! Select any .apk/.aab/.ipa/.hap in RustyFiles or Explorer and press Spacebar to preview."
+    Say (T '\u2713 \u5b8c\u6210\uff01\u73b0\u5728\u53ef\u4ee5\u5728 RustyFiles \u6216\u8d44\u6e90\u7ba1\u7406\u5668\uff08\u4e2d/\u5927/\u8d85\u5927\u56fe\u6807\u89c6\u56fe\uff09\u67e5\u770b\u5e94\u7528\u56fe\u6807\u7f29\u7565\u56fe\uff0c\u6309\u7a7a\u683c\u9884\u89c8\u3002') "Done! Switch to Medium/Large Icons in Explorer or RustyFiles to see app thumbnails, and press Spacebar to preview."
 }
 finally {
     Remove-Item -Recurse -Force $tmpDir -ErrorAction SilentlyContinue

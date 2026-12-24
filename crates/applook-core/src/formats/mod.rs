@@ -34,10 +34,13 @@ pub const MAX_EMBEDDED_APK_BYTES: u64 = 128 << 20;
 
 /// 根据路径扩展名识别应用包类型（兼容微信下载后缀 `.apk.1` / `.hap.1`）
 pub fn detect_kind(path: &Path) -> Option<PackageKind> {
-    let lower_name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .map(|s| s.to_ascii_lowercase())?;
+    let file_name = path.file_name()?.to_str()?;
+    detect_kind_by_name(file_name, path.is_file())
+}
+
+/// 仅根据文件名识别应用包类型（供 Windows IStream 等无路径流式场景使用）
+pub fn detect_kind_by_name(file_name: &str, is_regular_file: bool) -> Option<PackageKind> {
+    let lower_name = file_name.to_ascii_lowercase();
 
     if lower_name.ends_with(".apk.1") {
         return Some(PackageKind::Apk);
@@ -46,8 +49,8 @@ pub fn detect_kind(path: &Path) -> Option<PackageKind> {
         return Some(PackageKind::Hap);
     }
 
-    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-    match ext.as_str() {
+    let ext = Path::new(&lower_name).extension()?.to_str()?;
+    match ext {
         "apk" => Some(PackageKind::Apk),
         "aab" => Some(PackageKind::Aab),
         "apkm" => Some(PackageKind::Apkm),
@@ -67,9 +70,9 @@ pub fn detect_kind(path: &Path) -> Option<PackageKind> {
         "hsp" => Some(PackageKind::Hsp),
         "aar" => Some(PackageKind::Aar),
         "deb" => Some(PackageKind::Deb),
-        "pkg" if path.is_file() => Some(PackageKind::Pkg),
+        "pkg" if is_regular_file => Some(PackageKind::Pkg),
         // 鸿蒙 .app 为 ZIP 文件；macOS .app 为目录，不会命中
-        "app" if path.is_file() => Some(PackageKind::HarmonyApp),
+        "app" if is_regular_file => Some(PackageKind::HarmonyApp),
         _ => None,
     }
 }

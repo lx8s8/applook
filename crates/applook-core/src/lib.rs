@@ -173,6 +173,20 @@ pub fn render_diff_html_for_paths_with_lang(
 
 /// 提取归一化后的标准 PNG 图标字节（供 macOS ThumbnailProvider 与 Windows 图标预览使用）
 pub fn extract_icon_png(path: &Path, max_size: u32) -> Result<Option<Vec<u8>>, String> {
+    let meta = fs::metadata(path).map_err(|e| format!("读取文件元数据失败: {e}"))?;
+    if meta.is_file() {
+        let file_name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("package.apk");
+        if let Ok(file) = File::open(path) {
+            // 优先走跳过全包 SHA-256 与体积分解的极速流式提取路径
+            if let Ok(opt) = extract_icon_png_from_reader(file_name, BufReader::new(file), max_size)
+            {
+                return Ok(opt);
+            }
+        }
+    }
     let info = inspect_path(path)?;
     let Some(png) = info.icon_png_bytes else {
         return Ok(None);
@@ -181,6 +195,56 @@ pub fn extract_icon_png(path: &Path, max_size: u32) -> Result<Option<Vec<u8>>, S
         Ok(normalize_icon_to_png(&png, max_size).or(Some(png)))
     } else {
         Ok(Some(png))
+    }
+}
+
+/// 直接从 `Read + Seek` 流（例如 Windows AppContainer 沙箱传入的 `IStream`）纯内存提取图标 PNG，
+/// 全程零磁盘临时文件、跳过全包 SHA-256 与体积分解，适配大体积包毫秒级出图。
+pub fn extract_icon_png_from_reader<R: Read + std::io::Seek>(
+    file_name: &str,
+    reader: R,
+    max_size: u32,
+) -> Result<Option<Vec<u8>>, String> {
+    let kind = formats::detect_kind_by_name(file_name, true)
+        .ok_or_else(|| format!("不支持的文件格式: {file_name}"))?;
+
+    // DEB / PKG / MobileProvision 通常无内嵌 App 图标，直接返回 None 走格式徽章回退
+    if matches!(
+        kind,
+        PackageKind::Deb | PackageKind::Pkg | PackageKind::MobileProvision
+    ) {
+        return Ok(None);
+    }
+
+    let mut zip = ZipArchive::new(reader).map_err(|e| format!("无法解析 ZIP 容器: {e}"))?;
+    let mut info = PackageInfo::new(kind, file_name.to_string(), file_name.to_string(), 0);
+
+    match kind {
+        PackageKind::Apk => formats::android::inspect_apk(&mut zip, None, &mut info),
+        PackageKind::Aab => formats::android::inspect_aab(&mut zip, &mut info),
+        PackageKind::Apkm | PackageKind::Apks | PackageKind::Xapk => {
+            formats::android::inspect_split_bundle(&mut zip, &mut info)
+        }
+        PackageKind::Aar => formats::aar::inspect_aar(&mut zip, &mut info),
+        PackageKind::Ipa | PackageKind::Tipa | PackageKind::XcArchive | PackageKind::AppEx => {
+            formats::apple::inspect_apple_zip(&mut zip, &mut info)
+        }
+        PackageKind::Hap | PackageKind::Hsp => formats::harmony::inspect_hap(&mut zip, &mut info),
+        PackageKind::HarmonyApp => formats::harmony::inspect_harmony_app(&mut zip, &mut info),
+        PackageKind::Msix | PackageKind::Appx => {
+            formats::windows_pkg::inspect_msix(&mut zip, &mut info)
+        }
+        PackageKind::MsixBundle | PackageKind::AppxBundle => {
+            formats::windows_pkg::inspect_msix_bundle(&mut zip, &mut info)
+        }
+        PackageKind::Nupkg => formats::windows_pkg::inspect_nupkg(&mut zip, &mut info),
+        PackageKind::Deb | PackageKind::Pkg | PackageKind::MobileProvision => unreachable!(),
+    }
+
+    let target_px = if max_size > 0 { max_size } else { 256 };
+    match info.icon_png_bytes {
+        Some(raw) => Ok(normalize_icon_to_png(&raw, target_px)),
+        None => Ok(None),
     }
 }
 
