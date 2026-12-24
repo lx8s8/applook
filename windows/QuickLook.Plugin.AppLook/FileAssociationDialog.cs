@@ -57,23 +57,24 @@ namespace QuickLook.Plugin.AppLook
 
         public FileAssociationDialog()
         {
-            Title = "Windows 文件关联设置 · AppLook";
+            var s = L10n.Current;
+            Title = s.AssocTitle;
             Width = 460;
             Height = 520;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
             var root = new DockPanel { Margin = new Thickness(16) };
 
-            _status.Text = "勾选需要双击直接用 QuickLook + AppLook 打开的文件格式（仅写入当前用户注册表，无需管理员权限）：";
+            _status.Text = s.AssocHint;
             DockPanel.SetDock(_status, Dock.Top);
             root.Children.Add(_status);
 
             var quickBar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
-            var btnMobile = new Button { Content = "仅选移动包", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 8, 0) };
+            var btnMobile = new Button { Content = s.AssocMobileOnly, Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 8, 0) };
             btnMobile.Click += (_, _) => { foreach (var it in _items) it.Box.IsChecked = it.MobileDefault; };
-            var btnAll = new Button { Content = "全选", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 8, 0) };
+            var btnAll = new Button { Content = s.AssocSelectAll, Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 8, 0) };
             btnAll.Click += (_, _) => { foreach (var it in _items) it.Box.IsChecked = true; };
-            var btnNone = new Button { Content = "全不选", Padding = new Thickness(10, 4, 10, 4) };
+            var btnNone = new Button { Content = s.AssocSelectNone, Padding = new Thickness(10, 4, 10, 4) };
             btnNone.Click += (_, _) => { foreach (var it in _items) it.Box.IsChecked = false; };
             quickBar.Children.Add(btnMobile);
             quickBar.Children.Add(btnAll);
@@ -82,9 +83,9 @@ namespace QuickLook.Plugin.AppLook
             root.Children.Add(quickBar);
 
             var bottom = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
-            var btnApply = new Button { Content = "应用所选关联", Padding = new Thickness(14, 6, 14, 6), IsDefault = true };
+            var btnApply = new Button { Content = s.AssocApply, Padding = new Thickness(14, 6, 14, 6), IsDefault = true };
             btnApply.Click += (_, _) => ApplyChanges();
-            var btnClose = new Button { Content = "关闭", Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(8, 0, 0, 0), IsCancel = true };
+            var btnClose = new Button { Content = s.Close, Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(8, 0, 0, 0), IsCancel = true };
             bottom.Children.Add(btnApply);
             bottom.Children.Add(btnClose);
             DockPanel.SetDock(bottom, Dock.Bottom);
@@ -126,10 +127,11 @@ namespace QuickLook.Plugin.AppLook
 
         private void ApplyChanges()
         {
+            var s = L10n.Current;
             var quickLookExe = Process.GetCurrentProcess().MainModule?.FileName;
             if (string.IsNullOrWhiteSpace(quickLookExe) || !File.Exists(quickLookExe))
             {
-                _status.Text = "无法定位 QuickLook.exe 路径，更新失败。";
+                _status.Text = s.AssocNoExe;
                 return;
             }
 
@@ -138,7 +140,7 @@ namespace QuickLook.Plugin.AppLook
                 // 注册共享 ProgID：双击调用 QuickLook.exe "%1" 直接拉起 AppLook 预览
                 using (var progKey = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{ProgIdPrefix}"))
                 {
-                    progKey?.SetValue(null, "AppLook 应用安装包");
+                    progKey?.SetValue(null, s.AssocProgDesc);
                 }
                 using (var cmdKey = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{ProgIdPrefix}\shell\open\command"))
                 {
@@ -176,11 +178,11 @@ namespace QuickLook.Plugin.AppLook
 
                 // 通知 Windows Shell 刷新文件关联缓存 (SHCNE_ASSOCCHANGED)
                 SHChangeNotify(0x08000000, 0x0000, IntPtr.Zero, IntPtr.Zero);
-                _status.Text = "✓ 已更新当前用户的 Windows 文件关联！";
+                _status.Text = s.AssocUpdatedOk;
             }
             catch (Exception ex)
             {
-                _status.Text = $"更新失败：{ex.Message}";
+                _status.Text = s.AssocUpdateFailedPrefix + ex.Message;
             }
         }
     }

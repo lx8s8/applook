@@ -55,10 +55,15 @@ jobs:
           file macos/build/AppLook.app/Contents/MacOS/AppLook
           file macos/build/AppLook.app/Contents/PlugIns/AppLookPreview.appex/Contents/MacOS/AppLookPreview
           file macos/build/AppLook.app/Contents/PlugIns/AppLookThumbnail.appex/Contents/MacOS/AppLookThumbnail
-      - name: Package zip
+      - name: Package zip & DMG
         run: |
+          ./macos/scripts/create-dmg.sh macos/build/AppLook.app macos/build/AppLook-macOS-universal.dmg
           cd macos/build
           ditto -c -k --sequesterRsrc --keepParent AppLook.app AppLook-macOS-universal.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AppLook-macOS-universal-dmg
+          path: macos/build/AppLook-macOS-universal.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: AppLook-macOS-universal
@@ -83,3 +88,44 @@ jobs:
         with:
           name: QuickLook.Plugin.AppLook
           path: windows/dist/QuickLook.Plugin.AppLook.qlplugin
+
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test-core, build-macos, build-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+      - name: Generate SHA256SUMS
+        working-directory: release-artifacts
+        run: |
+          sha256sum AppLook-macOS-universal.dmg AppLook-macOS-universal.zip QuickLook.Plugin.AppLook.qlplugin > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          body: |
+            ## One-Line Install / 一键安装
+
+            ### macOS (Apple Silicon & Intel Universal)
+            ```bash
+            curl -fsSL https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-macos.sh | bash
+            ```
+            Or download **`AppLook-macOS-universal.dmg`**, open it, and double-click **`Install & Enable Quick Look.command`** (removes quarantine & enables Quick Look extensions automatically).
+
+            ### Windows (for QL-Win/QuickLook & RustyFiles)
+            ```powershell
+            irm https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-windows.ps1 | iex
+            ```
+            Or double-click **`QuickLook.Plugin.AppLook.qlplugin`** directly.
+          files: |
+            release-artifacts/AppLook-macOS-universal.dmg
+            release-artifacts/AppLook-macOS-universal.zip
+            release-artifacts/QuickLook.Plugin.AppLook.qlplugin
+            release-artifacts/SHA256SUMS.txt

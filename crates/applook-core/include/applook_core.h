@@ -21,6 +21,15 @@ char *applook_inspect_json(const char *path_utf8);
 char *applook_render_html(const char *path_utf8, const char *custom_css_utf8);
 
 /**
+ * 解析应用包并按指定语言（如 "en"、"zh-Hans"、"ja"，传 NULL 自动检测系统语言）渲染为本地化 HTML。
+ */
+char *applook_render_html_with_lang(
+    const char *path_utf8,
+    const char *custom_css_utf8,
+    const char *lang_utf8
+);
+
+/**
  * 提取应用包图标并归一化为标准 PNG 字节（自动解码 iOS CgBI PNG、WebP、Adaptive Icon 兜底）。
  * 失败或无图标时返回 NULL 且 *out_len = 0；返回指针必须调用 applook_free_bytes 释放。
  */

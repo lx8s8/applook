@@ -78,18 +78,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     }
 
     private func buildMainMenu() {
+        let s = L10n.s
         let mainMenu = NSMenu()
         let appMenuItem = NSMenuItem()
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu()
         appMenu.addItem(
-            withTitle: "系统文件关联设置…",
+            withTitle: s.menuFileAssoc,
             action: #selector(openFileAssociations),
             keyEquivalent: ","
         )
         appMenu.addItem(.separator())
         appMenu.addItem(
-            withTitle: "退出 AppLook",
+            withTitle: s.menuQuit,
             action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "q"
         )
@@ -97,9 +98,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
 
         let fileMenuItem = NSMenuItem()
         mainMenu.addItem(fileMenuItem)
-        let fileMenu = NSMenu(title: "文件")
+        let fileMenu = NSMenu(title: s.menuFile)
         fileMenu.addItem(
-            withTitle: "打开应用包…",
+            withTitle: s.menuOpen,
             action: #selector(chooseFile),
             keyEquivalent: "o"
         )
@@ -109,6 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     }
 
     private func buildWindow() {
+        let s = L10n.s
         let contentRect = NSRect(x: 0, y: 0, width: 880, height: 740)
         window = NSWindow(
             contentRect: contentRect,
@@ -116,7 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
             backing: .buffered,
             defer: false
         )
-        window.title = "AppLook · 跨平台应用包快速预览与深度分析"
+        window.title = s.windowTitle
         window.minSize = NSSize(width: 640, height: 480)
         window.center()
 
@@ -132,20 +134,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         toolbar.alignment = .centerY
         toolbar.translatesAutoresizingMaskIntoConstraints = false
 
-        let openFileBtn = NSButton(title: "打开应用包…", target: self, action: #selector(chooseFile))
+        let openFileBtn = NSButton(title: s.btnOpen, target: self, action: #selector(chooseFile))
         openFileBtn.bezelStyle = .rounded
 
-        let assocBtn = NSButton(title: "文件关联设置…", target: self, action: #selector(openFileAssociations))
+        let assocBtn = NSButton(title: s.btnFileAssoc, target: self, action: #selector(openFileAssociations))
         assocBtn.bezelStyle = .rounded
 
         let openExtBtn = NSButton(
-            title: "Quick Look 扩展设置",
+            title: s.btnQLExt,
             target: self,
             action: #selector(openExtensionSettings)
         )
         openExtBtn.bezelStyle = .rounded
 
-        statusLabel = NSTextField(labelWithString: "支持双击关联打开或拖拽 .apk / .aab / .ipa / .hap / .msix 预览")
+        statusLabel = NSTextField(labelWithString: s.statusIdle)
         statusLabel.textColor = .secondaryLabelColor
         statusLabel.lineBreakMode = .byTruncatingMiddle
         statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -184,7 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.message = "选择需要预览与分析的应用安装包"
+        panel.message = L10n.s.openPanelMessage
         if panel.runModal() == .OK, let url = panel.url {
             previewFile(url)
         }
@@ -206,8 +208,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     }
 
     private func previewFile(_ url: URL) {
+        let s = L10n.s
         let fileName = url.lastPathComponent
-        statusLabel.stringValue = "正在解析：\(fileName)…"
+        statusLabel.stringValue = "\(s.parsingPrefix)\(fileName)…"
         window.title = "\(fileName) · AppLook"
 
         // 后台线程解析大体积 APK/IPA，避免阻塞主线程界面响应
@@ -223,15 +226,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
                     self.statusLabel.stringValue = url.path
                     self.webView.loadHTMLString(html, baseURL: nil)
                 } else {
-                    self.statusLabel.stringValue = "解析失败：\(fileName)"
+                    self.statusLabel.stringValue = "\(s.parseFailedPrefix)\(fileName)"
                     let errHtml = """
-                    <!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><style>
+                    <!DOCTYPE html><html><head><meta charset="UTF-8"><style>
                     body { font-family:-apple-system,"PingFang SC",sans-serif; padding:28px; color:#c62828; }
                     @media (prefers-color-scheme: dark) { body { background:#1c1d21; color:#f87171; } }
                     </style></head><body>
-                    <h3>无法解析该应用包</h3>
+                    <h3>\(s.parseErrorTitle)</h3>
                     <p>\(fileName)</p>
-                    <p style="opacity:0.75;font-size:12px;">路径：\(url.path)</p>
+                    <p style="opacity:0.75;font-size:12px;">\(s.pathLabel)\(url.path)</p>
                     </body></html>
                     """
                     self.webView.loadHTMLString(errHtml, baseURL: nil)
@@ -241,8 +244,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     }
 
     private func showWelcomePage() {
+        let s = L10n.s
         let html = """
-        <!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><style>
+        <!DOCTYPE html><html><head><meta charset="UTF-8"><style>
         :root { --bg:#f4f5f7; --card:#fff; --text:#181a1f; --muted:#606774; --border:#e2e5ea; --code:#eff1f5; }
         @media (prefers-color-scheme: dark) {
           :root { --bg:#1c1d21; --card:#26282e; --text:#eef0f4; --muted:#9da4b2; --border:#383b44; --code:#1e2026; }
@@ -256,24 +260,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         ul { margin:6px 0 0; padding-left:20px; }
         </style></head><body>
         <div class="card">
-          <h1>AppLook 已就绪</h1>
-          <p>支持 <strong>空格 Quick Look 预览</strong>（在 <strong>RustyFiles</strong> 与 <strong>Finder</strong> 中通用）以及 <strong>双击关联打开</strong> 独立窗口查看。</p>
+          <h1>\(s.welcomeReady)</h1>
+          <p>\(s.welcomeIntro)</p>
           <ul>
-            <li>点击上方 <strong>「文件关联设置…」</strong> 可按需勾选默认用 AppLook 双击打开的应用包格式（自动备份原关联、随时恢复）。</li>
-            <li>点击 <strong>「Quick Look 扩展设置」</strong> 可确认 <code>AppLook Preview</code> 与 <code>AppLook Thumbnail</code> 已启用。</li>
+            <li>\(s.welcomeBulletAssoc)</li>
+            <li>\(s.welcomeBulletExt)</li>
           </ul>
         </div>
         <div class="card">
-          <h2>深度分析能力（参考 LibChecker + BinaryExplorer + QLAppBundle）</h2>
+          <h2>\(s.welcomeFeaturesTitle)</h2>
           <ul>
-            <li><strong>Android (.apk / .aab / .apkm / .apks / .xapk)</strong>：按 ABI 架构（<code>arm64-v8a</code> / <code>armeabi-v7a</code> / <code>x86_64</code> / <code>x86</code>）分类展示原生库 <code>.so</code> 与 ELF 16KB 页对齐体检、主流 SDK/框架/商业加固壳识别、四大组件明细与 <code>exported</code> 标注、MultiDex、AGP 版本、Kotlin/Compose/Xposed 特征与签名证书。</li>
-            <li><strong>Apple (.ipa / .tipa / .xcarchive / .appex / .mobileprovision)</strong>：Mach-O 真实架构/FairPlay 加密（砸壳检测）/PIE 安全体检、内嵌 Frameworks &amp; PlugIns 扫描、iOS 17+ <code>PrivacyInfo.xcprivacy</code> 隐私清单、CgBI PNG 图标解码、Provisioning Profile 与 Entitlements。</li>
-            <li><strong>HarmonyOS &amp; Windows (.hap / .msix / .appx / .nupkg)</strong>：包元信息、权限、能力、架构与图标提取。</li>
+            <li>\(s.welcomeAndroid)</li>
+            <li>\(s.welcomeApple)</li>
+            <li>\(s.welcomeOther)</li>
           </ul>
         </div>
         <div class="card">
-          <h2>即时预览</h2>
-          <p>把任意应用包直接拖进本窗口，或双击已关联的安装包文件，即可立即查看完整体检报告。</p>
+          <h2>\(s.welcomeDropTitle)</h2>
+          <p>\(s.welcomeDropDesc)</p>
         </div>
         </body></html>
         """

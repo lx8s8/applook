@@ -81,7 +81,22 @@ applook/
 
 ### macOS (Works with RustyFiles macOS &amp; Finder)
 
-RustyFiles for macOS delegates <kbd>Space</kbd> previews directly to macOS `QLPreviewPanel`. Installing `AppLook.app` enables instant previews and real app icons in both **RustyFiles** and **Finder**.
+RustyFiles for macOS delegates <kbd>Space</kbd> previews directly to macOS `QLPreviewPanel`. Installing `AppLook.app` enables instant previews (in **14 built-in UI languages**, auto-following your system locale) and real app icons in both **RustyFiles** and **Finder**.
+
+#### Option 1: One-Line Install (Recommended)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-macos.sh | bash
+```
+
+> Automatically downloads the latest Universal release, installs to `/Applications/AppLook.app`, removes macOS `quarantine`, registers &amp; enables both Quick Look extensions, and resets the thumbnail cache.  
+> You can also install a local `.dmg` / `.zip` offline via: `bash scripts/install-macos.sh --file ~/Downloads/AppLook-macOS-universal.dmg`
+
+#### Option 2: DMG Installer
+
+Download **`AppLook-macOS-universal.dmg`** from [GitHub Releases](https://github.com/lx8s8/applook/releases), open it, and double-click **`Install & Enable Quick Look.command`** (or drag `AppLook.app` into `Applications`).
+
+#### Option 3: Build from Source
 
 **Prerequisites:** Rust (`cargo`), Xcode, and `xcodegen` (`brew install xcodegen`).
 
@@ -89,16 +104,16 @@ RustyFiles for macOS delegates <kbd>Space</kbd> previews directly to macOS `QLPr
 # One-command build, install to /Applications/AppLook.app, and register/enable Quick Look extensions
 ./macos/scripts/build.sh --install
 
-# Or build Universal binary (Apple Silicon + Intel)
-UNIVERSAL=1 ./macos/scripts/build.sh
+# Or build Universal binary (Apple Silicon + Intel) + DMG
+UNIVERSAL=1 ./macos/scripts/build.sh && ./macos/scripts/create-dmg.sh
 ```
 
 - Open **AppLook.app** and click **"File Associations…"** (`文件关联设置…`) to selectively check which package extensions should open directly with AppLook on double-click (previous default handlers are backed up and can be restored anytime).
 - Verify **AppLook Preview** and **AppLook Thumbnail** are enabled in **System Settings › General › Login Items &amp; Extensions › Quick Look**.
-4. If macOS caches old previews, refresh with:
-   ```bash
-   qlmanage -r && qlmanage -r cache
-   ```
+- If macOS caches old previews, refresh with:
+  ```bash
+  qlmanage -r && qlmanage -r cache
+  ```
 
 > **Custom CSS:** Place your own stylesheet at `~/Library/Containers/com.applook.AppLook.QLPreview/Data/Documents/custom.css` to customize the preview appearance.
 
@@ -108,15 +123,22 @@ UNIVERSAL=1 ./macos/scripts/build.sh
 
 RustyFiles for Windows natively integrates with [QL-Win/QuickLook](https://github.com/QL-Win/QuickLook).
 
-**Prerequisites:** Rust (`cargo`) and .NET SDK (8.0+ with .NET Framework 4.6.2 targeting pack).
+#### Option 1: One-Line PowerShell Install (Recommended)
 
 ```powershell
-# 1. Build applook_core.dll + WPF plugin and pack .qlplugin (-Arch x64 | arm64 | both)
-.\windows\scripts\build-qlplugin.ps1 -Arch x64
+irm https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-windows.ps1 | iex
 ```
 
+> Automatically checks/installs `QL-Win/QuickLook` (via `winget` if missing), downloads the latest `QuickLook.Plugin.AppLook.qlplugin`, installs it into the QuickLook plugins directory, and restarts QuickLook.
+
+#### Option 2: Manual `.qlplugin` or Build from Source
+
+1. Download `QuickLook.Plugin.AppLook.qlplugin` from [GitHub Releases](https://github.com/lx8s8/applook/releases), or build locally:
+   ```powershell
+   .\windows\scripts\build-qlplugin.ps1 -Arch x64
+   ```
 2. Ensure [QL-Win/QuickLook](https://github.com/QL-Win/QuickLook) is installed and running.
-3. Select `windows\dist\QuickLook.Plugin.AppLook.qlplugin`, press <kbd>Space</kbd>, click **Install**, and restart QuickLook.
+3. Select `QuickLook.Plugin.AppLook.qlplugin`, press <kbd>Space</kbd>, click **Install**, and restart QuickLook.
 4. In **RustyFiles**, enable **Settings › DirectLook › Space opens QuickLook**.
 
 ---

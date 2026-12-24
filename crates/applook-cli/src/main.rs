@@ -9,7 +9,7 @@ fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.is_empty() || args[0] == "-h" || args[0] == "--help" {
         eprintln!(
-            "用法:\n  applook-cli <file_path> [--json] [--html <out.html>] [--icon <out.png>]"
+            "Usage:\n  applook-cli <file_path> [--json] [--html <out.html>] [--icon <out.png>] [--lang <locale>]"
         );
         process::exit(1);
     }
@@ -18,6 +18,7 @@ fn main() {
     let mut emit_json = false;
     let mut html_out: Option<String> = None;
     let mut icon_out: Option<String> = None;
+    let mut lang_arg: Option<String> = None;
 
     let mut i = 1;
     while i < args.len() {
@@ -31,8 +32,12 @@ fn main() {
                 icon_out = Some(args[i + 1].clone());
                 i += 1;
             }
+            "--lang" if i + 1 < args.len() => {
+                lang_arg = Some(args[i + 1].clone());
+                i += 1;
+            }
             other => {
-                eprintln!("未知参数: {other}");
+                eprintln!("Unknown option: {other}");
                 process::exit(2);
             }
         }
@@ -48,12 +53,13 @@ fn main() {
     };
 
     if let Some(out) = html_out {
-        let html = applook_core::render::render_package_html(&info, None);
+        let lang = applook_core::i18n::Lang::resolve(lang_arg.as_deref());
+        let html = applook_core::render::render_package_html_localized(&info, None, lang);
         if let Err(e) = fs::write(&out, html) {
-            eprintln!("写入 HTML 失败: {e}");
+            eprintln!("Failed to write HTML: {e}");
             process::exit(1);
         }
-        eprintln!("已导出 HTML 预览至: {out}");
+        eprintln!("HTML preview exported to: {out}");
     }
 
     if let Some(out) = icon_out {

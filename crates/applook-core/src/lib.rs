@@ -2,6 +2,7 @@
 
 pub mod ffi;
 pub mod formats;
+pub mod i18n;
 pub mod icon;
 pub mod model;
 pub mod render;
@@ -105,10 +106,20 @@ pub fn inspect_path(path: &Path) -> Result<PackageInfo, String> {
     Ok(info)
 }
 
-/// 解析应用包并直接生成 HTML 预览字符串
+/// 解析应用包并直接生成 HTML 预览字符串（自动跟随系统语言）
 pub fn render_html_for_path(path: &Path, custom_css: Option<&str>) -> Result<String, String> {
+    render_html_for_path_with_lang(path, custom_css, None)
+}
+
+/// 解析应用包并按指定语言标识（如 "en" / "zh-Hans" / "ja"）生成本地化 HTML 预览
+pub fn render_html_for_path_with_lang(
+    path: &Path,
+    custom_css: Option<&str>,
+    lang: Option<&str>,
+) -> Result<String, String> {
     let info = inspect_path(path)?;
-    Ok(render::render_package_html(&info, custom_css))
+    let resolved = i18n::Lang::resolve(lang);
+    Ok(render::render_package_html_localized(&info, custom_css, resolved))
 }
 
 /// 提取归一化后的标准 PNG 图标字节（供 macOS ThumbnailProvider 与 Windows 图标预览使用）

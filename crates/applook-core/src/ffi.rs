@@ -21,18 +21,29 @@ pub unsafe extern "C" fn applook_inspect_json(path_utf8: *const c_char) -> *mut 
     }
 }
 
-/// 解析应用包并渲染为 HTML 字符串（custom_css_utf8 可传 NULL；需调用 `applook_free_string` 释放）
+/// 解析应用包并渲染为 HTML 字符串（custom_css_utf8 可传 NULL；自动跟随系统语言；需调用 `applook_free_string` 释放）
 #[no_mangle]
 pub unsafe extern "C" fn applook_render_html(
     path_utf8: *const c_char,
     custom_css_utf8: *const c_char,
 ) -> *mut c_char {
+    applook_render_html_with_lang(path_utf8, custom_css_utf8, ptr::null())
+}
+
+/// 解析应用包并按指定 locale（如 "en"、"zh-Hans"、"ja"，传 NULL 自动检测）渲染为本地化 HTML
+#[no_mangle]
+pub unsafe extern "C" fn applook_render_html_with_lang(
+    path_utf8: *const c_char,
+    custom_css_utf8: *const c_char,
+    lang_utf8: *const c_char,
+) -> *mut c_char {
     let Some(path) = cstr_to_str(path_utf8) else {
         return ptr::null_mut();
     };
     let custom_css = cstr_to_str(custom_css_utf8);
+    let lang = cstr_to_str(lang_utf8);
     let result = std::panic::catch_unwind(|| {
-        crate::render_html_for_path(Path::new(path), custom_css).ok()
+        crate::render_html_for_path_with_lang(Path::new(path), custom_css, lang).ok()
     });
     match result {
         Ok(Some(html)) => string_to_c(html),

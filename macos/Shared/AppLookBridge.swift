@@ -4,17 +4,27 @@ import Foundation
 
 /// Swift 侧对 Rust 核心库 (libapplook_core.a) 的轻量安全封装
 enum AppLookBridge {
-    /// 渲染应用包为完整 HTML 字符串（支持传入可选自定义 CSS）
-    static func renderHTML(for fileURL: URL, customCSS: String? = nil) -> String? {
+    /// 渲染应用包为完整本地化 HTML 字符串（默认自动透传 macOS 首选语言与可选自定义 CSS）
+    static func renderHTML(
+        for fileURL: URL,
+        customCSS: String? = nil,
+        locale: String? = L10n.preferredLocaleTag()
+    ) -> String? {
         let path = fileURL.path
         let ptr: UnsafeMutablePointer<CChar>? = path.withCString { cPath in
-            if let css = customCSS, !css.isEmpty {
-                return css.withCString { cCss in
-                    applook_render_html(cPath, cCss)
+            let invokeWithLang: (UnsafePointer<CChar>?) -> UnsafeMutablePointer<CChar>? = { cCss in
+                if let lang = locale, !lang.isEmpty {
+                    return lang.withCString { cLang in
+                        applook_render_html_with_lang(cPath, cCss, cLang)
+                    }
                 }
-            } else {
-                return applook_render_html(cPath, nil)
+                return applook_render_html_with_lang(cPath, cCss, nil)
             }
+
+            if let css = customCSS, !css.isEmpty {
+                return css.withCString { cCss in invokeWithLang(cCss) }
+            }
+            return invokeWithLang(nil)
         }
         guard let ptr else { return nil }
         defer { applook_free_string(ptr) }

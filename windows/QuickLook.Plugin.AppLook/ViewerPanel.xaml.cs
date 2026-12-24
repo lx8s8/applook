@@ -63,6 +63,7 @@ namespace QuickLook.Plugin.AppLook
 
         public void Render(PackageInfo info)
         {
+            var s = L10n.Current;
             RootStack.Children.Clear();
             _currentRuleDetails = info.RuleDetails ?? new Dictionary<string, RuleDetail>();
 
@@ -103,7 +104,7 @@ namespace QuickLook.Plugin.AppLook
                 var header = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
                 header.Children.Add(new TextBlock
                 {
-                    Text = $"识别框架 / SDK / 特征 ({info.DetectedRules.Count})".ToUpperInvariant(),
+                    Text = $"{s.DetectedRulesTitle} ({info.DetectedRules.Count})".ToUpperInvariant(),
                     FontSize = 11.5,
                     FontWeight = FontWeights.Bold,
                     Foreground = _mutedBrush,
@@ -113,7 +114,7 @@ namespace QuickLook.Plugin.AppLook
                 {
                     var hint = new TextBlock
                     {
-                        Text = "点击条目查看库详情",
+                        Text = s.ClickRuleHint,
                         FontSize = 11,
                         Foreground = _mutedBrush,
                         HorizontalAlignment = HorizontalAlignment.Right,
@@ -138,7 +139,7 @@ namespace QuickLook.Plugin.AppLook
 
             // 4. 描述与 Archive 备注
             if (!string.IsNullOrWhiteSpace(info.Description))
-                AddTextCard("简介", info.Description);
+                AddTextCard(s.Description, info.Description);
             if (!string.IsNullOrWhiteSpace(info.ArchiveComment))
                 AddTextCard("Archive Notes", info.ArchiveComment, mono: true);
 
@@ -148,14 +149,14 @@ namespace QuickLook.Plugin.AppLook
                 var m = info.Macho;
                 var rows = new List<KeyValueItem>
                 {
-                    new() { Key = "可执行文件", Value = m.ExecutableName }
+                    new() { Key = s.Executable, Value = m.ExecutableName }
                 };
                 if (m.Architectures?.Count > 0)
-                    rows.Add(new() { Key = "真实架构切片", Value = string.Join(", ", m.Architectures) });
+                    rows.Add(new() { Key = s.ArchSlices, Value = string.Join(", ", m.Architectures) });
                 if (m.Encrypted.HasValue)
-                    rows.Add(new() { Key = "FairPlay 加密", Value = m.Encrypted.Value ? "已加密 (App Store)" : "未加密 / 已砸壳 (Decrypted)" });
+                    rows.Add(new() { Key = s.Encryption, Value = m.Encrypted.Value ? s.FairPlayEncrypted : s.Decrypted });
                 if (m.Pie.HasValue)
-                    rows.Add(new() { Key = "PIE (ASLR)", Value = m.Pie.Value ? "已启用 ✓" : "未启用 ⚠" });
+                    rows.Add(new() { Key = "PIE (ASLR)", Value = m.Pie.Value ? s.PieEnabled : s.PieDisabled });
                 var runtime = m.UsesSwift && m.UsesObjc
                     ? "Swift + Objective-C"
                     : m.UsesSwift
@@ -163,13 +164,13 @@ namespace QuickLook.Plugin.AppLook
                         : m.UsesObjc
                             ? "Objective-C"
                             : "Native / C++";
-                rows.Add(new() { Key = "运行时", Value = runtime });
+                rows.Add(new() { Key = s.Runtime, Value = runtime });
                 if (m.Rpaths?.Count > 0)
                     rows.Add(new() { Key = "RPATH", Value = string.Join(", ", m.Rpaths) });
-                AddKvSection("Mach-O 二进制体检", rows, expanded: true);
+                AddKvSection(s.MachoTitle, rows, expanded: true);
 
                 if (m.LinkedDylibs?.Count > 0)
-                    AddListSection($"动态链接库 ({m.LinkedDylibs.Count})", m.LinkedDylibs, expanded: false);
+                    AddListSection($"{s.LinkedDylibs} ({m.LinkedDylibs.Count})", m.LinkedDylibs, expanded: false);
             }
 
             // 6. 原生库明细：默认展开，顶部采用架构 Tab 切换，避免多架构同时展开占用过多行数
@@ -183,8 +184,8 @@ namespace QuickLook.Plugin.AppLook
                     .ToList();
 
                 var outerTitle = isAndroid
-                    ? $"原生库 Native Libraries（共 {info.NativeLibs.Count} 个 · {grouped.Count} 种架构）"
-                    : $"内嵌 Frameworks & Dylibs（共 {info.NativeLibs.Count} 个 · {grouped.Count} 类）";
+                    ? $"{s.NativeLibsAndroid} ({info.NativeLibs.Count} {s.UnitLibs} · {grouped.Count} {s.UnitArchs})"
+                    : $"{s.NativeLibsApple} ({info.NativeLibs.Count} {s.UnitLibs} · {grouped.Count} {s.UnitGroups})";
 
                 var outerCard = CreateCard();
                 var outerExp = new Expander
@@ -236,7 +237,7 @@ namespace QuickLook.Plugin.AppLook
                     summaryRow.Children.Add(BuildBadge(g.Key, badgeColor));
                     summaryRow.Children.Add(new TextBlock
                     {
-                        Text = $"{libs.Count} 个库 · 共 {totalSize}",
+                        Text = $"{libs.Count} {s.UnitLibs} · {s.TotalPrefix} {totalSize}",
                         FontSize = 12,
                         Foreground = _mutedBrush,
                         VerticalAlignment = VerticalAlignment.Center
@@ -306,7 +307,7 @@ namespace QuickLook.Plugin.AppLook
                         Padding = new Thickness(9, 4, 9, 4),
                         Margin = new Thickness(0, 0, 6, 2),
                         Cursor = Cursors.Hand,
-                        ToolTip = $"切换到 {g.Key}（{libs.Count} 个库 · {totalSize}）"
+                        ToolTip = $"{s.SwitchToPrefix} {g.Key} ({libs.Count} {s.UnitLibs} · {totalSize})"
                     };
                     tabButtons.Add(tabBtn);
                     tabBar.Children.Add(tabBtn);
@@ -344,7 +345,7 @@ namespace QuickLook.Plugin.AppLook
             {
                 var rows = new List<KeyValueItem>
                 {
-                    new() { Key = "组件数量", Value = $"Activities: {info.ActivitiesCount} · Services: {info.ServicesCount} · Receivers: {info.ReceiversCount} · Providers: {info.ProvidersCount}" }
+                    new() { Key = s.ComponentCounts, Value = $"Activities: {info.ActivitiesCount} · Services: {info.ServicesCount} · Receivers: {info.ReceiversCount} · Providers: {info.ProvidersCount}" }
                 };
                 if (!string.IsNullOrWhiteSpace(info.LaunchActivity))
                     rows.Add(new() { Key = "Launcher Activity", Value = info.LaunchActivity });
@@ -353,8 +354,8 @@ namespace QuickLook.Plugin.AppLook
                 if (info.UsesCleartextTraffic.HasValue) flags.Add($"usesCleartextTraffic={info.UsesCleartextTraffic.Value}");
                 if (info.ExtractNativeLibs.HasValue) flags.Add($"extractNativeLibs={info.ExtractNativeLibs.Value}");
                 if (flags.Count > 0)
-                    rows.Add(new() { Key = "清单安全标志", Value = string.Join(" · ", flags) });
-                AddKvSection("Android 组件与清单安全", rows, expanded: true);
+                    rows.Add(new() { Key = s.ManifestFlags, Value = string.Join(" · ", flags) });
+                AddKvSection(s.AndroidComponentsTitle, rows, expanded: true);
 
                 if (info.Components?.Count > 0)
                 {
@@ -363,7 +364,7 @@ namespace QuickLook.Plugin.AppLook
                     {
                         Header = new TextBlock
                         {
-                            Text = $"四大组件明细 ({info.Components.Count})".ToUpperInvariant(),
+                            Text = $"{s.ComponentsDetail} ({info.Components.Count})".ToUpperInvariant(),
                             FontSize = 11.5,
                             FontWeight = FontWeights.Bold,
                             Foreground = _mutedBrush
@@ -406,7 +407,7 @@ namespace QuickLook.Plugin.AppLook
                 var extRows = info.EmbeddedExtensions
                     .Select(e => new KeyValueItem { Key = e.Name, Value = $"{e.BundleId ?? "-"}  ({e.ExtensionPoint ?? "-"})" })
                     .ToList();
-                AddKvSection($"内嵌扩展 / Watch ({info.EmbeddedExtensions.Count})", extRows, expanded: true);
+                AddKvSection($"{s.EmbeddedExtTitle} ({info.EmbeddedExtensions.Count})", extRows, expanded: true);
             }
 
             if (info.PrivacyManifest != null)
@@ -414,30 +415,30 @@ namespace QuickLook.Plugin.AppLook
                 var pm = info.PrivacyManifest;
                 var rows = new List<KeyValueItem>();
                 if (pm.TrackingEnabled.HasValue)
-                    rows.Add(new() { Key = "NSPrivacyTracking", Value = pm.TrackingEnabled.Value ? "true（跨应用追踪）" : "false" });
+                    rows.Add(new() { Key = "NSPrivacyTracking", Value = pm.TrackingEnabled.Value ? s.TrackingTrue : "false" });
                 if (pm.TrackingDomains?.Count > 0)
-                    rows.Add(new() { Key = "追踪域名", Value = string.Join(", ", pm.TrackingDomains) });
+                    rows.Add(new() { Key = s.TrackingDomains, Value = string.Join(", ", pm.TrackingDomains) });
                 if (pm.AccessedApiTypes?.Count > 0)
                     rows.Add(new() { Key = "Required Reason API", Value = string.Join("; ", pm.AccessedApiTypes) });
                 if (pm.CollectedDataTypes?.Count > 0)
-                    rows.Add(new() { Key = "收集数据类型", Value = string.Join(", ", pm.CollectedDataTypes) });
-                AddKvSection($"iOS 隐私清单 PrivacyInfo ({pm.FilesFound?.Count ?? 0})", rows, expanded: true);
+                    rows.Add(new() { Key = s.CollectedData, Value = string.Join(", ", pm.CollectedDataTypes) });
+                AddKvSection($"{s.PrivacyManifestTitle} ({pm.FilesFound?.Count ?? 0})", rows, expanded: true);
             }
 
             if (info.UrlSchemes?.Count > 0 || info.BackgroundModes?.Count > 0 || info.QuerySchemes?.Count > 0)
             {
                 var rows = new List<KeyValueItem>();
                 if (info.UrlSchemes?.Count > 0) rows.Add(new() { Key = "URL Schemes", Value = string.Join(", ", info.UrlSchemes) });
-                if (info.BackgroundModes?.Count > 0) rows.Add(new() { Key = "后台模式", Value = string.Join(", ", info.BackgroundModes) });
-                if (info.QuerySchemes?.Count > 0) rows.Add(new() { Key = $"查询白名单 ({info.QuerySchemes.Count})", Value = string.Join(", ", info.QuerySchemes) });
-                AddKvSection("URL Schemes 与后台能力", rows, expanded: true);
+                if (info.BackgroundModes?.Count > 0) rows.Add(new() { Key = s.BackgroundModes, Value = string.Join(", ", info.BackgroundModes) });
+                if (info.QuerySchemes?.Count > 0) rows.Add(new() { Key = $"{s.QuerySchemes} ({info.QuerySchemes.Count})", Value = string.Join(", ", info.QuerySchemes) });
+                AddKvSection(s.UrlSchemesTitle, rows, expanded: true);
             }
 
             // 9. 模块与分包列表
             if (info.SplitModules?.Count > 0)
-                AddListSection($"AAB 模块列表 ({info.SplitModules.Count})", info.SplitModules, expanded: true);
+                AddListSection($"{s.AabModules} ({info.SplitModules.Count})", info.SplitModules, expanded: true);
             if (info.SplitApks?.Count > 0)
-                AddListSection($"内嵌分包文件 ({info.SplitApks.Count})", info.SplitApks, expanded: info.SplitApks.Count <= 8);
+                AddListSection($"{s.SplitApks} ({info.SplitApks.Count})", info.SplitApks, expanded: info.SplitApks.Count <= 8);
 
             // 10. Apple Provisioning Profile
             if (info.Provisioning != null)
@@ -470,12 +471,12 @@ namespace QuickLook.Plugin.AppLook
                 var rows = new List<KeyValueItem>();
                 foreach (var c in info.Certificates)
                 {
-                    rows.Add(new() { Key = "证书主体", Value = c.Subject });
-                    if (!string.IsNullOrWhiteSpace(c.Issuer)) rows.Add(new() { Key = "颁发者", Value = c.Issuer });
-                    if (!string.IsNullOrWhiteSpace(c.NotAfter)) rows.Add(new() { Key = "有效期", Value = $"{c.NotBefore} → {c.NotAfter}" });
+                    rows.Add(new() { Key = s.CertSubject, Value = c.Subject });
+                    if (!string.IsNullOrWhiteSpace(c.Issuer)) rows.Add(new() { Key = s.CertIssuer, Value = c.Issuer });
+                    if (!string.IsNullOrWhiteSpace(c.NotAfter)) rows.Add(new() { Key = s.CertValidity, Value = $"{c.NotBefore} → {c.NotAfter}" });
                     if (!string.IsNullOrWhiteSpace(c.Sha256)) rows.Add(new() { Key = "SHA-256", Value = c.Sha256 });
                 }
-                AddKvSection($"签名证书 ({info.Certificates.Count})", rows, expanded: true);
+                AddKvSection($"{s.CertificatesTitle} ({info.Certificates.Count})", rows, expanded: true);
             }
 
             if (info.Entitlements?.Count > 0)
@@ -483,36 +484,37 @@ namespace QuickLook.Plugin.AppLook
             if (info.TransportSecurity?.Count > 0)
                 AddKvSection("App Transport Security", info.TransportSecurity, expanded: true);
             if (info.ExtraFields?.Count > 0)
-                AddKvSection("附加属性", info.ExtraFields, expanded: true);
+                AddKvSection(s.ExtraFields, info.ExtraFields, expanded: true);
 
             if (info.FeaturesRequired?.Count > 0)
-                AddListSection($"必需特性 ({info.FeaturesRequired.Count})", info.FeaturesRequired, expanded: info.FeaturesRequired.Count <= 6);
+                AddListSection($"{s.FeaturesRequired} ({info.FeaturesRequired.Count})", info.FeaturesRequired, expanded: info.FeaturesRequired.Count <= 6);
             if (info.FeaturesOptional?.Count > 0)
-                AddListSection($"可选特性 ({info.FeaturesOptional.Count})", info.FeaturesOptional, expanded: false);
+                AddListSection($"{s.FeaturesOptional} ({info.FeaturesOptional.Count})", info.FeaturesOptional, expanded: false);
             if (info.Permissions?.Count > 0)
-                AddListSection($"权限清单 ({info.Permissions.Count})", info.Permissions, expanded: info.Permissions.Count <= 10);
+                AddListSection($"{s.PermissionsTitle} ({info.Permissions.Count})", info.Permissions, expanded: info.Permissions.Count <= 10);
 
             // 12. 文件基础信息
             var fileRows = new List<KeyValueItem>
             {
-                new() { Key = "包类型", Value = info.KindLabel },
-                new() { Key = "文件名", Value = info.FileName },
-                new() { Key = "文件大小", Value = $"{info.FileSizeHuman} ({info.FileSize:N0} bytes)" }
+                new() { Key = s.PackageType, Value = info.KindLabel },
+                new() { Key = s.FileName, Value = info.FileName },
+                new() { Key = s.FileSize, Value = $"{info.FileSizeHuman} ({info.FileSize:N0} bytes)" }
             };
             if (!string.IsNullOrWhiteSpace(info.ModifiedAt))
-                fileRows.Add(new() { Key = "修改时间", Value = info.ModifiedAt });
+                fileRows.Add(new() { Key = s.ModifiedAt, Value = info.ModifiedAt });
             if (info.SupportedLocales?.Count > 0)
             {
                 var summary = info.SupportedLocales.Count > 16
-                    ? $"{string.Join(", ", info.SupportedLocales.Take(16))} … 共 {info.SupportedLocales.Count} 种语言"
+                    ? $"{string.Join(", ", info.SupportedLocales.Take(16))} … {info.SupportedLocales.Count} {s.LocalesTotal}"
                     : string.Join(", ", info.SupportedLocales);
-                fileRows.Add(new() { Key = "支持语言", Value = summary });
+                fileRows.Add(new() { Key = s.SupportedLocales, Value = summary });
             }
-            AddKvSection("文件信息", fileRows, expanded: true);
+            AddKvSection(s.FileInfoTitle, fileRows, expanded: true);
         }
 
         private Border BuildHeroCard(PackageInfo info)
         {
+            var s = L10n.Current;
             var card = CreateCard();
             var grid = new Grid();
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -529,7 +531,7 @@ namespace QuickLook.Plugin.AppLook
             var topBar = new DockPanel();
             var assocBtn = new Button
             {
-                Content = "文件关联设置…",
+                Content = s.BtnFileAssoc,
                 FontSize = 11,
                 Padding = new Thickness(8, 3, 8, 3),
                 Background = _pillBrush,
@@ -581,15 +583,15 @@ namespace QuickLook.Plugin.AppLook
             var version = (!string.IsNullOrWhiteSpace(info.VersionName) && !string.IsNullOrWhiteSpace(info.VersionCode) && info.VersionName != info.VersionCode)
                 ? $"{info.VersionName} ({info.VersionCode})"
                 : (info.VersionName ?? info.VersionCode);
-            AddMetaChip(metaWrap, "版本", version);
-            AddMetaChip(metaWrap, "大小", info.FileSizeHuman);
-            AddMetaChip(metaWrap, "最低系统", info.MinOs);
-            AddMetaChip(metaWrap, "目标系统", info.TargetOs);
-            AddMetaChip(metaWrap, "编译 SDK", info.CompileSdk);
-            AddMetaChip(metaWrap, "发布者 / 团队", info.Publisher);
-            AddMetaChip(metaWrap, "16KB 页对齐", info.Page16kbSummary);
-            if (info.DexCount > 0) AddMetaChip(metaWrap, "DEX 数量", $"{info.DexCount} 个");
-            AddMetaChip(metaWrap, "扩展点", info.ExtensionType);
+            AddMetaChip(metaWrap, s.Version, version);
+            AddMetaChip(metaWrap, s.Size, info.FileSizeHuman);
+            AddMetaChip(metaWrap, s.MinOs, info.MinOs);
+            AddMetaChip(metaWrap, s.TargetOs, info.TargetOs);
+            AddMetaChip(metaWrap, s.CompileSdk, info.CompileSdk);
+            AddMetaChip(metaWrap, s.Publisher, info.Publisher);
+            AddMetaChip(metaWrap, s.Page16kb, info.Page16kbSummary);
+            if (info.DexCount > 0) AddMetaChip(metaWrap, s.DexFiles, info.DexCount.ToString());
+            AddMetaChip(metaWrap, s.ExtensionType, info.ExtensionType);
             right.Children.Add(metaWrap);
 
             var pills = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
@@ -917,7 +919,7 @@ namespace QuickLook.Plugin.AppLook
                 Padding = new Thickness(8, 4, 8, 4),
                 Margin = new Thickness(0, 0, 8, 6),
                 Cursor = Cursors.Hand,
-                ToolTip = $"点击查看 {rule.Name} 详细说明"
+                ToolTip = L10n.Current.TooltipDetail
             };
             var rid = rule.RuleId;
             var src = rule.Source;
@@ -956,7 +958,7 @@ namespace QuickLook.Plugin.AppLook
                 FontSize = 10.5,
                 FontWeight = FontWeights.SemiBold,
                 Cursor = Cursors.Hand,
-                ToolTip = $"点击查看 {label} 详细说明"
+                ToolTip = L10n.Current.TooltipDetail
             };
             btn.Click += (_, __) => ShowRuleDetailWindow(ruleId, matchedSource);
             return btn;
@@ -967,9 +969,10 @@ namespace QuickLook.Plugin.AppLook
             if (_currentRuleDetails == null || !_currentRuleDetails.TryGetValue(ruleId, out var detail))
                 return;
 
+            var s = L10n.Current;
             var dlg = new Window
             {
-                Title = $"{detail.Label} · 库详情",
+                Title = $"{detail.Label} · {s.DetailWindowSuffix}",
                 Width = 520,
                 SizeToContent = SizeToContent.Height,
                 MaxHeight = 620,
@@ -1000,8 +1003,8 @@ namespace QuickLook.Plugin.AppLook
             root.Children.Add(titleRow);
 
             var metaParts = new List<string>();
-            if (!string.IsNullOrWhiteSpace(detail.DevTeam)) metaParts.Add("开发团队：" + detail.DevTeam);
-            if (!string.IsNullOrWhiteSpace(detail.RuleSource)) metaParts.Add("规则库：" + detail.RuleSource);
+            if (!string.IsNullOrWhiteSpace(detail.DevTeam)) metaParts.Add(s.DevTeamPrefix + detail.DevTeam);
+            if (!string.IsNullOrWhiteSpace(detail.RuleSource)) metaParts.Add(s.RulesetPrefix + detail.RuleSource);
             if (metaParts.Count > 0)
             {
                 root.Children.Add(new TextBlock
@@ -1014,16 +1017,34 @@ namespace QuickLook.Plugin.AppLook
                 });
             }
 
-            // 中英文简介正文
-            var descText = !string.IsNullOrWhiteSpace(detail.DescriptionZh)
-                ? detail.DescriptionZh
-                : (!string.IsNullOrWhiteSpace(detail.DescriptionEn)
-                    ? detail.DescriptionEn
-                    : "该规则来自离线 LibChecker-Rules 规则库，上游暂未收录详细文字说明。");
+            // 按当前系统语言自动优先中文或英文简介
+            string primaryDesc;
+            string secondaryDesc = null;
+            string secondaryTitle = null;
+            if (s.PreferZhDesc)
+            {
+                primaryDesc = !string.IsNullOrWhiteSpace(detail.DescriptionZh) ? detail.DescriptionZh : detail.DescriptionEn;
+                if (!string.IsNullOrWhiteSpace(detail.DescriptionZh) && !string.IsNullOrWhiteSpace(detail.DescriptionEn))
+                {
+                    secondaryDesc = detail.DescriptionEn;
+                    secondaryTitle = "English Description";
+                }
+            }
+            else
+            {
+                primaryDesc = !string.IsNullOrWhiteSpace(detail.DescriptionEn) ? detail.DescriptionEn : detail.DescriptionZh;
+                if (!string.IsNullOrWhiteSpace(detail.DescriptionEn) && !string.IsNullOrWhiteSpace(detail.DescriptionZh))
+                {
+                    secondaryDesc = detail.DescriptionZh;
+                    secondaryTitle = "中文简介";
+                }
+            }
+            if (string.IsNullOrWhiteSpace(primaryDesc))
+                primaryDesc = s.NoDescFallback;
 
             var descBox = new TextBox
             {
-                Text = descText,
+                Text = primaryDesc,
                 IsReadOnly = true,
                 Background = _pillBrush,
                 BorderBrush = _borderBrush,
@@ -1036,17 +1057,17 @@ namespace QuickLook.Plugin.AppLook
             };
             root.Children.Add(descBox);
 
-            if (!string.IsNullOrWhiteSpace(detail.DescriptionZh) && !string.IsNullOrWhiteSpace(detail.DescriptionEn))
+            if (!string.IsNullOrWhiteSpace(secondaryDesc))
             {
-                var enExp = new Expander
+                var secExp = new Expander
                 {
-                    Header = new TextBlock { Text = "English Description", FontSize = 11.5, Foreground = _mutedBrush },
+                    Header = new TextBlock { Text = secondaryTitle, FontSize = 11.5, Foreground = _mutedBrush },
                     IsExpanded = false,
                     Margin = new Thickness(0, 0, 0, 10)
                 };
-                enExp.Content = new TextBox
+                secExp.Content = new TextBox
                 {
-                    Text = detail.DescriptionEn,
+                    Text = secondaryDesc,
                     IsReadOnly = true,
                     Background = _pillBrush,
                     BorderBrush = _borderBrush,
@@ -1057,7 +1078,7 @@ namespace QuickLook.Plugin.AppLook
                     TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(0, 6, 0, 0)
                 };
-                root.Children.Add(enExp);
+                root.Children.Add(secExp);
             }
 
             // 本包命中来源
@@ -1065,17 +1086,17 @@ namespace QuickLook.Plugin.AppLook
             if (!string.IsNullOrWhiteSpace(matchedSource)) sources.Add(matchedSource);
             if (detail.MatchedSources != null)
             {
-                foreach (var s in detail.MatchedSources)
+                foreach (var srcItem in detail.MatchedSources)
                 {
-                    if (!string.IsNullOrWhiteSpace(s) && !sources.Contains(s))
-                        sources.Add(s);
+                    if (!string.IsNullOrWhiteSpace(srcItem) && !sources.Contains(srcItem))
+                        sources.Add(srcItem);
                 }
             }
             if (sources.Count > 0)
             {
                 root.Children.Add(new TextBlock
                 {
-                    Text = "本包命中项",
+                    Text = s.MatchedItemsTitle,
                     FontSize = 11,
                     FontWeight = FontWeights.Bold,
                     Foreground = _mutedBrush,
@@ -1101,7 +1122,7 @@ namespace QuickLook.Plugin.AppLook
             {
                 root.Children.Add(new TextBlock
                 {
-                    Text = "规则贡献者：" + string.Join(", ", detail.Contributors),
+                    Text = s.ContributorsPrefix + string.Join(", ", detail.Contributors),
                     Foreground = _mutedBrush,
                     FontSize = 11.5,
                     Margin = new Thickness(0, 0, 0, 10),
@@ -1123,7 +1144,7 @@ namespace QuickLook.Plugin.AppLook
                 var url = detail.SourceLink;
                 var openBtn = new Button
                 {
-                    Content = "打开项目官网",
+                    Content = s.OpenWebsite,
                     Padding = new Thickness(12, 5, 12, 5),
                     Margin = new Thickness(0, 0, 8, 0),
                     Cursor = Cursors.Hand
@@ -1140,7 +1161,7 @@ namespace QuickLook.Plugin.AppLook
 
                 var copyBtn = new Button
                 {
-                    Content = "复制链接",
+                    Content = s.CopyLink,
                     Padding = new Thickness(12, 5, 12, 5),
                     Margin = new Thickness(0, 0, 8, 0),
                     Cursor = Cursors.Hand
@@ -1150,7 +1171,7 @@ namespace QuickLook.Plugin.AppLook
                     try
                     {
                         Clipboard.SetText(url);
-                        copyBtn.Content = "已复制 ✓";
+                        copyBtn.Content = s.Copied;
                     }
                     catch { }
                 };
@@ -1159,7 +1180,7 @@ namespace QuickLook.Plugin.AppLook
 
             var closeBtn = new Button
             {
-                Content = "关闭",
+                Content = s.Close,
                 IsCancel = true,
                 Padding = new Thickness(14, 5, 14, 5),
                 Cursor = Cursors.Hand

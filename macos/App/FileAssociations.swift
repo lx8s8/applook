@@ -69,7 +69,7 @@ enum FileAssociationManager {
                 return (appURL, displayName, isSelf)
             }
         }
-        return (nil, "未关联", false)
+        return (nil, L10n.s.assocNotLinked, false)
     }
 
     /// 设置或取消某个格式与 AppLook.app 的默认打开方式关联
@@ -133,7 +133,7 @@ enum FileAssociationManager {
 /// 系统默认打开方式勾选配置弹窗
 final class FileAssociationWindowController: NSWindowController {
     private var checkboxes: [(format: AssociableFormat, button: NSButton, statusLabel: NSTextField)] = []
-    private let summaryLabel = NSTextField(labelWithString: "勾选需要双击用 AppLook 打开的应用包格式（不影响空格 Quick Look 预览）")
+    private let summaryLabel = NSTextField(labelWithString: L10n.s.assocSummary)
 
     init() {
         let win = NSWindow(
@@ -142,7 +142,7 @@ final class FileAssociationWindowController: NSWindowController {
             backing: .buffered,
             defer: false
         )
-        win.title = "系统文件关联设置 · AppLook"
+        win.title = L10n.s.assocWindowTitle
         win.minSize = NSSize(width: 480, height: 420)
         super.init(window: win)
         buildUI()
@@ -167,11 +167,12 @@ final class FileAssociationWindowController: NSWindowController {
         quickBar.spacing = 8
         quickBar.translatesAutoresizingMaskIntoConstraints = false
 
-        let btnMobile = NSButton(title: "仅选移动包 (APK/AAB/IPA/HAP)", target: self, action: #selector(selectMobileOnly))
+        let s = L10n.s
+        let btnMobile = NSButton(title: s.assocBtnMobile, target: self, action: #selector(selectMobileOnly))
         btnMobile.bezelStyle = .rounded
-        let btnAll = NSButton(title: "全选", target: self, action: #selector(selectAllFormats))
+        let btnAll = NSButton(title: s.assocBtnAll, target: self, action: #selector(selectAllFormats))
         btnAll.bezelStyle = .rounded
-        let btnNone = NSButton(title: "取消全选", target: self, action: #selector(selectNone))
+        let btnNone = NSButton(title: s.assocBtnNone, target: self, action: #selector(selectNone))
         btnNone.bezelStyle = .rounded
         quickBar.addArrangedSubview(btnMobile)
         quickBar.addArrangedSubview(btnAll)
@@ -247,9 +248,9 @@ final class FileAssociationWindowController: NSWindowController {
         footer.spacing = 10
         footer.translatesAutoresizingMaskIntoConstraints = false
 
-        let btnRefresh = NSButton(title: "刷新状态", target: self, action: #selector(refreshStates))
+        let btnRefresh = NSButton(title: s.assocBtnRefresh, target: self, action: #selector(refreshStates))
         btnRefresh.bezelStyle = .rounded
-        let btnApply = NSButton(title: "应用所选关联", target: self, action: #selector(applyChanges))
+        let btnApply = NSButton(title: s.assocBtnApply, target: self, action: #selector(applyChanges))
         btnApply.bezelStyle = .rounded
         btnApply.keyEquivalent = "\r"
 
@@ -282,10 +283,11 @@ final class FileAssociationWindowController: NSWindowController {
     }
 
     @objc func refreshStates() {
+        let s = L10n.s
         for item in checkboxes {
             let cur = FileAssociationManager.currentHandler(for: item.format)
             item.button.state = cur.isSelf ? .on : .off
-            item.statusLabel.stringValue = cur.isSelf ? "✓ 默认由 AppLook 打开" : "当前：\(cur.name)"
+            item.statusLabel.stringValue = cur.isSelf ? "✓ AppLook" : "\(s.assocCurrentPrefix)\(cur.name)"
             item.statusLabel.textColor = cur.isSelf ? .systemGreen : .secondaryLabelColor
         }
     }
@@ -317,9 +319,9 @@ final class FileAssociationWindowController: NSWindowController {
             }
             refreshStates()
             if errors.isEmpty {
-                summaryLabel.stringValue = "✓ 系统文件关联已更新生效（双击即可用 AppLook 打开已勾选格式）"
+                summaryLabel.stringValue = L10n.s.assocAppliedOK
             } else {
-                summaryLabel.stringValue = "部分格式更新失败（\(errors.count) 项）：\(errors.first ?? "")"
+                summaryLabel.stringValue = "\(L10n.s.assocPartialErrPrefix)\(errors.first ?? "")"
             }
         }
     }

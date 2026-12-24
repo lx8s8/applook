@@ -569,6 +569,39 @@ fn test_apk_libchecker_features_and_ffi() {
         assert!(html.contains("applook-rule-data"));
         assert!(html.contains("ld-backdrop"));
         applook_core::ffi::applook_free_string(html_ptr);
+
+        // 验证多语言 FFI 渲染（英文、日文、阿拉伯语 RTL）
+        let en = CString::new("en-US").unwrap();
+        let html_en_ptr = applook_core::ffi::applook_render_html_with_lang(
+            cpath.as_ptr(),
+            std::ptr::null(),
+            en.as_ptr(),
+        );
+        let html_en = CStr::from_ptr(html_en_ptr).to_str().unwrap();
+        assert!(html_en.contains("lang=\"en\""));
+        assert!(html_en.contains("Detected Frameworks / SDKs"));
+        applook_core::ffi::applook_free_string(html_en_ptr);
+
+        let ja = CString::new("ja-JP").unwrap();
+        let html_ja_ptr = applook_core::ffi::applook_render_html_with_lang(
+            cpath.as_ptr(),
+            std::ptr::null(),
+            ja.as_ptr(),
+        );
+        let html_ja = CStr::from_ptr(html_ja_ptr).to_str().unwrap();
+        assert!(html_ja.contains("lang=\"ja\""));
+        assert!(html_ja.contains("ネイティブライブラリ"));
+        applook_core::ffi::applook_free_string(html_ja_ptr);
+
+        let ar = CString::new("ar-SA").unwrap();
+        let html_ar_ptr = applook_core::ffi::applook_render_html_with_lang(
+            cpath.as_ptr(),
+            std::ptr::null(),
+            ar.as_ptr(),
+        );
+        let html_ar = CStr::from_ptr(html_ar_ptr).to_str().unwrap();
+        assert!(html_ar.contains("dir=\"rtl\""));
+        applook_core::ffi::applook_free_string(html_ar_ptr);
     }
 
     let _ = fs::remove_dir_all(&dir);
