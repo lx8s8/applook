@@ -552,6 +552,8 @@ fn test_apk_libchecker_features_and_ffi() {
         let html = CStr::from_ptr(html_ptr).to_str().unwrap();
         assert!(html.contains("Tencent MMKV"));
         assert!(html.contains("Jetpack Compose"));
+        assert!(html.contains("abi-group"));
+        assert!(html.contains("arm64-v8a"));
         applook_core::ffi::applook_free_string(html_ptr);
     }
 

@@ -26,6 +26,7 @@ namespace QuickLook.Plugin.AppLook
     {
         [DataMember(Name = "name")] public string Name { get; set; }
         [DataMember(Name = "abi")] public string Abi { get; set; }
+        [DataMember(Name = "size")] public long Size { get; set; }
         [DataMember(Name = "size_human")] public string SizeHuman { get; set; }
         [DataMember(Name = "format_info")] public string FormatInfo { get; set; }
         [DataMember(Name = "page_16kb_aligned")] public bool? Page16kbAligned { get; set; }

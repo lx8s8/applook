@@ -137,20 +137,89 @@ namespace QuickLook.Plugin.AppLook
                     AddListSection($"动态链接库 ({m.LinkedDylibs.Count})", m.LinkedDylibs, expanded: false);
             }
 
-            // 6. 原生库明细（Android .so 16KB 页对齐 / iOS Frameworks）
+            // 6. 原生库明细：默认展开，并按系统架构（arm64-v8a / armeabi-v7a / x86_64 / x86）分类展示
             if (info.NativeLibs?.Count > 0)
             {
                 var isAndroid = info.Platform == "Android";
-                var libLines = info.NativeLibs.Take(120).Select(l =>
+                var grouped = info.NativeLibs
+                    .GroupBy(l => string.IsNullOrWhiteSpace(l.Abi) ? "Unknown" : l.Abi)
+                    .OrderBy(g => AbiSortRank(g.Key))
+                    .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                var outerTitle = isAndroid
+                    ? $"原生库 Native Libraries（共 {info.NativeLibs.Count} 个 · {grouped.Count} 种架构）"
+                    : $"内嵌 Frameworks & Dylibs（共 {info.NativeLibs.Count} 个 · {grouped.Count} 类）";
+
+                var outerCard = CreateCard();
+                var outerExp = new Expander
                 {
-                    var sdk = string.IsNullOrWhiteSpace(l.RuleLabel) ? "" : $"  [{l.RuleLabel}]";
-                    var align = string.IsNullOrWhiteSpace(l.AlignmentNote) ? "" : $"  ({l.AlignmentNote})";
-                    return $"{l.Name}  ·  {l.Abi}  ·  {l.SizeHuman}{align}{sdk}";
-                }).ToList();
-                var title = isAndroid
-                    ? $"原生库 Native Libraries ({info.NativeLibs.Count})"
-                    : $"内嵌 Frameworks & Dylibs ({info.NativeLibs.Count})";
-                AddListSection(title, libLines, expanded: info.NativeLibs.Count <= 12);
+                    Header = new TextBlock { Text = outerTitle.ToUpperInvariant(), FontSize = 11.5, FontWeight = FontWeights.Bold, Foreground = _mutedBrush },
+                    IsExpanded = true,
+                    Foreground = _textBrush
+                };
+                var groupsStack = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+
+                foreach (var g in grouped)
+                {
+                    var libs = g.OrderByDescending(l => l.Size).ThenBy(l => l.Name, StringComparer.OrdinalIgnoreCase).ToList();
+                    var totalSize = FormatBytes(libs.Sum(l => l.Size));
+                    var headerRow = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+                    var badgeColor = g.Key.IndexOf("64", StringComparison.OrdinalIgnoreCase) >= 0
+                        ? "#2563EB"
+                        : (g.Key.IndexOf("arm", StringComparison.OrdinalIgnoreCase) >= 0 || string.Equals(g.Key, "x86", StringComparison.OrdinalIgnoreCase))
+                            ? "#D97706"
+                            : "#475569";
+                    headerRow.Children.Add(BuildBadge(g.Key, badgeColor));
+                    headerRow.Children.Add(new TextBlock
+                    {
+                        Text = $"{libs.Count} 个库 · 共 {totalSize}",
+                        FontSize = 12,
+                        Foreground = _mutedBrush,
+                        VerticalAlignment = VerticalAlignment.Center
+                    });
+
+                    var subBorder = new Border
+                    {
+                        Background = _pillBrush,
+                        BorderBrush = _borderBrush,
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(8),
+                        Padding = new Thickness(10, 6, 10, 8),
+                        Margin = new Thickness(0, 0, 0, 8)
+                    };
+                    var subExp = new Expander
+                    {
+                        Header = headerRow,
+                        IsExpanded = true,
+                        Foreground = _textBrush
+                    };
+                    var listStack = new StackPanel { Margin = new Thickness(4, 6, 0, 0) };
+                    foreach (var l in libs.Take(150))
+                    {
+                        var sdk = string.IsNullOrWhiteSpace(l.RuleLabel) ? "" : $"  [{l.RuleLabel}]";
+                        var align = string.IsNullOrWhiteSpace(l.AlignmentNote) ? "" : $"  ({l.AlignmentNote})";
+                        listStack.Children.Add(new TextBox
+                        {
+                            Text = $"• {l.Name}  ·  {l.SizeHuman}{align}{sdk}",
+                            IsReadOnly = true,
+                            Background = Brushes.Transparent,
+                            BorderThickness = new Thickness(0),
+                            Foreground = _textBrush,
+                            FontFamily = new FontFamily("Consolas"),
+                            FontSize = 11.5,
+                            Margin = new Thickness(0, 1, 0, 1),
+                            TextWrapping = TextWrapping.Wrap
+                        });
+                    }
+                    subExp.Content = listStack;
+                    subBorder.Child = subExp;
+                    groupsStack.Children.Add(subBorder);
+                }
+
+                outerExp.Content = groupsStack;
+                outerCard.Child = outerExp;
+                RootStack.Children.Add(outerCard);
             }
 
             // 7. Android 组件、清单安全标志与四大组件明细
@@ -580,6 +649,26 @@ namespace QuickLook.Plugin.AppLook
             Margin = new Thickness(0, 0, 6, 4),
             Child = new TextBlock { Text = text, Foreground = fg, FontSize = 11, FontWeight = FontWeights.SemiBold }
         };
+
+        private static int AbiSortRank(string abi) => abi switch
+        {
+            "arm64-v8a" or "arm64e" or "arm64" => 0,
+            "armeabi-v7a" or "armeabi" => 1,
+            "x86_64" => 2,
+            "x86" => 3,
+            "riscv64" => 4,
+            "Framework" => 0,
+            "Dylib" => 1,
+            _ => 9
+        };
+
+        private static string FormatBytes(long bytes)
+        {
+            if (bytes >= 1024L * 1024 * 1024) return $"{bytes / (1024.0 * 1024 * 1024):F2} GB";
+            if (bytes >= 1024L * 1024) return $"{bytes / (1024.0 * 1024):F2} MB";
+            if (bytes >= 1024L) return $"{bytes / 1024.0:F1} KB";
+            return $"{bytes} B";
+        }
 
         private static string PlatformColor(string platform) => platform switch
         {

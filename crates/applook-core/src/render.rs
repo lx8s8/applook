@@ -236,72 +236,132 @@ pub fn render_package_html(info: &PackageInfo, custom_css: Option<&str>) -> Stri
         html.push_str("</section>");
     }
 
-    // 5. 原生库明细（Android .so + 16KB 页对齐 或 iOS Frameworks / Dylibs）
+    // 5. 原生库明细：默认展开，并按系统架构（arm64-v8a / armeabi-v7a / x86_64 / x86）或类型分类展示
     if !info.native_libs.is_empty() {
         let is_android = info.platform == "Android";
-        let title = if is_android {
-            format!("原生库 Native Libraries ({})", info.native_libs.len())
-        } else {
-            format!("内嵌 Frameworks & Dylibs ({})", info.native_libs.len())
-        };
-        html.push_str("<section class=\"card\"><details");
-        if info.native_libs.len() <= 12 {
-            html.push_str(" open");
-        }
-        html.push_str("><summary>");
-        html.push_str(&escape_html(&title));
-        html.push_str("</summary><table class=\"data-table\"><thead><tr>");
-        html.push_str("<th>库名</th><th>ABI / 类型</th><th>大小</th>");
-        if is_android {
-            html.push_str("<th>ELF / 16KB 对齐</th>");
-        }
-        html.push_str("<th>SDK 识别</th></tr></thead><tbody>");
 
-        for lib in info.native_libs.iter().take(120) {
-            html.push_str("<tr><td><code>");
-            html.push_str(&escape_html(&lib.name));
-            html.push_str("</code></td><td>");
-            html.push_str(&escape_html(&lib.abi));
-            html.push_str("</td><td>");
-            html.push_str(&escape_html(&lib.size_human));
-            html.push_str("</td>");
-            if is_android {
-                html.push_str("<td>");
-                if let Some(fmt) = &lib.format_info {
-                    html.push_str(&escape_html(fmt));
-                }
-                if let Some(note) = &lib.alignment_note {
-                    let cls = match lib.page_16kb_aligned {
-                        Some(true) => "status-valid",
-                        Some(false) => "status-expiring",
-                        None => "muted-text",
-                    };
-                    html.push_str(" <span class=\"");
-                    html.push_str(cls);
-                    html.push_str("\">(");
-                    html.push_str(&escape_html(note));
-                    html.push_str(")</span>");
-                }
-                html.push_str("</td>");
-            }
-            html.push_str("<td>");
-            if let Some(lbl) = &lib.rule_label {
-                html.push_str("<span class=\"mini-tag\">");
-                html.push_str(&escape_html(lbl));
-                html.push_str("</span>");
+        // 按架构分组并排序（优先 64 位 ARM -> 32 位 ARM -> x86_64 -> x86 -> 其他）
+        let mut grouped: std::collections::BTreeMap<String, Vec<&crate::model::NativeLibInfo>> =
+            std::collections::BTreeMap::new();
+        for lib in &info.native_libs {
+            grouped.entry(lib.abi.clone()).or_default().push(lib);
+        }
+        let mut groups: Vec<(String, Vec<&crate::model::NativeLibInfo>)> =
+            grouped.into_iter().collect();
+        groups.sort_by_key(|(abi, _)| abi_sort_rank(abi));
+
+        let title = if is_android {
+            format!(
+                "原生库 Native Libraries（共 {} 个 · {} 种架构）",
+                info.native_libs.len(),
+                groups.len()
+            )
+        } else {
+            format!(
+                "内嵌 Frameworks & Dylibs（共 {} 个 · {} 类）",
+                info.native_libs.len(),
+                groups.len()
+            )
+        };
+
+        // 始终默认展开
+        html.push_str("<section class=\"card\"><details open><summary>");
+        html.push_str(&escape_html(&title));
+        html.push_str("</summary><div class=\"abi-groups\">");
+
+        for (abi, mut libs) in groups {
+            libs.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.name.cmp(&b.name)));
+            let group_bytes: u64 = libs.iter().map(|l| l.size).sum();
+            let group_size_str = crate::model::format_bytes(group_bytes);
+            let total_16k_checked = libs.iter().filter(|l| l.page_16kb_aligned.is_some()).count();
+            let total_16k_ok = libs.iter().filter(|l| l.page_16kb_aligned == Some(true)).count();
+
+            let abi_badge_cls = if abi.contains("64") {
+                "abi-badge abi-64"
+            } else if abi.contains("arm") || abi == "x86" {
+                "abi-badge abi-32"
             } else {
-                html.push_str("<span class=\"muted-text\">-</span>");
-            }
-            html.push_str("</td></tr>");
-        }
-        html.push_str("</tbody></table>");
-        if info.native_libs.len() > 120 {
+                "abi-badge"
+            };
+
+            html.push_str("<details class=\"abi-group\" open><summary class=\"abi-summary\">");
+            html.push_str("<span class=\"");
+            html.push_str(abi_badge_cls);
+            html.push_str("\">");
+            html.push_str(&escape_html(&abi));
+            html.push_str("</span>");
             html.push_str(&format!(
-                "<div class=\"sub-line muted-text\">已展示体积最大的前 120 项，共 {} 项</div>",
-                info.native_libs.len()
+                "<span class=\"abi-meta\">{} 个库 · 共 {}</span>",
+                libs.len(),
+                escape_html(&group_size_str)
             ));
+            if is_android && total_16k_checked > 0 {
+                let (cls, txt) = if total_16k_ok == total_16k_checked {
+                    ("status-valid", format!("16KB 对齐 {total_16k_ok}/{total_16k_checked} ✓"))
+                } else {
+                    ("status-expiring", format!("16KB 对齐 {total_16k_ok}/{total_16k_checked}"))
+                };
+                html.push_str("<span class=\"abi-meta ");
+                html.push_str(cls);
+                html.push_str("\">· ");
+                html.push_str(&txt);
+                html.push_str("</span>");
+            }
+            html.push_str("</summary>");
+
+            html.push_str("<table class=\"data-table\"><thead><tr>");
+            html.push_str("<th>库名</th><th>大小</th>");
+            if is_android {
+                html.push_str("<th>ELF / 16KB 对齐</th>");
+            }
+            html.push_str("<th>SDK 识别</th></tr></thead><tbody>");
+
+            for lib in libs.iter().take(150) {
+                html.push_str("<tr><td><code>");
+                html.push_str(&escape_html(&lib.name));
+                html.push_str("</code></td><td style=\"white-space:nowrap;\">");
+                html.push_str(&escape_html(&lib.size_human));
+                html.push_str("</td>");
+                if is_android {
+                    html.push_str("<td>");
+                    if let Some(fmt) = &lib.format_info {
+                        html.push_str(&escape_html(fmt));
+                    }
+                    if let Some(note) = &lib.alignment_note {
+                        let cls = match lib.page_16kb_aligned {
+                            Some(true) => "status-valid",
+                            Some(false) => "status-expiring",
+                            None => "muted-text",
+                        };
+                        html.push_str(" <span class=\"");
+                        html.push_str(cls);
+                        html.push_str("\">(");
+                        html.push_str(&escape_html(note));
+                        html.push_str(")</span>");
+                    }
+                    html.push_str("</td>");
+                }
+                html.push_str("<td>");
+                if let Some(lbl) = &lib.rule_label {
+                    html.push_str("<span class=\"mini-tag\">");
+                    html.push_str(&escape_html(lbl));
+                    html.push_str("</span>");
+                } else {
+                    html.push_str("<span class=\"muted-text\">-</span>");
+                }
+                html.push_str("</td></tr>");
+            }
+            html.push_str("</tbody></table>");
+            if libs.len() > 150 {
+                html.push_str(&format!(
+                    "<div class=\"sub-line muted-text\" style=\"padding:6px 8px;\">当前架构已展示体积最大的前 150 项，共 {} 项</div>",
+                    libs.len()
+                ));
+            }
+            html.push_str("</details>");
         }
-        html.push_str("</details></section>");
+
+        html.push_str("</div></details></section>");
     }
 
     // 6. Android 组件概览、安全标志与四大组件明细
@@ -729,6 +789,20 @@ fn render_collapsible_list(html: &mut String, title: &str, items: &[String], ope
     html.push_str("</ul></details>");
 }
 
+fn abi_sort_rank(abi: &str) -> (u8, String) {
+    let rank = match abi {
+        "arm64-v8a" | "arm64e" | "arm64" => 0,
+        "armeabi-v7a" | "armeabi" => 1,
+        "x86_64" => 2,
+        "x86" => 3,
+        "riscv64" => 4,
+        "Framework" => 0,
+        "Dylib" => 1,
+        _ => 9,
+    };
+    (rank, abi.to_string())
+}
+
 fn status_class(status: ExpireStatus) -> &'static str {
     match status {
         ExpireStatus::Valid => "status-valid",
@@ -874,6 +948,28 @@ body {
 .card details summary { cursor: pointer; user-select: none; margin-bottom: 0; }
 .card details[open] summary { margin-bottom: 10px; }
 .inner-details { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+.abi-groups { display: flex; flex-direction: column; gap: 10px; }
+.abi-group {
+  border: 1px solid var(--border); border-radius: 9px; overflow: hidden;
+  background: var(--code-bg);
+}
+.abi-summary {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  padding: 8px 10px !important; margin: 0 !important;
+  text-transform: none !important; letter-spacing: 0 !important;
+  font-size: 12px !important; color: var(--text) !important;
+  background: var(--code-bg);
+}
+.abi-group[open] > .abi-summary { border-bottom: 1px solid var(--border); }
+.abi-group .data-table { background: var(--card); }
+.abi-badge {
+  display: inline-block; padding: 2px 8px; border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px; font-weight: 700; color: #fff; background: #475569;
+}
+.abi-64 { background: #2563eb; }
+.abi-32 { background: #d97706; }
+.abi-meta { font-size: 11.5px; color: var(--muted); font-weight: 500; }
 
 .stat-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .stat { background: var(--code-bg); border-radius: 8px; padding: 8px; text-align: center; }

@@ -3,7 +3,7 @@ import WebKit
 
 /// 宿主应用入口：支持双击/右键用 AppLook 打开应用包、勾选管理系统文件关联、注册 Quick Look 扩展
 @main
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     private var window: NSWindow!
     private var webView: WKWebView!
     private var statusLabel: NSTextField!
@@ -29,13 +29,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// 接收通过系统双击、Finder/RustyFiles「打开方式 -> AppLook」传入的文件
+    /// 接收通过系统双击、Finder/RustyFiles「打开方式 -> AppLook」传入的文件（现代多文件回调）
     func application(_ application: NSApplication, open urls: [URL]) {
         guard let first = urls.first else { return }
-        if window == nil {
-            pendingOpenURL = first
+        handleIncomingFile(first)
+    }
+
+    /// 兼容传统单文件打开回调
+    func application(_ sender: NSApplication, openFile filename: String) -> Bool {
+        handleIncomingFile(URL(fileURLWithPath: filename))
+        return true
+    }
+
+    private func handleIncomingFile(_ url: URL) {
+        if window == nil || webView == nil {
+            pendingOpenURL = url
         } else {
-            previewFile(first)
+            previewFile(url)
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
         }
@@ -43,6 +53,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        webView.reload()
     }
 
     private func buildMainMenu() {
@@ -77,7 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func buildWindow() {
-        let contentRect = NSRect(x: 0, y: 0, width: 840, height: 720)
+        let contentRect = NSRect(x: 0, y: 0, width: 880, height: 740)
         window = NSWindow(
             contentRect: contentRect,
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -85,6 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             defer: false
         )
         window.title = "AppLook · 跨平台应用包快速预览与深度分析"
+        window.minSize = NSSize(width: 640, height: 480)
         window.center()
 
         let root = DropContainerView(frame: contentRect) { [weak self] url in
@@ -124,6 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let config = WKWebViewConfiguration()
         webView = WKWebView(frame: .zero, configuration: config)
+        webView.navigationDelegate = self
         webView.translatesAutoresizingMaskIntoConstraints = false
 
         root.addSubview(toolbar)
@@ -172,18 +188,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func previewFile(_ url: URL) {
-        statusLabel.stringValue = url.lastPathComponent
-        window.title = "\(url.lastPathComponent) · AppLook"
-        if let html = AppLookBridge.renderHTML(for: url) {
-            webView.loadHTMLString(html, baseURL: nil)
-        } else {
-            let errHtml = """
-            <html><body style="font-family:-apple-system;padding:24px;">
-            <h3>无法解析该文件</h3>
-            <p>\(url.lastPathComponent)</p>
-            </body></html>
-            """
-            webView.loadHTMLString(errHtml, baseURL: nil)
+        let fileName = url.lastPathComponent
+        statusLabel.stringValue = "正在解析：\(fileName)…"
+        window.title = "\(fileName) · AppLook"
+
+        // 后台线程解析大体积 APK/IPA，避免阻塞主线程界面响应
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer {
+                if accessed { url.stopAccessingSecurityScopedResource() }
+            }
+            let html = AppLookBridge.renderHTML(for: url)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let html {
+                    self.statusLabel.stringValue = url.path
+                    self.webView.loadHTMLString(html, baseURL: nil)
+                } else {
+                    self.statusLabel.stringValue = "解析失败：\(fileName)"
+                    let errHtml = """
+                    <!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><style>
+                    body { font-family:-apple-system,"PingFang SC",sans-serif; padding:28px; color:#c62828; }
+                    @media (prefers-color-scheme: dark) { body { background:#1c1d21; color:#f87171; } }
+                    </style></head><body>
+                    <h3>无法解析该应用包</h3>
+                    <p>\(fileName)</p>
+                    <p style="opacity:0.75;font-size:12px;">路径：\(url.path)</p>
+                    </body></html>
+                    """
+                    self.webView.loadHTMLString(errHtml, baseURL: nil)
+                }
+            }
         }
     }
 
@@ -200,22 +235,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         h1 { margin:0 0 8px; font-size:20px; }
         h2 { margin:0 0 8px; font-size:13px; color:var(--muted); text-transform:uppercase; }
         code { background:var(--code); padding:2px 6px; border-radius:5px; font-size:12px; }
-        .tags { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
-        .tag { background:var(--code); border:1px solid var(--border); padding:3px 9px; border-radius:999px; font-size:12px; font-weight:600; }
         ul { margin:6px 0 0; padding-left:20px; }
         </style></head><body>
         <div class="card">
           <h1>AppLook 已就绪</h1>
           <p>支持 <strong>空格 Quick Look 预览</strong>（在 <strong>RustyFiles</strong> 与 <strong>Finder</strong> 中通用）以及 <strong>双击关联打开</strong> 独立窗口查看。</p>
           <ul>
-            <li>点击上方 <strong>「文件关联设置…」</strong> 可按需勾选要默认用 AppLook 双击打开的文件格式（自动备份原关联、随时恢复）。</li>
+            <li>点击上方 <strong>「文件关联设置…」</strong> 可按需勾选默认用 AppLook 双击打开的应用包格式（自动备份原关联、随时恢复）。</li>
             <li>点击 <strong>「Quick Look 扩展设置」</strong> 可确认 <code>AppLook Preview</code> 与 <code>AppLook Thumbnail</code> 已启用。</li>
           </ul>
         </div>
         <div class="card">
           <h2>深度分析能力（参考 LibChecker + BinaryExplorer + QLAppBundle）</h2>
           <ul>
-            <li><strong>Android (.apk / .aab / .apkm / .apks / .xapk)</strong>：原生库 <code>.so</code> 清单、ELF 16KB 页对齐体检、主流 SDK/框架/商业加固壳识别、四大组件明细与 <code>exported</code> 标注、MultiDex、AGP 版本、Kotlin/Compose/Xposed 特征与签名证书。</li>
+            <li><strong>Android (.apk / .aab / .apkm / .apks / .xapk)</strong>：按 ABI 架构（<code>arm64-v8a</code> / <code>armeabi-v7a</code> / <code>x86_64</code> / <code>x86</code>）分类展示原生库 <code>.so</code> 与 ELF 16KB 页对齐体检、主流 SDK/框架/商业加固壳识别、四大组件明细与 <code>exported</code> 标注、MultiDex、AGP 版本、Kotlin/Compose/Xposed 特征与签名证书。</li>
             <li><strong>Apple (.ipa / .tipa / .xcarchive / .appex / .mobileprovision)</strong>：Mach-O 真实架构/FairPlay 加密（砸壳检测）/PIE 安全体检、内嵌 Frameworks &amp; PlugIns 扫描、iOS 17+ <code>PrivacyInfo.xcprivacy</code> 隐私清单、CgBI PNG 图标解码、Provisioning Profile 与 Entitlements。</li>
             <li><strong>HarmonyOS &amp; Windows (.hap / .msix / .appx / .nupkg)</strong>：包元信息、权限、能力、架构与图标提取。</li>
           </ul>
