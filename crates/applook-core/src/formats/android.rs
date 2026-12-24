@@ -1207,6 +1207,27 @@ fn fallback_android_icon<R: Read + Seek>(
                 })
                 .min_by_key(|n| (density_rank(n), n.contains("foreground"), n.contains("round")))
                 .cloned()
+        })
+        // 第三轮：针对仅提供 Vector Adaptive Icon 的 AAB/APK，兜底匹配 drawable 下的品牌 Logo 位图
+        .or_else(|| {
+            entries
+                .iter()
+                .filter(|n| {
+                    let lower = n.to_ascii_lowercase();
+                    lower.starts_with(&res_prefix)
+                        && lower.contains("drawable")
+                        && (lower.ends_with(".png") || lower.ends_with(".webp"))
+                        && (lower.contains("logo")
+                            || lower.contains("app_icon")
+                            || lower.contains("ic_launcher"))
+                        && !lower.contains("background")
+                        && !lower.contains("monochrome")
+                        && !lower.contains("notification")
+                        && !lower.contains("ic_stat")
+                        && !lower.contains("banner")
+                })
+                .min_by_key(|n| (density_rank(n), n.len()))
+                .cloned()
         })?;
 
     let bytes = read_zip_entry(zip, &candidate, 8 << 20)?;

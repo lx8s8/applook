@@ -2,14 +2,14 @@
 //! 支持 .msix / .appx / .msixbundle / .appxbundle / .nupkg / .snupkg
 
 use std::collections::BTreeSet;
-use std::io::{Read, Seek};
+use std::io::{Cursor, Read, Seek};
 
 use roxmltree::Document;
 use zip::ZipArchive;
 
-use super::{read_zip_entry, zip_entry_names};
+use super::{read_zip_entry, zip_entry_names, MAX_EMBEDDED_APK_BYTES};
 use crate::icon::is_supported_raster;
-use crate::model::{KeyValue, PackageInfo};
+use crate::model::{KeyValue, PackageInfo, PackageKind};
 
 /// 解析 MSIX / APPX 包
 pub fn inspect_msix<R: Read + Seek>(zip: &mut ZipArchive<R>, info: &mut PackageInfo) {
@@ -134,6 +134,9 @@ pub fn inspect_msix_bundle<R: Read + Seek>(zip: &mut ZipArchive<R>, info: &mut P
     };
 
     let mut arches = BTreeSet::new();
+    let mut app_packages: Vec<String> = Vec::new();
+    let mut resource_packages: Vec<String> = Vec::new();
+
     for node in doc.descendants().filter(|n| n.is_element()) {
         match node.tag_name().name() {
             "Identity" => {
@@ -147,12 +150,171 @@ pub fn inspect_msix_bundle<R: Read + Seek>(zip: &mut ZipArchive<R>, info: &mut P
                 }
                 if let Some(file_name) = node.attribute("FileName") {
                     info.split_apks.push(file_name.to_string());
+                    let pkg_type = node.attribute("Type").unwrap_or("");
+                    if pkg_type.eq_ignore_ascii_case("resource") {
+                        resource_packages.push(file_name.to_string());
+                    } else {
+                        app_packages.push(file_name.to_string());
+                    }
                 }
             }
             _ => {}
         }
     }
     info.architectures = arches.into_iter().collect();
+
+    // 深入主应用子包（.msix / .appx）补齐应用名、描述、系统要求、权限与图标
+    let mut logo_hint: Option<String> = None;
+    for app_pkg in &app_packages {
+        let Some(pkg_bytes) = read_zip_entry(zip, app_pkg, MAX_EMBEDDED_APK_BYTES) else {
+            continue;
+        };
+        let Ok(mut inner_zip) = ZipArchive::new(Cursor::new(pkg_bytes)) else {
+            continue;
+        };
+        // 记录清单里的 Logo 相对路径供后续资源包（如 scale-400）精准匹配
+        if logo_hint.is_none() {
+            if let Some(m_bytes) = read_zip_entry(&mut inner_zip, "AppxManifest.xml", 4 << 20) {
+                if let Ok(m_doc) = Document::parse(strip_utf8_bom(&m_bytes)) {
+                    for n in m_doc.descendants().filter(|n| n.is_element()) {
+                        if n.tag_name().name() == "Logo" {
+                            if let Some(t) = n.text().map(str::trim).filter(|s| !s.is_empty()) {
+                                logo_hint = Some(t.replace('\\', "/"));
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let mut sub = PackageInfo::new(PackageKind::Msix, app_pkg.clone(), app_pkg.clone(), 0);
+        inspect_msix(&mut inner_zip, &mut sub);
+
+        if info.app_name.is_none() {
+            info.app_name = sub.app_name;
+        }
+        if let Some(pub_name) = sub.publisher {
+            // 优先使用可读的 PublisherDisplayName 覆盖 CN= 证书 DN
+            if info.publisher.as_deref().is_none_or(|p| p.contains("CN=")) {
+                info.publisher = Some(pub_name);
+            }
+        }
+        if info.description.is_none() {
+            info.description = sub.description;
+        }
+        if info.min_os.is_none() {
+            info.min_os = sub.min_os;
+        }
+        if info.target_os.is_none() {
+            info.target_os = sub.target_os;
+        }
+        if info.device_families.is_empty() {
+            info.device_families = sub.device_families;
+        }
+        if info.permissions.is_empty() {
+            info.permissions = sub.permissions;
+        }
+        if info.icon_png_bytes.is_none() {
+            info.icon_png_bytes = sub.icon_png_bytes;
+        }
+        break;
+    }
+
+    // 优先检查高分资源子包（例如 scale-400.msix / scale-200.msix），替换或补全高清图标
+    resource_packages.sort_by_key(|name| {
+        let lower = name.to_ascii_lowercase();
+        if lower.contains("scale-400") {
+            0
+        } else if lower.contains("scale-200") {
+            1
+        } else if lower.contains("scale-150") {
+            2
+        } else if lower.contains("scale-125") {
+            3
+        } else {
+            4
+        }
+    });
+    for res_pkg in resource_packages.iter().take(2) {
+        let lower = res_pkg.to_ascii_lowercase();
+        if info.icon_png_bytes.is_some() && !lower.contains("scale-") {
+            continue;
+        }
+        let Some(pkg_bytes) = read_zip_entry(zip, res_pkg, MAX_EMBEDDED_APK_BYTES) else {
+            continue;
+        };
+        let Ok(mut res_zip) = ZipArchive::new(Cursor::new(pkg_bytes)) else {
+            continue;
+        };
+        if let Some(icon) = find_logo_in_zip(&mut res_zip, logo_hint.as_deref()) {
+            info.icon_png_bytes = Some(icon);
+            break;
+        }
+    }
+}
+
+/// 在 MSIX/APPX 资源包中按 Logo 路径或常见应用图标命名提取最高清 PNG
+fn find_logo_in_zip<R: Read + Seek>(
+    zip: &mut ZipArchive<R>,
+    logo_hint: Option<&str>,
+) -> Option<Vec<u8>> {
+    let entries = zip_entry_names(zip);
+    let score = |e: &str| {
+        let l = e.to_ascii_lowercase();
+        let scale = if l.contains("scale-400") || l.contains("targetsize-256") {
+            40
+        } else if l.contains("scale-200") || l.contains("targetsize-96") {
+            30
+        } else if l.contains("scale-150") || l.contains("targetsize-64") {
+            20
+        } else {
+            10
+        };
+        let prefer = if l.contains("storelogo") || l.contains("square150x150") || l.contains("square44x44") {
+            5
+        } else {
+            0
+        };
+        let penalty = if l.contains("contrast-") || l.contains("unplated") {
+            0
+        } else {
+            2
+        };
+        scale + prefer + penalty
+    };
+
+    let candidate = if let Some(logo) = logo_hint {
+        let stem = logo.trim_end_matches(".png").to_ascii_lowercase();
+        entries
+            .iter()
+            .filter(|e| {
+                let l = e.to_ascii_lowercase();
+                l == logo.to_ascii_lowercase() || (l.starts_with(&stem) && l.ends_with(".png"))
+            })
+            .max_by_key(|e| score(e))
+            .cloned()
+    } else {
+        None
+    }
+    .or_else(|| {
+        entries
+            .iter()
+            .filter(|e| {
+                let l = e.to_ascii_lowercase();
+                l.ends_with(".png")
+                    && (l.contains("storelogo")
+                        || l.contains("square150x150logo")
+                        || l.contains("square44x44logo")
+                        || l.contains("logo"))
+                    && !l.contains("splash")
+                    && !l.contains("wide310")
+            })
+            .max_by_key(|e| score(e))
+            .cloned()
+    })?;
+
+    let bytes = read_zip_entry(zip, &candidate, 8 << 20)?;
+    is_supported_raster(&bytes).then_some(bytes)
 }
 
 /// 解析 NuGet (`.nupkg` / `.snupkg`)

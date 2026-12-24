@@ -7,9 +7,11 @@ use std::io::{Read, Seek};
 use serde_json::Value;
 use zip::ZipArchive;
 
+use super::android_elf::inspect_elf_header;
+use super::rules::match_android_native_lib;
 use super::{read_zip_entry, zip_entry_names};
 use crate::icon::is_supported_raster;
-use crate::model::{KeyValue, PackageInfo};
+use crate::model::{format_bytes, KeyValue, NativeLibInfo, PackageInfo};
 
 /// 解析 HarmonyOS `.hap` 应用包
 pub fn inspect_hap<R: Read + Seek>(zip: &mut ZipArchive<R>, info: &mut PackageInfo) {
@@ -28,18 +30,54 @@ pub fn inspect_hap<R: Read + Seek>(zip: &mut ZipArchive<R>, info: &mut PackageIn
             .push("HAP 包内未找到 module.json 或 config.json".to_string());
     }
 
-    // 扫描 libs/ 下的原生 ABI
+    // 扫描 libs/<abi>/*.so 原生库并解析 ELF 架构信息
     let mut abis = BTreeSet::new();
     for e in &entries {
         if let Some(rest) = e.strip_prefix("libs/") {
-            if let Some(abi) = rest.split('/').next() {
-                if !abi.is_empty() {
-                    abis.insert(abi.to_string());
+            let parts: Vec<&str> = rest.split('/').collect();
+            if parts.len() >= 2 && !parts[0].is_empty() {
+                let abi = parts[0];
+                abis.insert(abi.to_string());
+                if rest.ends_with(".so") {
+                    let lib_name = parts.last().copied().unwrap_or(rest);
+                    let mut size = 0u64;
+                    let mut elf_fmt = None;
+                    let mut align_note = None;
+                    if let Ok(mut f) = zip.by_name(e) {
+                        size = f.size();
+                        align_note = Some(format!("{:?}", f.compression()));
+                        let mut head = vec![0u8; (size as usize).min(16 * 1024)];
+                        if f.read_exact(&mut head).is_ok() {
+                            if let Some(elf) = inspect_elf_header(&head) {
+                                elf_fmt = Some(elf.format_summary());
+                            }
+                        }
+                    }
+                    let mut rule_label = None;
+                    let mut rule_category = None;
+                    if let Some((label, cat)) = match_android_native_lib(lib_name) {
+                        rule_label = Some(label.to_string());
+                        rule_category = Some(cat.to_string());
+                        info.push_detected_rule(label, cat, e);
+                    }
+                    info.native_libs.push(NativeLibInfo {
+                        name: lib_name.to_string(),
+                        abi: abi.to_string(),
+                        size,
+                        size_human: format_bytes(size),
+                        format_info: elf_fmt,
+                        page_16kb_aligned: None,
+                        alignment_note: align_note,
+                        rule_label,
+                        rule_category,
+                    });
                 }
             }
         }
     }
     info.architectures = abis.into_iter().collect();
+    info.native_libs
+        .sort_by(|a, b| a.abi.cmp(&b.abi).then_with(|| b.size.cmp(&a.size)));
 
     // 兜底查找包内图标文件
     let icon_cand = entries
