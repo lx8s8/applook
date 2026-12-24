@@ -1,10 +1,10 @@
-//! 自适应深浅色 HTML 预览生成器（无需任何 JS，原生支持 macOS QLPreviewProvider 静态 HTML 沙箱）
+//! 自适应深浅色 HTML 预览生成器（融合 QLAppBundle + LibChecker + BinaryExplorer 视觉布局，零 JS 依赖）
 
 use crate::model::{ExpireStatus, KeyValue, PackageInfo};
 
 /// 将 PackageInfo 渲染为独立完整的 HTML 文档
 pub fn render_package_html(info: &PackageInfo, custom_css: Option<&str>) -> String {
-    let mut html = String::with_capacity(16 * 1024);
+    let mut html = String::with_capacity(24 * 1024);
 
     html.push_str("<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"UTF-8\">");
     html.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">");
@@ -66,7 +66,7 @@ pub fn render_package_html(info: &PackageInfo, custom_css: Option<&str>) -> Stri
         html.push_str("</div>");
     }
 
-    // 版本号与基础元数据摘要
+    // 核心属性摘要网格
     html.push_str("<div class=\"kv-grid\">");
     let ver_str = match (&info.version_name, &info.version_code) {
         (Some(vn), Some(vc)) if vn != vc => Some(format!("{vn} ({vc})")),
@@ -93,12 +93,19 @@ pub fn render_package_html(info: &PackageInfo, custom_css: Option<&str>) -> Stri
     if let Some(ext) = &info.extension_type {
         push_grid_item(&mut html, "扩展点类型", ext);
     }
+    if let Some(p16) = &info.page_16kb_summary {
+        push_grid_item(&mut html, "16KB 页对齐", p16);
+    }
+    if info.dex_count > 0 {
+        push_grid_item(&mut html, "DEX 数量", &format!("{} 个", info.dex_count));
+    }
     html.push_str("</div>");
 
-    // 架构与设备标签 pills
+    // 架构、设备、签名与技术特征标签（对标 LibChecker 特性徽标）
     if !info.architectures.is_empty()
         || !info.device_families.is_empty()
         || !info.signature_schemes.is_empty()
+        || !info.tech_tags.is_empty()
     {
         html.push_str("<div class=\"pills\">");
         for arch in &info.architectures {
@@ -109,6 +116,16 @@ pub fn render_package_html(info: &PackageInfo, custom_css: Option<&str>) -> Stri
         }
         for sig in &info.signature_schemes {
             push_pill(&mut html, &format!("Sig {sig}"), "pill-sig");
+        }
+        for tag in &info.tech_tags {
+            let cls = if tag.starts_with("加固") || tag.contains("非 16KB") || tag.contains("32-bit Only") {
+                "pill-danger"
+            } else if tag.contains("✓") || tag.contains("Pure 64") || tag.contains("Decrypted") {
+                "pill-sig"
+            } else {
+                "pill-tech"
+            };
+            push_pill(&mut html, tag, cls);
         }
         html.push_str("</div>");
     }
@@ -126,50 +143,326 @@ pub fn render_package_html(info: &PackageInfo, custom_css: Option<&str>) -> Stri
         html.push_str("</section>");
     }
 
-    // 描述信息
+    // 3. 识别出的 SDK / 框架 / 加固特征（LibChecker 风格规则卡片）
+    if !info.detected_rules.is_empty() {
+        html.push_str("<section class=\"card\"><h2>识别框架 / SDK / 特征 (");
+        html.push_str(&info.detected_rules.len().to_string());
+        html.push_str(")</h2><div class=\"rule-grid\">");
+        for rule in &info.detected_rules {
+            let cat_cls = match rule.category.as_str() {
+                "Packer" => "cat-packer",
+                "Framework" => "cat-framework",
+                "Push" => "cat-push",
+                "Ads" => "cat-ads",
+                "Analytics" => "cat-analytics",
+                "Security" => "cat-security",
+                _ => "cat-sdk",
+            };
+            html.push_str("<div class=\"rule-chip\">");
+            html.push_str("<span class=\"rule-cat ");
+            html.push_str(cat_cls);
+            html.push_str("\">");
+            html.push_str(&escape_html(&rule.category));
+            html.push_str("</span>");
+            html.push_str("<span class=\"rule-name\">");
+            html.push_str(&escape_html(&rule.name));
+            html.push_str("</span>");
+            html.push_str("<span class=\"rule-src\">");
+            html.push_str(&escape_html(&rule.source));
+            html.push_str("</span></div>");
+        }
+        html.push_str("</div></section>");
+    }
+
+    // 描述信息 & Archive Notes
     if let Some(desc) = &info.description {
         html.push_str("<section class=\"card\"><h2>简介</h2><p class=\"desc\">");
         html.push_str(&escape_html(desc));
         html.push_str("</p></section>");
     }
-
-    // 3. Xcode Archive 备注
     if let Some(comment) = &info.archive_comment {
         html.push_str("<section class=\"card\"><h2>Archive Notes</h2><pre class=\"code-block\">");
         html.push_str(&escape_html(comment));
         html.push_str("</pre></section>");
     }
 
-    // 4. Android 组件与分包信息
+    // 4. iOS Mach-O 主二进制体检（参考 BinaryExplorer / IPAAuditor）
+    if let Some(m) = &info.macho {
+        html.push_str("<section class=\"card\"><h2>Mach-O 二进制体检</h2><table class=\"kv-table compact\">");
+        push_tr_code(&mut html, "可执行文件", &m.executable_name);
+        if !m.architectures.is_empty() {
+            push_tr(&mut html, "真实架构切片", &m.architectures.join(", "));
+        }
+        if let Some(enc) = m.encrypted {
+            let (txt, cls) = if enc {
+                ("FairPlay 已加密 (App Store)", "status-expiring")
+            } else {
+                ("未加密 / 已砸壳 (Decrypted)", "status-valid")
+            };
+            html.push_str("<tr><th>加密状态</th><td><strong class=\"");
+            html.push_str(cls);
+            html.push_str("\">");
+            html.push_str(txt);
+            html.push_str("</strong></td></tr>");
+        }
+        if let Some(pie) = m.pie {
+            let (txt, cls) = if pie {
+                ("已启用 (ASLR 安全)", "status-valid")
+            } else {
+                ("未启用", "status-expired")
+            };
+            html.push_str("<tr><th>PIE 保护</th><td><span class=\"");
+            html.push_str(cls);
+            html.push_str("\">");
+            html.push_str(txt);
+            html.push_str("</span></td></tr>");
+        }
+        let runtime = match (m.uses_swift, m.uses_objc) {
+            (true, true) => "Swift + Objective-C",
+            (true, false) => "Swift",
+            (false, true) => "Objective-C",
+            (false, false) => "Native / C++",
+        };
+        push_tr(&mut html, "运行时", runtime);
+        if !m.rpaths.is_empty() {
+            push_tr_code(&mut html, "RPATH", &m.rpaths.join(", "));
+        }
+        html.push_str("</table>");
+
+        if !m.linked_dylibs.is_empty() {
+            let title = format!("动态链接库 Load Commands ({})", m.linked_dylibs.len());
+            render_collapsible_list(&mut html, &title, &m.linked_dylibs, false);
+        }
+        html.push_str("</section>");
+    }
+
+    // 5. 原生库明细（Android .so + 16KB 页对齐 或 iOS Frameworks / Dylibs）
+    if !info.native_libs.is_empty() {
+        let is_android = info.platform == "Android";
+        let title = if is_android {
+            format!("原生库 Native Libraries ({})", info.native_libs.len())
+        } else {
+            format!("内嵌 Frameworks & Dylibs ({})", info.native_libs.len())
+        };
+        html.push_str("<section class=\"card\"><details");
+        if info.native_libs.len() <= 12 {
+            html.push_str(" open");
+        }
+        html.push_str("><summary>");
+        html.push_str(&escape_html(&title));
+        html.push_str("</summary><table class=\"data-table\"><thead><tr>");
+        html.push_str("<th>库名</th><th>ABI / 类型</th><th>大小</th>");
+        if is_android {
+            html.push_str("<th>ELF / 16KB 对齐</th>");
+        }
+        html.push_str("<th>SDK 识别</th></tr></thead><tbody>");
+
+        for lib in info.native_libs.iter().take(120) {
+            html.push_str("<tr><td><code>");
+            html.push_str(&escape_html(&lib.name));
+            html.push_str("</code></td><td>");
+            html.push_str(&escape_html(&lib.abi));
+            html.push_str("</td><td>");
+            html.push_str(&escape_html(&lib.size_human));
+            html.push_str("</td>");
+            if is_android {
+                html.push_str("<td>");
+                if let Some(fmt) = &lib.format_info {
+                    html.push_str(&escape_html(fmt));
+                }
+                if let Some(note) = &lib.alignment_note {
+                    let cls = match lib.page_16kb_aligned {
+                        Some(true) => "status-valid",
+                        Some(false) => "status-expiring",
+                        None => "muted-text",
+                    };
+                    html.push_str(" <span class=\"");
+                    html.push_str(cls);
+                    html.push_str("\">(");
+                    html.push_str(&escape_html(note));
+                    html.push_str(")</span>");
+                }
+                html.push_str("</td>");
+            }
+            html.push_str("<td>");
+            if let Some(lbl) = &lib.rule_label {
+                html.push_str("<span class=\"mini-tag\">");
+                html.push_str(&escape_html(lbl));
+                html.push_str("</span>");
+            } else {
+                html.push_str("<span class=\"muted-text\">-</span>");
+            }
+            html.push_str("</td></tr>");
+        }
+        html.push_str("</tbody></table>");
+        if info.native_libs.len() > 120 {
+            html.push_str(&format!(
+                "<div class=\"sub-line muted-text\">已展示体积最大的前 120 项，共 {} 项</div>",
+                info.native_libs.len()
+            ));
+        }
+        html.push_str("</details></section>");
+    }
+
+    // 6. Android 组件概览、安全标志与四大组件明细
     if info.activities_count > 0
         || info.services_count > 0
         || info.receivers_count > 0
         || info.providers_count > 0
         || info.launch_activity.is_some()
+        || info.allow_backup.is_some()
+        || info.uses_cleartext_traffic.is_some()
     {
-        html.push_str("<section class=\"card\"><h2>组件概览</h2>");
+        html.push_str("<section class=\"card\"><h2>Android 组件与清单安全</h2>");
         html.push_str("<div class=\"stat-row\">");
         push_stat(&mut html, "Activities", info.activities_count);
         push_stat(&mut html, "Services", info.services_count);
         push_stat(&mut html, "Receivers", info.receivers_count);
         push_stat(&mut html, "Providers", info.providers_count);
         html.push_str("</div>");
+
         if let Some(launcher) = &info.launch_activity {
             html.push_str("<div class=\"sub-line\"><strong>Launcher:</strong> <code>");
             html.push_str(&escape_html(launcher));
             html.push_str("</code></div>");
         }
+
+        // 安全标志行
+        let mut flags = Vec::new();
+        if let Some(v) = info.allow_backup {
+            flags.push(format!("allowBackup={v}"));
+        }
+        if let Some(v) = info.uses_cleartext_traffic {
+            flags.push(format!("usesCleartextTraffic={v}"));
+        }
+        if let Some(v) = info.extract_native_libs {
+            flags.push(format!("extractNativeLibs={v}"));
+        }
+        if !flags.is_empty() {
+            html.push_str("<div class=\"sub-line\"><strong>清单标志:</strong> <code>");
+            html.push_str(&escape_html(&flags.join(" · ")));
+            html.push_str("</code></div>");
+        }
+
+        // 四大组件明细折叠区
+        if !info.components.is_empty() {
+            let exported_cnt = info
+                .components
+                .iter()
+                .filter(|c| c.exported == Some(true))
+                .count();
+            html.push_str("<details class=\"inner-details\"><summary>");
+            html.push_str(&format!(
+                "组件明细（已收录 {} 项，其中 exported=true 共 {} 项）",
+                info.components.len(),
+                exported_cnt
+            ));
+            html.push_str("</summary><table class=\"data-table\"><thead><tr><th>类型</th><th>类名</th><th>状态 / SDK</th></tr></thead><tbody>");
+            for comp in &info.components {
+                html.push_str("<tr><td><code>");
+                html.push_str(&escape_html(&comp.kind));
+                html.push_str("</code></td><td><code>");
+                html.push_str(&escape_html(&comp.name));
+                html.push_str("</code></td><td>");
+                if comp.exported == Some(true) {
+                    html.push_str("<span class=\"mini-tag tag-warn\">exported</span> ");
+                }
+                if let Some(lbl) = &comp.rule_label {
+                    html.push_str("<span class=\"mini-tag\">");
+                    html.push_str(&escape_html(lbl));
+                    html.push_str("</span>");
+                }
+                html.push_str("</td></tr>");
+            }
+            html.push_str("</tbody></table></details>");
+        }
         html.push_str("</section>");
     }
 
+    // 7. iOS 内嵌扩展 (PlugIns / Watch) 与 PrivacyInfo.xcprivacy 隐私清单
+    if !info.embedded_extensions.is_empty() {
+        html.push_str("<section class=\"card\"><details open><summary>");
+        html.push_str(&format!("内嵌扩展 / Watch 应用 ({})", info.embedded_extensions.len()));
+        html.push_str("</summary><table class=\"data-table\"><thead><tr><th>名称</th><th>Bundle ID</th><th>扩展点类型</th></tr></thead><tbody>");
+        for ext in &info.embedded_extensions {
+            html.push_str("<tr><td>");
+            html.push_str(&escape_html(&ext.name));
+            html.push_str("</td><td><code>");
+            html.push_str(&escape_html(ext.bundle_id.as_deref().unwrap_or("-")));
+            html.push_str("</code></td><td><code>");
+            html.push_str(&escape_html(ext.extension_point.as_deref().unwrap_or("-")));
+            html.push_str("</code></td></tr>");
+        }
+        html.push_str("</tbody></table></details></section>");
+    }
+
+    if let Some(pm) = &info.privacy_manifest {
+        html.push_str("<section class=\"card\"><details open><summary>");
+        html.push_str(&format!("iOS 隐私清单 PrivacyInfo.xcprivacy ({})", pm.files_found.len()));
+        html.push_str("</summary><table class=\"kv-table compact\">");
+        if let Some(tr) = pm.tracking_enabled {
+            let (txt, cls) = if tr {
+                ("true（已声明跨应用追踪）", "status-expiring")
+            } else {
+                ("false（不追踪）", "status-valid")
+            };
+            html.push_str("<tr><th>NSPrivacyTracking</th><td><strong class=\"");
+            html.push_str(cls);
+            html.push_str("\">");
+            html.push_str(txt);
+            html.push_str("</strong></td></tr>");
+        }
+        if !pm.tracking_domains.is_empty() {
+            push_tr_code(&mut html, "追踪域名", &pm.tracking_domains.join(", "));
+        }
+        if !pm.accessed_api_types.is_empty() {
+            push_tr_code(&mut html, "Required Reason API", &pm.accessed_api_types.join("; "));
+        }
+        if !pm.collected_data_types.is_empty() {
+            push_tr(&mut html, "收集数据类型", &pm.collected_data_types.join(", "));
+        }
+        push_tr_code(&mut html, "清单文件", &pm.files_found.join(", "));
+        html.push_str("</table></details></section>");
+    }
+
+    // iOS URL Schemes / 白名单 / 后台模式
+    if !info.url_schemes.is_empty() || !info.query_schemes.is_empty() || !info.background_modes.is_empty() {
+        let mut rows = Vec::new();
+        if !info.url_schemes.is_empty() {
+            rows.push(KeyValue {
+                key: "URL Schemes".to_string(),
+                value: info.url_schemes.join(", "),
+            });
+        }
+        if !info.background_modes.is_empty() {
+            rows.push(KeyValue {
+                key: "后台模式".to_string(),
+                value: info.background_modes.join(", "),
+            });
+        }
+        if !info.query_schemes.is_empty() {
+            rows.push(KeyValue {
+                key: format!("查询白名单 ({})", info.query_schemes.len()),
+                value: info.query_schemes.join(", "),
+            });
+        }
+        render_kv_section(&mut html, "URL Schemes 与后台能力", &rows, true);
+    }
+
+    // 8. AAB 模块 / 内嵌分包
     if !info.split_modules.is_empty() {
         render_list_section(&mut html, "AAB 模块列表", &info.split_modules, true);
     }
     if !info.split_apks.is_empty() {
-        render_list_section(&mut html, "内嵌分包文件", &info.split_apks, info.split_apks.len() <= 8);
+        render_list_section(
+            &mut html,
+            &format!("内嵌分包文件 ({})", info.split_apks.len()),
+            &info.split_apks,
+            info.split_apks.len() <= 8,
+        );
     }
 
-    // 5. Apple Provisioning Profile
+    // 9. Apple Provisioning Profile
     if let Some(prov) = &info.provisioning {
         html.push_str("<section class=\"card\"><h2>Provisioning Profile</h2><table class=\"kv-table\">");
         if let Some(name) = &prov.profile_name {
@@ -211,12 +504,17 @@ pub fn render_package_html(info: &PackageInfo, custom_css: Option<&str>) -> Stri
             html.push_str("<div class=\"sub-line\">允许安装到任意企业设备 (ProvisionsAllDevices = true)</div>");
         } else if !prov.provisioned_devices.is_empty() {
             let title = format!("Provisioned Devices ({})", prov.provisioned_devices.len());
-            render_collapsible_list(&mut html, &title, &prov.provisioned_devices, prov.provisioned_devices.len() <= 6);
+            render_collapsible_list(
+                &mut html,
+                &title,
+                &prov.provisioned_devices,
+                prov.provisioned_devices.len() <= 6,
+            );
         }
         html.push_str("</section>");
     }
 
-    // 6. 签名与开发者证书
+    // 10. 签名与开发者证书
     if !info.certificates.is_empty() {
         html.push_str("<section class=\"card\"><h2>签名证书 (");
         html.push_str(&info.certificates.len().to_string());
@@ -250,7 +548,7 @@ pub fn render_package_html(info: &PackageInfo, custom_css: Option<&str>) -> Stri
         html.push_str("</section>");
     }
 
-    // 7. iTunes Metadata / ATS / Entitlements / Extra Fields
+    // 11. iTunes Metadata / Entitlements / ATS / Extra
     if let Some(it) = &info.itunes_metadata {
         let mut rows = Vec::new();
         if let Some(v) = &it.item_id {
@@ -289,19 +587,14 @@ pub fn render_package_html(info: &PackageInfo, custom_css: Option<&str>) -> Stri
     }
 
     if !info.transport_security.is_empty() {
-        render_kv_section(
-            &mut html,
-            "App Transport Security",
-            &info.transport_security,
-            true,
-        );
+        render_kv_section(&mut html, "App Transport Security", &info.transport_security, true);
     }
 
     if !info.extra_fields.is_empty() {
         render_kv_section(&mut html, "附加属性", &info.extra_fields, true);
     }
 
-    // 8. 硬件特性与权限列表
+    // 12. 硬件特性与权限清单
     if !info.features_required.is_empty() {
         render_list_section(
             &mut html,
@@ -327,11 +620,15 @@ pub fn render_package_html(info: &PackageInfo, custom_css: Option<&str>) -> Stri
         );
     }
 
-    // 9. 文件元信息与语言支持
+    // 13. 文件基础信息
     html.push_str("<section class=\"card\"><h2>文件信息</h2><table class=\"kv-table compact\">");
     push_tr(&mut html, "类型", &info.kind_label);
     push_tr_code(&mut html, "文件名", &info.file_name);
-    push_tr(&mut html, "文件大小", &format!("{} ({} bytes)", info.file_size_human, info.file_size));
+    push_tr(
+        &mut html,
+        "文件大小",
+        &format!("{} ({} bytes)", info.file_size_human, info.file_size),
+    );
     if let Some(m) = &info.modified_at {
         push_tr(&mut html, "修改时间", m);
     }
@@ -489,27 +786,21 @@ const DEFAULT_CSS: &str = r#"
 }
 * { box-sizing: border-box; }
 body {
-  margin: 0;
-  padding: 18px;
-  background: var(--bg);
-  color: var(--text);
+  margin: 0; padding: 18px;
+  background: var(--bg); color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: 13px; line-height: 1.5;
 }
-.container { max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+.container { max-width: 820px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
 .hero, .card {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 16px;
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 12px; padding: 16px;
 }
 .hero { display: flex; gap: 18px; align-items: flex-start; }
 .icon-wrap { flex: 0 0 auto; }
 .app-icon {
   width: 84px; height: 84px; object-fit: contain;
-  border-radius: 18px;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.18);
+  border-radius: 18px; box-shadow: 0 4px 12px rgba(0,0,0,0.18);
   background: rgba(128,128,128,0.08);
 }
 .icon-fallback {
@@ -521,8 +812,7 @@ body {
 .title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .app-title { margin: 0; font-size: 19px; font-weight: 700; word-break: break-word; }
 .pkg-id {
-  margin-top: 3px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  margin-top: 3px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px; color: var(--muted); word-break: break-all;
 }
 .badge {
@@ -537,7 +827,7 @@ body {
 .badge-warn { background: #d97706; }
 
 .kv-grid {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
   gap: 8px 14px; margin-top: 12px;
 }
 .kv-item { display: flex; flex-direction: column; min-width: 0; }
@@ -550,10 +840,31 @@ body {
   background: var(--code-bg); border: 1px solid var(--border);
 }
 .pill-sig { color: var(--valid); }
+.pill-tech { color: #3b82f6; }
+.pill-danger { color: var(--expired); border-color: var(--expired); }
+
+.rule-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.rule-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: var(--code-bg); border: 1px solid var(--border);
+  border-radius: 8px; padding: 4px 9px; font-size: 12px;
+}
+.rule-cat {
+  font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px; color: #fff;
+}
+.cat-framework { background: #2563eb; }
+.cat-packer { background: #dc2626; }
+.cat-push { background: #7c3aed; }
+.cat-ads { background: #d97706; }
+.cat-analytics { background: #0891b2; }
+.cat-security { background: #059669; }
+.cat-sdk { background: #4b5563; }
+.rule-name { font-weight: 600; }
+.rule-src { font-size: 11px; color: var(--muted); font-family: ui-monospace, Menlo, monospace; }
 
 .alert {
   background: var(--alert-bg); border: 1px solid var(--alert-border); color: var(--alert-text);
-  border-radius: 10px; padding: 10px 14px; font-weight: 500;
+  border-radius: 10px; padding: 10px 14px; font-weight: 500; display: flex; flex-direction: column; gap: 4px;
 }
 
 .card h2, .card summary {
@@ -562,34 +873,38 @@ body {
 }
 .card details summary { cursor: pointer; user-select: none; margin-bottom: 0; }
 .card details[open] summary { margin-bottom: 10px; }
+.inner-details { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
 
 .stat-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.stat {
-  background: var(--code-bg); border-radius: 8px; padding: 8px; text-align: center;
-}
+.stat { background: var(--code-bg); border-radius: 8px; padding: 8px; text-align: center; }
 .stat-num { font-size: 16px; font-weight: 700; }
 .stat-lbl { font-size: 11px; color: var(--muted); }
-.sub-line { margin-top: 10px; font-size: 12px; word-break: break-all; }
+.sub-line { margin-top: 8px; font-size: 12px; word-break: break-all; }
 
-.kv-table { width: 100%; border-collapse: collapse; font-size: 12px; }
-.kv-table th, .kv-table td {
+.kv-table, .data-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.kv-table th, .kv-table td, .data-table th, .data-table td {
   text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top;
 }
-.kv-table tr:last-child th, .kv-table tr:last-child td { border-bottom: none; }
-.kv-table th { width: 150px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+.kv-table tr:last-child th, .kv-table tr:last-child td,
+.data-table tr:last-child td { border-bottom: none; }
+.kv-table th { width: 155px; color: var(--muted); font-weight: 600; white-space: nowrap; }
 .kv-table td { word-break: break-all; }
 .kv-table.compact th, .kv-table.compact td { padding: 4px 6px; }
+.data-table thead th { color: var(--muted); font-size: 11px; font-weight: 700; background: var(--code-bg); }
+.data-table td { word-break: break-all; }
 
-.cert-box {
-  padding: 10px; border-radius: 8px; background: var(--code-bg); margin-bottom: 8px;
+.mini-tag {
+  display: inline-block; padding: 1px 6px; border-radius: 4px;
+  font-size: 10.5px; font-weight: 600; background: var(--code-bg); border: 1px solid var(--border);
 }
+.tag-warn { color: var(--expiring); border-color: var(--expiring); }
+.muted-text { color: var(--muted); }
+
+.cert-box { padding: 10px; border-radius: 8px; background: var(--code-bg); margin-bottom: 8px; }
 .cert-box:last-child { margin-bottom: 0; }
 .cert-subject { font-weight: 700; margin-bottom: 6px; word-break: break-word; }
 
-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11.5px;
-}
+code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; }
 .mono-list {
   margin: 0; padding-left: 18px; max-height: 280px; overflow-y: auto;
   display: flex; flex-direction: column; gap: 3px;

@@ -1,10 +1,13 @@
 pub mod android;
 pub mod android_arsc;
 pub mod android_axml;
+pub mod android_elf;
 pub mod android_proto;
 pub mod apple;
+pub mod apple_macho;
 pub mod certs;
 pub mod harmony;
+pub mod rules;
 pub mod windows_pkg;
 
 use std::io::{Read, Seek};

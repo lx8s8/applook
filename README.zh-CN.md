@@ -46,8 +46,8 @@
 
 | 生态 | 支持扩展名 | 提取与展示内容 |
 | :--- | :--- | :--- |
-| **Android** | `.apk`, `.apk.1`, `.aab`, `.apkm`, `.apks`, `.xapk` | 应用名、包名、版本号/Build、minSdk / targetSdk / compileSdk、ABI 架构、权限清单、必需/可选特性、Launcher Activity 与四大组件统计、`debuggable` 调试包警示、签名方案（`v1`/`v2`/`v3`/`v3.1`）与 X.509 证书摘要（SHA-256）、AAB Protobuf 清单/资源与动态模块、分包文件列表、高密度及 Adaptive Icon 图标 |
-| **Apple** | `.ipa`, `.tipa`, `.xcarchive`, `.appex`, `.mobileprovision`, `.provisionprofile` | 应用名、Bundle ID、版本号/Build、最低系统、编译 SDK、设备家族、扩展点类型、**自动解码 iOS CgBI 魔改 PNG 图标**、`embedded.mobileprovision`（Profile 类型、Team、UUID、过期状态高亮、设备列表、开发者证书 X.509）、Entitlements、ATS (`NSAppTransportSecurity`)、`iTunesMetadata.plist`、Archive 备注、支持语言 |
+| **Android** | `.apk`, `.apk.1`, `.aab`, `.apkm`, `.apks`, `.xapk` | 应用名、包名、版本号/Build、minSdk / targetSdk / compileSdk、ABI 与纯 64 位判定、**参考 LibChecker 的原生库 `.so` 详细体检与 Android 15+ 16KB 页对齐检测**、内置框架/SDK/商业加固壳规则识别（Flutter、React Native、Unity、Kotlin、Compose、MMKV、360/乐固/聚安全/梆梆等）、四大组件明细与 `exported` 标记、MultiDex 数量、AGP 版本、权限与特性、签名方案（`v1`/`v2`/`v3`/`v3.1`）与 X.509 证书指纹、AAB Protobuf 清单/动态模块、高密度及 Adaptive 图标 |
+| **Apple** | `.ipa`, `.tipa`, `.xcarchive`, `.appex`, `.mobileprovision`, `.provisionprofile` | 应用名、Bundle ID、版本号/Build、最低系统、SDK、设备家族、**参考 BinaryExplorer / IPAAuditor 的 Mach-O 安全体检（架构切片、FairPlay 加密/已砸壳识别、PIE、Swift/ObjC、动态链接库）**、内嵌 `Frameworks`/`PlugIns`/`Watch` 扫描、**iOS 17+ `PrivacyInfo.xcprivacy` 隐私清单体检**、URL Schemes 与后台模式、**自动解码 iOS CgBI PNG 图标**、`embedded.mobileprovision`（Profile 类型、Team、UUID、过期状态、设备列表、开发者证书）、Entitlements、ATS、`iTunesMetadata.plist`、Archive 备注 |
 | **HarmonyOS** | `.hap`, `.hap.1` | Stage (`module.json`) 与 FA (`config.json`) 包名、版本、API 等级、模块类型、设备类型、权限清单、原生 ABI 与图标 |
 | **Windows / 包** | `.msix`, `.appx`, `.msixbundle`, `.appxbundle`, `.nupkg`, `.snupkg` | 应用/包名、发布者、版本、架构、最低/测试系统版本、Capabilities、Logo 图标与描述 |
 
@@ -80,15 +80,15 @@ RustyFiles macOS 版按 <kbd>空格</kbd> 直接调用系统原生 `QLPreviewPan
 **环境要求**：Rust (`cargo`)、Xcode、`xcodegen`（`brew install xcodegen`）。
 
 ```bash
-# 1. 编译本机架构（加 UNIVERSAL=1 可编译 Apple Silicon + Intel 通用包）
-./macos/scripts/build.sh
+# 一键编译、安装至 /Applications/AppLook.app 并自动注册启用 Quick Look 双扩展
+./macos/scripts/build.sh --install
 
-# 2. 安装到应用程序并启动一次以注册 Quick Look 扩展
-cp -R macos/build/AppLook.app /Applications/AppLook.app
-open /Applications/AppLook.app
+# 或编译 Apple Silicon + Intel 通用包
+UNIVERSAL=1 ./macos/scripts/build.sh
 ```
 
-3. 打开 **系统设置 › 通用 › 登录项与扩展 › 快速查看（Quick Look）**，勾选 **`AppLook Preview`** 与 **`AppLook Thumbnail`**。
+- 打开 **AppLook.app** 点击 **「文件关联设置…」** 可按需勾选需要双击默认由 AppLook 打开的包格式（自动备份原默认程序，随时取消还原）。
+- 可在 **系统设置 › 通用 › 登录项与扩展 › 快速查看（Quick Look）** 中确认 **`AppLook Preview`** 与 **`AppLook Thumbnail`** 已启用。
 4. 若旧缓存未刷新，可执行：
    ```bash
    qlmanage -r && qlmanage -r cache

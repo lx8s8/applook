@@ -1,0 +1,172 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using Microsoft.Win32;
+
+namespace QuickLook.Plugin.AppLook
+{
+    /// <summary>
+    /// Windows 当前用户级 (HKCU) 文件格式关联管理弹窗（无需管理员权限，自动备份并可随时恢复原关联）
+    /// 勾选后双击对应应用包文件将直接通过 QuickLook + AppLook 预览打开。
+    /// </summary>
+    internal sealed class FileAssociationDialog : Window
+    {
+        private const string ProgIdPrefix = "AppLook.Package";
+        private const string BackupKeyPath = @"Software\AppLook\PreviousAssociations";
+
+        private static readonly (string Ext, string Group, string Label, bool MobileDefault)[] Formats =
+        {
+            (".apk", "Android", ".apk (Android 安装包)", true),
+            (".aab", "Android", ".aab (Android App Bundle)", true),
+            (".apkm", "Android", ".apkm (APKMirror 分包)", true),
+            (".apks", "Android", ".apks (Split APKs)", true),
+            (".xapk", "Android", ".xapk (XAPK 整合包)", true),
+            (".ipa", "Apple", ".ipa (iOS 安装包)", true),
+            (".tipa", "Apple", ".tipa (TrollStore iOS 包)", true),
+            (".mobileprovision", "Apple", ".mobileprovision (描述文件)", false),
+            (".hap", "HarmonyOS", ".hap (鸿蒙应用包)", true),
+            (".msix", "Windows / 包", ".msix (Windows 应用包)", false),
+            (".appx", "Windows / 包", ".appx (Windows 应用包)", false),
+            (".nupkg", "Windows / 包", ".nupkg (NuGet 包)", false),
+        };
+
+        private readonly List<(string Ext, bool MobileDefault, CheckBox Box)> _items = new();
+        private readonly TextBlock _status = new() { Margin = new Thickness(0, 0, 0, 8), TextWrapping = TextWrapping.Wrap };
+
+        [DllImport("shell32.dll")]
+        private static extern void SHChangeNotify(uint wEventId, uint uFlags, IntPtr dwItem1, IntPtr dwItem2);
+
+        public FileAssociationDialog()
+        {
+            Title = "Windows 文件关联设置 · AppLook";
+            Width = 460;
+            Height = 520;
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+
+            var root = new DockPanel { Margin = new Thickness(16) };
+
+            _status.Text = "勾选需要双击直接用 QuickLook + AppLook 打开的文件格式（仅写入当前用户注册表，无需管理员权限）：";
+            DockPanel.SetDock(_status, Dock.Top);
+            root.Children.Add(_status);
+
+            var quickBar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
+            var btnMobile = new Button { Content = "仅选移动包", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 8, 0) };
+            btnMobile.Click += (_, _) => { foreach (var it in _items) it.Box.IsChecked = it.MobileDefault; };
+            var btnAll = new Button { Content = "全选", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 8, 0) };
+            btnAll.Click += (_, _) => { foreach (var it in _items) it.Box.IsChecked = true; };
+            var btnNone = new Button { Content = "全不选", Padding = new Thickness(10, 4, 10, 4) };
+            btnNone.Click += (_, _) => { foreach (var it in _items) it.Box.IsChecked = false; };
+            quickBar.Children.Add(btnMobile);
+            quickBar.Children.Add(btnAll);
+            quickBar.Children.Add(btnNone);
+            DockPanel.SetDock(quickBar, Dock.Top);
+            root.Children.Add(quickBar);
+
+            var bottom = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
+            var btnApply = new Button { Content = "应用所选关联", Padding = new Thickness(14, 6, 14, 6), IsDefault = true };
+            btnApply.Click += (_, _) => ApplyChanges();
+            var btnClose = new Button { Content = "关闭", Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(8, 0, 0, 0), IsCancel = true };
+            bottom.Children.Add(btnApply);
+            bottom.Children.Add(btnClose);
+            DockPanel.SetDock(bottom, Dock.Bottom);
+            root.Children.Add(bottom);
+
+            var listStack = new StackPanel();
+            string lastGroup = null;
+            foreach (var f in Formats)
+            {
+                if (f.Group != lastGroup)
+                {
+                    lastGroup = f.Group;
+                    listStack.Children.Add(new TextBlock
+                    {
+                        Text = f.Group,
+                        FontWeight = FontWeights.Bold,
+                        Margin = new Thickness(0, listStack.Children.Count == 0 ? 0 : 10, 0, 4)
+                    });
+                }
+                var cb = new CheckBox
+                {
+                    Content = f.Label,
+                    IsChecked = IsAssociatedWithAppLook(f.Ext),
+                    Margin = new Thickness(6, 3, 0, 3)
+                };
+                listStack.Children.Add(cb);
+                _items.Add((f.Ext, f.MobileDefault, cb));
+            }
+
+            root.Children.Add(new ScrollViewer { Content = listStack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+            Content = root;
+        }
+
+        private static bool IsAssociatedWithAppLook(string ext)
+        {
+            using var key = Registry.CurrentUser.OpenSubKey($@"Software\Classes\{ext}");
+            return string.Equals(key?.GetValue(null) as string, ProgIdPrefix, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private void ApplyChanges()
+        {
+            var quickLookExe = Process.GetCurrentProcess().MainModule?.FileName;
+            if (string.IsNullOrWhiteSpace(quickLookExe) || !File.Exists(quickLookExe))
+            {
+                _status.Text = "无法定位 QuickLook.exe 路径，更新失败。";
+                return;
+            }
+
+            try
+            {
+                // 注册共享 ProgID：双击调用 QuickLook.exe "%1" 直接拉起 AppLook 预览
+                using (var progKey = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{ProgIdPrefix}"))
+                {
+                    progKey?.SetValue(null, "AppLook 应用安装包");
+                }
+                using (var cmdKey = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{ProgIdPrefix}\shell\open\command"))
+                {
+                    cmdKey?.SetValue(null, $"\"{quickLookExe}\" \"%1\"");
+                }
+
+                using var backupKey = Registry.CurrentUser.CreateSubKey(BackupKeyPath);
+                foreach (var it in _items)
+                {
+                    var extKeyPath = $@"Software\Classes\{it.Ext}";
+                    if (it.Box.IsChecked == true)
+                    {
+                        using var cur = Registry.CurrentUser.OpenSubKey(extKeyPath);
+                        var prev = cur?.GetValue(null) as string;
+                        if (!string.IsNullOrEmpty(prev) && !string.Equals(prev, ProgIdPrefix, StringComparison.OrdinalIgnoreCase))
+                            backupKey?.SetValue(it.Ext, prev);
+
+                        using var extKey = Registry.CurrentUser.CreateSubKey(extKeyPath);
+                        extKey?.SetValue(null, ProgIdPrefix);
+                    }
+                    else if (IsAssociatedWithAppLook(it.Ext))
+                    {
+                        var prev = backupKey?.GetValue(it.Ext) as string;
+                        if (!string.IsNullOrEmpty(prev))
+                        {
+                            using var extKey = Registry.CurrentUser.CreateSubKey(extKeyPath);
+                            extKey?.SetValue(null, prev);
+                        }
+                        else
+                        {
+                            Registry.CurrentUser.DeleteSubKeyTree(extKeyPath, throwOnMissingSubKey: false);
+                        }
+                    }
+                }
+
+                // 通知 Windows Shell 刷新文件关联缓存 (SHCNE_ASSOCCHANGED)
+                SHChangeNotify(0x08000000, 0x0000, IntPtr.Zero, IntPtr.Zero);
+                _status.Text = "✓ 已更新当前用户的 Windows 文件关联！";
+            }
+            catch (Exception ex)
+            {
+                _status.Text = $"更新失败：{ex.Message}";
+            }
+        }
+    }
+}

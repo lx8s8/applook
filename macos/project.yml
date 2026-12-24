@@ -8,6 +8,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.9"
+    GENERATE_INFOPLIST_FILE: NO
     SWIFT_INCLUDE_PATHS: "$(PROJECT_DIR)/Shared"
     HEADER_SEARCH_PATHS: "$(PROJECT_DIR)/../crates/applook-core/include"
     LIBRARY_SEARCH_PATHS: "$(PROJECT_DIR)/build/rust-lib"
@@ -29,14 +30,12 @@ targets:
       - path: Shared
         excludes:
           - "module.modulemap"
-    info:
-      path: App/Info.plist
-    entitlements:
-      path: App/AppLook.entitlements
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.applook.AppLook
         PRODUCT_NAME: AppLook
+        INFOPLIST_FILE: App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: App/AppLook.entitlements
     dependencies:
       - target: QLPreview
         embed: true
@@ -45,6 +44,7 @@ targets:
         embed: true
         codeSign: true
       - sdk: WebKit.framework
+      - sdk: UniformTypeIdentifiers.framework
 
   QLPreview:
     type: app-extension
@@ -57,14 +57,12 @@ targets:
       - path: Shared
         excludes:
           - "module.modulemap"
-    info:
-      path: QLPreview/Info.plist
-    entitlements:
-      path: QLPreview/QLPreview.entitlements
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.applook.AppLook.QLPreview
         PRODUCT_NAME: AppLookPreview
+        INFOPLIST_FILE: QLPreview/Info.plist
+        CODE_SIGN_ENTITLEMENTS: QLPreview/QLPreview.entitlements
         SKIP_INSTALL: true
     dependencies:
       - sdk: Quartz.framework
@@ -81,14 +79,12 @@ targets:
       - path: Shared
         excludes:
           - "module.modulemap"
-    info:
-      path: QLThumbnail/Info.plist
-    entitlements:
-      path: QLThumbnail/QLThumbnail.entitlements
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.applook.AppLook.QLThumbnail
         PRODUCT_NAME: AppLookThumbnail
+        INFOPLIST_FILE: QLThumbnail/Info.plist
+        CODE_SIGN_ENTITLEMENTS: QLThumbnail/QLThumbnail.entitlements
         SKIP_INSTALL: true
     dependencies:
       - sdk: QuickLookThumbnailing.framework

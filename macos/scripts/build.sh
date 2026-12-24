@@ -2,8 +2,16 @@
 # 一键编译 macOS 版 AppLook.app（含 QLPreview.appex 与 QLThumbnail.appex）
 # 用法:
 #   ./macos/scripts/build.sh              # 编译本机架构 (arm64 / x86_64)
+#   ./macos/scripts/build.sh --install    # 编译并直接安装到 /Applications/AppLook.app 且注册启用扩展
 #   UNIVERSAL=1 ./macos/scripts/build.sh  # 编译 Apple Silicon + Intel 通用包
 set -euo pipefail
+
+INSTALL_AFTER=0
+for arg in "$@"; do
+    case "$arg" in
+        --install) INSTALL_AFTER=1 ;;
+    esac
+done
 
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 MACOS_DIR="$ROOT_DIR/macos"
@@ -49,12 +57,46 @@ APP_OUT="$MACOS_DIR/build/AppLook.app"
 rm -rf "$APP_OUT"
 cp -R "$BUILD_DIR/Build/Products/Release/AppLook.app" "$APP_OUT"
 
-echo "==> [4/4] 完成！"
-echo "产物路径: $APP_OUT"
-echo "内嵌扩展:"
-ls -1 "$APP_OUT/Contents/PlugIns"
-echo ""
-echo "安装方式:"
-echo "  cp -R \"$APP_OUT\" /Applications/AppLook.app"
-echo "  open /Applications/AppLook.app"
-echo "  # 然后在「系统设置 › 通用 › 登录项与扩展 › 快速查看」勾选 AppLook Preview 与 AppLook Thumbnail"
+echo "==> [4/4] 校验内嵌扩展 Info.plist 与沙箱签名"
+PREVIEW_PLIST="$APP_OUT/Contents/PlugIns/AppLookPreview.appex/Contents/Info.plist"
+THUMB_PLIST="$APP_OUT/Contents/PlugIns/AppLookThumbnail.appex/Contents/Info.plist"
+if ! plutil -p "$PREVIEW_PLIST" | grep -q "com.apple.quicklook.preview"; then
+    echo "错误: AppLookPreview.appex 缺少 NSExtensionPointIdentifier！" >&2
+    exit 1
+fi
+if ! plutil -p "$THUMB_PLIST" | grep -q "com.apple.quicklook.thumbnail"; then
+    echo "错误: AppLookThumbnail.appex 缺少 NSExtensionPointIdentifier！" >&2
+    exit 1
+fi
+if ! codesign -d --entitlements - "$APP_OUT/Contents/PlugIns/AppLookPreview.appex" 2>&1 | grep -q "com.apple.security.app-sandbox"; then
+    echo "错误: AppLookPreview.appex 缺少 app-sandbox 权限！" >&2
+    exit 1
+fi
+
+echo "构建校验通过: $APP_OUT"
+
+if [[ "$INSTALL_AFTER" == "1" ]]; then
+    echo "==> 安装到 /Applications/AppLook.app 并注册 Quick Look 扩展"
+    # 注销编译目录的临时副本，避免系统设置里出现重复扩展条目
+    pluginkit -r "$BUILD_DIR/Build/Products/Release/AppLook.app/Contents/PlugIns/AppLookPreview.appex" 2>/dev/null || true
+    pluginkit -r "$BUILD_DIR/Build/Products/Release/AppLook.app/Contents/PlugIns/AppLookThumbnail.appex" 2>/dev/null || true
+    rm -rf /Applications/AppLook.app
+    cp -R "$APP_OUT" /Applications/AppLook.app
+    xattr -dr com.apple.quarantine /Applications/AppLook.app 2>/dev/null || true
+    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
+        -f -R -trusted /Applications/AppLook.app
+    pluginkit -a /Applications/AppLook.app/Contents/PlugIns/AppLookPreview.appex || true
+    pluginkit -a /Applications/AppLook.app/Contents/PlugIns/AppLookThumbnail.appex || true
+    pluginkit -e use -i com.applook.AppLook.QLPreview || true
+    pluginkit -e use -i com.applook.AppLook.QLThumbnail || true
+    qlmanage -r && qlmanage -r cache
+    echo "已安装并启用扩展！"
+    pluginkit -m -A -D -v -i com.applook.AppLook.QLPreview || true
+    pluginkit -m -A -D -v -i com.applook.AppLook.QLThumbnail || true
+else
+    echo ""
+    echo "安装方式:"
+    echo "  ./macos/scripts/build.sh --install"
+    echo "  # 或手动:"
+    echo "  rm -rf /Applications/AppLook.app && cp -R \"$APP_OUT\" /Applications/AppLook.app && open /Applications/AppLook.app"
+fi

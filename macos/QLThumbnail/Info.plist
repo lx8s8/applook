@@ -3,7 +3,9 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<string>zh_CN</string>
+	<key>CFBundleDisplayName</key>
+	<string>AppLook Thumbnail</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -11,12 +13,50 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>$(PRODUCT_NAME)</string>
+	<string>AppLook Thumbnail</string>
 	<key>CFBundlePackageType</key>
 	<string>XPC!</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0</string>
+	<string>0.2.0</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>2</string>
+	<key>NSExtension</key>
+	<dict>
+		<key>NSExtensionAttributes</key>
+		<dict>
+			<key>QLThumbnailMinimumDimension</key>
+			<integer>16</integer>
+			<key>QLSupportedContentTypes</key>
+			<array>
+				<string>com.google.android.apk</string>
+				<string>public.archive.apk</string>
+				<string>dyn.ah62d4rv4ge80c6dp</string>
+				<string>com.google.android.aab</string>
+				<string>dyn.ah62d4rv4ge80c2pc</string>
+				<string>com.applook.android.apkm</string>
+				<string>dyn.ah62d4rv4ge80c6dpry</string>
+				<string>com.applook.android.apks</string>
+				<string>dyn.ah62d4rv4ge80c6dpsq</string>
+				<string>com.applook.android.xapk</string>
+				<string>com.apple.itunes.ipa</string>
+				<string>com.opa334.trollstore.tipa</string>
+				<string>dyn.ah62d4rv4ge81k4puqe</string>
+				<string>com.apple.xcode.archive</string>
+				<string>dyn.ah62d4rv4ge81u25bsmv0u4p0qy</string>
+				<string>com.huawei.harmonyos.hap</string>
+				<string>dyn.ah62d4rv4ge80u2pu</string>
+				<string>com.microsoft.windows.msix</string>
+				<string>com.microsoft.windows.appx</string>
+				<string>dyn.ah62d4rv4ge80465mta</string>
+				<string>dyn.ah62d4rv4ge80c6duta</string>
+				<string>org.nuget.nupkg</string>
+				<string>dyn.ah62d4rv4ge8067purrxu</string>
+			</array>
+		</dict>
+		<key>NSExtensionPointIdentifier</key>
+		<string>com.apple.quicklook.thumbnail</string>
+		<key>NSExtensionPrincipalClass</key>
+		<string>$(PRODUCT_MODULE_NAME).ThumbnailProvider</string>
+	</dict>
 </dict>
 </plist>

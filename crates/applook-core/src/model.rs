@@ -89,12 +89,13 @@ pub struct KeyValue {
 }
 
 /// 证书/配置文件有效状态
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExpireStatus {
     Valid,
     Expiring,
     Expired,
+    #[default]
     Unknown,
 }
 
@@ -141,10 +142,74 @@ pub struct ProvisioningInfo {
     pub provisions_all_devices: bool,
 }
 
-impl Default for ExpireStatus {
-    fn default() -> Self {
-        Self::Unknown
-    }
+/// 规则匹配识别出的框架 / SDK / 加固特征（参考 LibChecker-Rules）
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct DetectedRule {
+    pub name: String,
+    pub category: String, // Framework / SDK / Packer / Engine / Push / Analytics / Security
+    pub source: String,   // 命中的库名、组件名或文件路径
+}
+
+/// 原生动态库条目（Android .so 或 iOS Embedded Framework / .dylib）
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct NativeLibInfo {
+    pub name: String,
+    pub abi: String,
+    pub size: u64,
+    pub size_human: String,
+    /// ELF 位宽或 Mach-O 架构描述（如 ELF64 AArch64 / Framework）
+    pub format_info: Option<String>,
+    /// Android 15+ 16KB 页对齐状态（Some(true)=16KB兼容, Some(false)=仅4KB/未对齐, None=不适用）
+    pub page_16kb_aligned: Option<bool>,
+    /// ZIP 存储方式与偏移对齐备注（如 STORED 16KB / DEFLATED）
+    pub alignment_note: Option<String>,
+    /// 命中的 SDK 规则标签
+    pub rule_label: Option<String>,
+    pub rule_category: Option<String>,
+}
+
+/// Android 组件明细（Activity / Service / Receiver / Provider）
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ComponentInfo {
+    pub name: String,
+    pub kind: String, // activity / service / receiver / provider
+    pub exported: Option<bool>,
+    pub rule_label: Option<String>,
+}
+
+/// iOS Mach-O 主二进制静态安全体检结果（参考 BinaryExplorer / IPAAuditor）
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct MachoAnalysis {
+    pub executable_name: String,
+    pub architectures: Vec<String>,
+    /// FairPlay 加密标志（Some(true)=App Store 加密, Some(false)=已砸壳/未加密）
+    pub encrypted: Option<bool>,
+    pub pie: Option<bool>,
+    pub uses_swift: bool,
+    pub uses_objc: bool,
+    pub min_os_from_binary: Option<String>,
+    pub sdk_from_binary: Option<String>,
+    pub linked_dylibs: Vec<String>,
+    pub rpaths: Vec<String>,
+}
+
+/// iOS 内嵌扩展 (.appex) 或 Watch 应用信息
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct EmbeddedExtensionInfo {
+    pub name: String,
+    pub bundle_id: Option<String>,
+    pub extension_point: Option<String>,
+    pub version: Option<String>,
+}
+
+/// iOS 17+ PrivacyInfo.xcprivacy 隐私清单体检结果
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PrivacyManifestInfo {
+    pub files_found: Vec<String>,
+    pub tracking_enabled: Option<bool>,
+    pub tracking_domains: Vec<String>,
+    pub accessed_api_types: Vec<String>,
+    pub collected_data_types: Vec<String>,
 }
 
 /// 跨平台统一的应用包解析结果模型
@@ -182,6 +247,14 @@ pub struct PackageInfo {
     #[serde(skip)]
     pub icon_png_bytes: Option<Vec<u8>>,
 
+    // 深度体检通用字段（对标 LibChecker & BinaryExplorer）
+    /// 技术特性徽标（如 Kotlin、Compose、Flutter、Pure 64-bit、16KB Aligned、PIE、Decrypted）
+    pub tech_tags: Vec<String>,
+    /// 识别出的第三方 SDK / 框架 / 加固壳清单
+    pub detected_rules: Vec<DetectedRule>,
+    /// 原生动态库（Android .so 或 iOS Frameworks/*.dylib）明细
+    pub native_libs: Vec<NativeLibInfo>,
+
     // Android 专有字段
     pub permissions: Vec<String>,
     pub features_required: Vec<String>,
@@ -191,17 +264,30 @@ pub struct PackageInfo {
     pub services_count: usize,
     pub receivers_count: usize,
     pub providers_count: usize,
+    pub components: Vec<ComponentInfo>,
+    pub dex_count: usize,
+    pub agp_version: Option<String>,
+    pub page_16kb_summary: Option<String>,
     pub debuggable: Option<bool>,
+    pub allow_backup: Option<bool>,
+    pub uses_cleartext_traffic: Option<bool>,
+    pub extract_native_libs: Option<bool>,
     pub signature_schemes: Vec<String>,
     pub split_modules: Vec<String>,
     pub split_apks: Vec<String>,
 
-    // Apple 专有字段（对标 QLAppBundle）
+    // Apple 专有字段（对标 QLAppBundle + BinaryExplorer + IPAAuditor）
     pub archive_comment: Option<String>,
     pub itunes_metadata: Option<ItunesMetadata>,
     pub transport_security: Vec<KeyValue>,
     pub entitlements: Vec<KeyValue>,
     pub provisioning: Option<ProvisioningInfo>,
+    pub macho: Option<MachoAnalysis>,
+    pub embedded_extensions: Vec<EmbeddedExtensionInfo>,
+    pub privacy_manifest: Option<PrivacyManifestInfo>,
+    pub url_schemes: Vec<String>,
+    pub query_schemes: Vec<String>,
+    pub background_modes: Vec<String>,
 
     // 通用签名证书与扩展字段
     pub certificates: Vec<CertificateInfo>,
@@ -237,6 +323,9 @@ impl PackageInfo {
             supported_locales: Vec::new(),
             icon_png_base64: None,
             icon_png_bytes: None,
+            tech_tags: Vec::new(),
+            detected_rules: Vec::new(),
+            native_libs: Vec::new(),
             permissions: Vec::new(),
             features_required: Vec::new(),
             features_optional: Vec::new(),
@@ -245,7 +334,14 @@ impl PackageInfo {
             services_count: 0,
             receivers_count: 0,
             providers_count: 0,
+            components: Vec::new(),
+            dex_count: 0,
+            agp_version: None,
+            page_16kb_summary: None,
             debuggable: None,
+            allow_backup: None,
+            uses_cleartext_traffic: None,
+            extract_native_libs: None,
             signature_schemes: Vec::new(),
             split_modules: Vec::new(),
             split_apks: Vec::new(),
@@ -254,9 +350,38 @@ impl PackageInfo {
             transport_security: Vec::new(),
             entitlements: Vec::new(),
             provisioning: None,
+            macho: None,
+            embedded_extensions: Vec::new(),
+            privacy_manifest: None,
+            url_schemes: Vec::new(),
+            query_schemes: Vec::new(),
+            background_modes: Vec::new(),
             certificates: Vec::new(),
             extra_fields: Vec::new(),
             warnings: Vec::new(),
+        }
+    }
+
+    /// 去重追加技术特性标签
+    pub fn push_tech_tag(&mut self, tag: impl Into<String>) {
+        let t = tag.into();
+        if !self.tech_tags.iter().any(|x| x == &t) {
+            self.tech_tags.push(t);
+        }
+    }
+
+    /// 去重追加识别出的 SDK / 框架 / 加固规则
+    pub fn push_detected_rule(&mut self, name: &str, category: &str, source: &str) {
+        if !self
+            .detected_rules
+            .iter()
+            .any(|r| r.name == name && r.category == category)
+        {
+            self.detected_rules.push(DetectedRule {
+                name: name.to_string(),
+                category: category.to_string(),
+                source: source.to_string(),
+            });
         }
     }
 }

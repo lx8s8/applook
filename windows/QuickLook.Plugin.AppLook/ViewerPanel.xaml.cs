@@ -10,7 +10,7 @@ using System.Windows.Media.Imaging;
 namespace QuickLook.Plugin.AppLook
 {
     /// <summary>
-    /// 零 WebView2 依赖的原生 WPF 应用包预览面板，支持深浅色主题自适应与一键复制包名/指纹
+    /// 零 WebView2 依赖的原生 WPF 深度应用包预览面板（融合 LibChecker + BinaryExplorer + QLAppBundle 展示项）
     /// </summary>
     public partial class ViewerPanel : UserControl
     {
@@ -23,6 +23,7 @@ namespace QuickLook.Plugin.AppLook
         private readonly Brush _validBrush;
         private readonly Brush _expiringBrush;
         private readonly Brush _expiredBrush;
+        private readonly Brush _techBrush;
 
         public ViewerPanel(bool isDark)
         {
@@ -36,6 +37,7 @@ namespace QuickLook.Plugin.AppLook
             _validBrush = BrushFromHex(isDark ? "#4ADE80" : "#157F3D");
             _expiringBrush = BrushFromHex(isDark ? "#FBBF24" : "#B56500");
             _expiredBrush = BrushFromHex(isDark ? "#F87171" : "#C62828");
+            _techBrush = BrushFromHex(isDark ? "#60A5FA" : "#2563EB");
 
             Background = _bgBrush;
             Foreground = _textBrush;
@@ -60,7 +62,7 @@ namespace QuickLook.Plugin.AppLook
         {
             RootStack.Children.Clear();
 
-            // 1. 头部核心卡片
+            // 1. 头部核心卡片（含文件关联快捷按钮）
             RootStack.Children.Add(BuildHeroCard(info));
 
             // 2. 警告信息
@@ -90,36 +92,137 @@ namespace QuickLook.Plugin.AppLook
                 RootStack.Children.Add(warnBorder);
             }
 
-            // 3. 描述与 Archive 备注
-            if (!string.IsNullOrWhiteSpace(info.Description))
+            // 3. 识别框架 / SDK / 加固特征（LibChecker 风格）
+            if (info.DetectedRules?.Count > 0)
             {
-                AddTextCard("简介", info.Description);
-            }
-            if (!string.IsNullOrWhiteSpace(info.ArchiveComment))
-            {
-                AddTextCard("Archive Notes", info.ArchiveComment, mono: true);
+                var ruleRows = info.DetectedRules
+                    .Select(r => new KeyValueItem { Key = $"[{r.Category}] {r.Name}", Value = r.Source })
+                    .ToList();
+                AddKvSection($"识别框架 / SDK / 特征 ({info.DetectedRules.Count})", ruleRows, expanded: true);
             }
 
-            // 4. Android 组件统计
+            // 4. 描述与 Archive 备注
+            if (!string.IsNullOrWhiteSpace(info.Description))
+                AddTextCard("简介", info.Description);
+            if (!string.IsNullOrWhiteSpace(info.ArchiveComment))
+                AddTextCard("Archive Notes", info.ArchiveComment, mono: true);
+
+            // 5. iOS Mach-O 安全体检
+            if (info.Macho != null)
+            {
+                var m = info.Macho;
+                var rows = new List<KeyValueItem>
+                {
+                    new() { Key = "可执行文件", Value = m.ExecutableName }
+                };
+                if (m.Architectures?.Count > 0)
+                    rows.Add(new() { Key = "真实架构切片", Value = string.Join(", ", m.Architectures) });
+                if (m.Encrypted.HasValue)
+                    rows.Add(new() { Key = "FairPlay 加密", Value = m.Encrypted.Value ? "已加密 (App Store)" : "未加密 / 已砸壳 (Decrypted)" });
+                if (m.Pie.HasValue)
+                    rows.Add(new() { Key = "PIE (ASLR)", Value = m.Pie.Value ? "已启用 ✓" : "未启用 ⚠" });
+                var runtime = (m.UsesSwift, m.UsesObjc) switch
+                {
+                    (true, true) => "Swift + Objective-C",
+                    (true, false) => "Swift",
+                    (false, true) => "Objective-C",
+                    _ => "Native / C++"
+                };
+                rows.Add(new() { Key = "运行时", Value = runtime });
+                if (m.Rpaths?.Count > 0)
+                    rows.Add(new() { Key = "RPATH", Value = string.Join(", ", m.Rpaths) });
+                AddKvSection("Mach-O 二进制体检", rows, expanded: true);
+
+                if (m.LinkedDylibs?.Count > 0)
+                    AddListSection($"动态链接库 ({m.LinkedDylibs.Count})", m.LinkedDylibs, expanded: false);
+            }
+
+            // 6. 原生库明细（Android .so 16KB 页对齐 / iOS Frameworks）
+            if (info.NativeLibs?.Count > 0)
+            {
+                var isAndroid = info.Platform == "Android";
+                var libLines = info.NativeLibs.Take(120).Select(l =>
+                {
+                    var sdk = string.IsNullOrWhiteSpace(l.RuleLabel) ? "" : $"  [{l.RuleLabel}]";
+                    var align = string.IsNullOrWhiteSpace(l.AlignmentNote) ? "" : $"  ({l.AlignmentNote})";
+                    return $"{l.Name}  ·  {l.Abi}  ·  {l.SizeHuman}{align}{sdk}";
+                }).ToList();
+                var title = isAndroid
+                    ? $"原生库 Native Libraries ({info.NativeLibs.Count})"
+                    : $"内嵌 Frameworks & Dylibs ({info.NativeLibs.Count})";
+                AddListSection(title, libLines, expanded: info.NativeLibs.Count <= 12);
+            }
+
+            // 7. Android 组件、清单安全标志与四大组件明细
             if (info.ActivitiesCount > 0 || info.ServicesCount > 0 || info.ReceiversCount > 0 ||
                 info.ProvidersCount > 0 || !string.IsNullOrWhiteSpace(info.LaunchActivity))
             {
                 var rows = new List<KeyValueItem>
                 {
-                    new() { Key = "组件数量", Value = $"Activities: {info.ActivitiesCount}  ·  Services: {info.ServicesCount}  ·  Receivers: {info.ReceiversCount}  ·  Providers: {info.ProvidersCount}" }
+                    new() { Key = "组件数量", Value = $"Activities: {info.ActivitiesCount} · Services: {info.ServicesCount} · Receivers: {info.ReceiversCount} · Providers: {info.ProvidersCount}" }
                 };
                 if (!string.IsNullOrWhiteSpace(info.LaunchActivity))
-                    rows.Add(new KeyValueItem { Key = "Launcher Activity", Value = info.LaunchActivity });
-                AddKvSection("组件概览", rows, expanded: true);
+                    rows.Add(new() { Key = "Launcher Activity", Value = info.LaunchActivity });
+                var flags = new List<string>();
+                if (info.AllowBackup.HasValue) flags.Add($"allowBackup={info.AllowBackup.Value}");
+                if (info.UsesCleartextTraffic.HasValue) flags.Add($"usesCleartextTraffic={info.UsesCleartextTraffic.Value}");
+                if (info.ExtractNativeLibs.HasValue) flags.Add($"extractNativeLibs={info.ExtractNativeLibs.Value}");
+                if (flags.Count > 0)
+                    rows.Add(new() { Key = "清单安全标志", Value = string.Join(" · ", flags) });
+                AddKvSection("Android 组件与清单安全", rows, expanded: true);
+
+                if (info.Components?.Count > 0)
+                {
+                    var compLines = info.Components.Select(c =>
+                    {
+                        var exp = c.Exported == true ? " [exported]" : "";
+                        var sdk = string.IsNullOrWhiteSpace(c.RuleLabel) ? "" : $" [{c.RuleLabel}]";
+                        return $"[{c.Kind}] {c.Name}{exp}{sdk}";
+                    }).ToList();
+                    AddListSection($"四大组件明细 ({info.Components.Count})", compLines, expanded: false);
+                }
             }
 
-            // 5. 模块与分包列表
+            // 8. iOS 内嵌扩展、PrivacyInfo 隐私清单、URL Schemes
+            if (info.EmbeddedExtensions?.Count > 0)
+            {
+                var extRows = info.EmbeddedExtensions
+                    .Select(e => new KeyValueItem { Key = e.Name, Value = $"{e.BundleId ?? "-"}  ({e.ExtensionPoint ?? "-"})" })
+                    .ToList();
+                AddKvSection($"内嵌扩展 / Watch ({info.EmbeddedExtensions.Count})", extRows, expanded: true);
+            }
+
+            if (info.PrivacyManifest != null)
+            {
+                var pm = info.PrivacyManifest;
+                var rows = new List<KeyValueItem>();
+                if (pm.TrackingEnabled.HasValue)
+                    rows.Add(new() { Key = "NSPrivacyTracking", Value = pm.TrackingEnabled.Value ? "true（跨应用追踪）" : "false" });
+                if (pm.TrackingDomains?.Count > 0)
+                    rows.Add(new() { Key = "追踪域名", Value = string.Join(", ", pm.TrackingDomains) });
+                if (pm.AccessedApiTypes?.Count > 0)
+                    rows.Add(new() { Key = "Required Reason API", Value = string.Join("; ", pm.AccessedApiTypes) });
+                if (pm.CollectedDataTypes?.Count > 0)
+                    rows.Add(new() { Key = "收集数据类型", Value = string.Join(", ", pm.CollectedDataTypes) });
+                AddKvSection($"iOS 隐私清单 PrivacyInfo ({pm.FilesFound?.Count ?? 0})", rows, expanded: true);
+            }
+
+            if (info.UrlSchemes?.Count > 0 || info.BackgroundModes?.Count > 0 || info.QuerySchemes?.Count > 0)
+            {
+                var rows = new List<KeyValueItem>();
+                if (info.UrlSchemes?.Count > 0) rows.Add(new() { Key = "URL Schemes", Value = string.Join(", ", info.UrlSchemes) });
+                if (info.BackgroundModes?.Count > 0) rows.Add(new() { Key = "后台模式", Value = string.Join(", ", info.BackgroundModes) });
+                if (info.QuerySchemes?.Count > 0) rows.Add(new() { Key = $"查询白名单 ({info.QuerySchemes.Count})", Value = string.Join(", ", info.QuerySchemes) });
+                AddKvSection("URL Schemes 与后台能力", rows, expanded: true);
+            }
+
+            // 9. 模块与分包列表
             if (info.SplitModules?.Count > 0)
                 AddListSection($"AAB 模块列表 ({info.SplitModules.Count})", info.SplitModules, expanded: true);
             if (info.SplitApks?.Count > 0)
                 AddListSection($"内嵌分包文件 ({info.SplitApks.Count})", info.SplitApks, expanded: info.SplitApks.Count <= 8);
 
-            // 6. Apple Provisioning Profile
+            // 10. Apple Provisioning Profile
             if (info.Provisioning != null)
             {
                 var p = info.Provisioning;
@@ -144,7 +247,7 @@ namespace QuickLook.Plugin.AppLook
                     AddListSection($"Provisioned Devices ({p.ProvisionedDevices.Count})", p.ProvisionedDevices, expanded: p.ProvisionedDevices.Count <= 6);
             }
 
-            // 7. 签名证书
+            // 11. 签名证书 / Entitlements / ATS / 特性 / 权限
             if (info.Certificates?.Count > 0)
             {
                 var rows = new List<KeyValueItem>();
@@ -158,7 +261,6 @@ namespace QuickLook.Plugin.AppLook
                 AddKvSection($"签名证书 ({info.Certificates.Count})", rows, expanded: true);
             }
 
-            // 8. Entitlements / ATS / Extra
             if (info.Entitlements?.Count > 0)
                 AddKvSection($"Entitlements ({info.Entitlements.Count})", info.Entitlements, expanded: info.Entitlements.Count <= 8);
             if (info.TransportSecurity?.Count > 0)
@@ -166,7 +268,6 @@ namespace QuickLook.Plugin.AppLook
             if (info.ExtraFields?.Count > 0)
                 AddKvSection("附加属性", info.ExtraFields, expanded: true);
 
-            // 9. 特性与权限
             if (info.FeaturesRequired?.Count > 0)
                 AddListSection($"必需特性 ({info.FeaturesRequired.Count})", info.FeaturesRequired, expanded: info.FeaturesRequired.Count <= 6);
             if (info.FeaturesOptional?.Count > 0)
@@ -174,7 +275,7 @@ namespace QuickLook.Plugin.AppLook
             if (info.Permissions?.Count > 0)
                 AddListSection($"权限清单 ({info.Permissions.Count})", info.Permissions, expanded: info.Permissions.Count <= 10);
 
-            // 10. 文件基础信息
+            // 12. 文件基础信息
             var fileRows = new List<KeyValueItem>
             {
                 new() { Key = "包类型", Value = info.KindLabel },
@@ -200,15 +301,29 @@ namespace QuickLook.Plugin.AppLook
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            // 左侧图标
             var iconElement = BuildIconElement(info);
             iconElement.Margin = new Thickness(0, 0, 16, 0);
             Grid.SetColumn(iconElement, 0);
             grid.Children.Add(iconElement);
 
-            // 右侧元信息
             var right = new StackPanel();
             Grid.SetColumn(right, 1);
+
+            var topBar = new DockPanel();
+            var assocBtn = new Button
+            {
+                Content = "文件关联设置…",
+                FontSize = 11,
+                Padding = new Thickness(8, 3, 8, 3),
+                Background = _pillBrush,
+                Foreground = _textBrush,
+                BorderBrush = _borderBrush,
+                Cursor = System.Windows.Input.Cursors.Hand,
+                VerticalAlignment = VerticalAlignment.Top
+            };
+            assocBtn.Click += (_, _) => new FileAssociationDialog().ShowDialog();
+            DockPanel.SetDock(assocBtn, Dock.Right);
+            topBar.Children.Add(assocBtn);
 
             var titleBar = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
             titleBar.Children.Add(new TextBlock
@@ -223,7 +338,8 @@ namespace QuickLook.Plugin.AppLook
             titleBar.Children.Add(BuildBadge(info.Badge ?? "PKG", PlatformColor(info.Platform)));
             if (info.Debuggable == true)
                 titleBar.Children.Add(BuildBadge("DEBUG", "#D97706"));
-            right.Children.Add(titleBar);
+            topBar.Children.Add(titleBar);
+            right.Children.Add(topBar);
 
             if (!string.IsNullOrWhiteSpace(info.PackageId))
             {
@@ -244,7 +360,6 @@ namespace QuickLook.Plugin.AppLook
                 right.Children.Add(pkgBtn);
             }
 
-            // 摘要字段流式网格
             var metaWrap = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
             var version = (!string.IsNullOrWhiteSpace(info.VersionName) && !string.IsNullOrWhiteSpace(info.VersionCode) && info.VersionName != info.VersionCode)
                 ? $"{info.VersionName} ({info.VersionCode})"
@@ -255,10 +370,11 @@ namespace QuickLook.Plugin.AppLook
             AddMetaChip(metaWrap, "目标系统", info.TargetOs);
             AddMetaChip(metaWrap, "编译 SDK", info.CompileSdk);
             AddMetaChip(metaWrap, "发布者 / 团队", info.Publisher);
+            AddMetaChip(metaWrap, "16KB 页对齐", info.Page16kbSummary);
+            if (info.DexCount > 0) AddMetaChip(metaWrap, "DEX 数量", $"{info.DexCount} 个");
             AddMetaChip(metaWrap, "扩展点", info.ExtensionType);
             right.Children.Add(metaWrap);
 
-            // 架构与签名标签
             var pills = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
             if (info.Architectures != null)
                 foreach (var a in info.Architectures) pills.Children.Add(BuildPill(a, _textBrush));
@@ -266,6 +382,18 @@ namespace QuickLook.Plugin.AppLook
                 foreach (var d in info.DeviceFamilies) pills.Children.Add(BuildPill(d, _textBrush));
             if (info.SignatureSchemes != null)
                 foreach (var s in info.SignatureSchemes) pills.Children.Add(BuildPill($"Sig {s}", _validBrush));
+            if (info.TechTags != null)
+            {
+                foreach (var t in info.TechTags)
+                {
+                    var fg = (t.StartsWith("加固") || t.Contains("非 16KB") || t.Contains("32-bit Only"))
+                        ? _expiredBrush
+                        : (t.Contains("✓") || t.Contains("Pure 64") || t.Contains("Decrypted"))
+                            ? _validBrush
+                            : _techBrush;
+                    pills.Children.Add(BuildPill(t, fg));
+                }
+            }
             if (pills.Children.Count > 0)
                 right.Children.Add(pills);
 
@@ -355,7 +483,7 @@ namespace QuickLook.Plugin.AppLook
                 Foreground = _textBrush
             };
             var grid = new Grid { Margin = new Thickness(0, 8, 0, 0) };
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(160) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(175) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
             for (int i = 0; i < rows.Count; i++)

@@ -14,6 +14,66 @@ namespace QuickLook.Plugin.AppLook
     }
 
     [DataContract]
+    public sealed class DetectedRule
+    {
+        [DataMember(Name = "name")] public string Name { get; set; }
+        [DataMember(Name = "category")] public string Category { get; set; }
+        [DataMember(Name = "source")] public string Source { get; set; }
+    }
+
+    [DataContract]
+    public sealed class NativeLibInfo
+    {
+        [DataMember(Name = "name")] public string Name { get; set; }
+        [DataMember(Name = "abi")] public string Abi { get; set; }
+        [DataMember(Name = "size_human")] public string SizeHuman { get; set; }
+        [DataMember(Name = "format_info")] public string FormatInfo { get; set; }
+        [DataMember(Name = "page_16kb_aligned")] public bool? Page16kbAligned { get; set; }
+        [DataMember(Name = "alignment_note")] public string AlignmentNote { get; set; }
+        [DataMember(Name = "rule_label")] public string RuleLabel { get; set; }
+    }
+
+    [DataContract]
+    public sealed class ComponentInfo
+    {
+        [DataMember(Name = "name")] public string Name { get; set; }
+        [DataMember(Name = "kind")] public string Kind { get; set; }
+        [DataMember(Name = "exported")] public bool? Exported { get; set; }
+        [DataMember(Name = "rule_label")] public string RuleLabel { get; set; }
+    }
+
+    [DataContract]
+    public sealed class MachoAnalysis
+    {
+        [DataMember(Name = "executable_name")] public string ExecutableName { get; set; }
+        [DataMember(Name = "architectures")] public List<string> Architectures { get; set; }
+        [DataMember(Name = "encrypted")] public bool? Encrypted { get; set; }
+        [DataMember(Name = "pie")] public bool? Pie { get; set; }
+        [DataMember(Name = "uses_swift")] public bool UsesSwift { get; set; }
+        [DataMember(Name = "uses_objc")] public bool UsesObjc { get; set; }
+        [DataMember(Name = "linked_dylibs")] public List<string> LinkedDylibs { get; set; }
+        [DataMember(Name = "rpaths")] public List<string> Rpaths { get; set; }
+    }
+
+    [DataContract]
+    public sealed class EmbeddedExtensionInfo
+    {
+        [DataMember(Name = "name")] public string Name { get; set; }
+        [DataMember(Name = "bundle_id")] public string BundleId { get; set; }
+        [DataMember(Name = "extension_point")] public string ExtensionPoint { get; set; }
+    }
+
+    [DataContract]
+    public sealed class PrivacyManifestInfo
+    {
+        [DataMember(Name = "files_found")] public List<string> FilesFound { get; set; }
+        [DataMember(Name = "tracking_enabled")] public bool? TrackingEnabled { get; set; }
+        [DataMember(Name = "tracking_domains")] public List<string> TrackingDomains { get; set; }
+        [DataMember(Name = "accessed_api_types")] public List<string> AccessedApiTypes { get; set; }
+        [DataMember(Name = "collected_data_types")] public List<string> CollectedDataTypes { get; set; }
+    }
+
+    [DataContract]
     public sealed class CertificateInfo
     {
         [DataMember(Name = "subject")] public string Subject { get; set; }
@@ -84,6 +144,10 @@ namespace QuickLook.Plugin.AppLook
         [DataMember(Name = "supported_locales")] public List<string> SupportedLocales { get; set; }
         [DataMember(Name = "icon_png_base64")] public string IconPngBase64 { get; set; }
 
+        [DataMember(Name = "tech_tags")] public List<string> TechTags { get; set; }
+        [DataMember(Name = "detected_rules")] public List<DetectedRule> DetectedRules { get; set; }
+        [DataMember(Name = "native_libs")] public List<NativeLibInfo> NativeLibs { get; set; }
+
         [DataMember(Name = "permissions")] public List<string> Permissions { get; set; }
         [DataMember(Name = "features_required")] public List<string> FeaturesRequired { get; set; }
         [DataMember(Name = "features_optional")] public List<string> FeaturesOptional { get; set; }
@@ -92,7 +156,14 @@ namespace QuickLook.Plugin.AppLook
         [DataMember(Name = "services_count")] public int ServicesCount { get; set; }
         [DataMember(Name = "receivers_count")] public int ReceiversCount { get; set; }
         [DataMember(Name = "providers_count")] public int ProvidersCount { get; set; }
+        [DataMember(Name = "components")] public List<ComponentInfo> Components { get; set; }
+        [DataMember(Name = "dex_count")] public int DexCount { get; set; }
+        [DataMember(Name = "agp_version")] public string AgpVersion { get; set; }
+        [DataMember(Name = "page_16kb_summary")] public string Page16kbSummary { get; set; }
         [DataMember(Name = "debuggable")] public bool? Debuggable { get; set; }
+        [DataMember(Name = "allow_backup")] public bool? AllowBackup { get; set; }
+        [DataMember(Name = "uses_cleartext_traffic")] public bool? UsesCleartextTraffic { get; set; }
+        [DataMember(Name = "extract_native_libs")] public bool? ExtractNativeLibs { get; set; }
         [DataMember(Name = "signature_schemes")] public List<string> SignatureSchemes { get; set; }
         [DataMember(Name = "split_modules")] public List<string> SplitModules { get; set; }
         [DataMember(Name = "split_apks")] public List<string> SplitApks { get; set; }
@@ -102,6 +173,12 @@ namespace QuickLook.Plugin.AppLook
         [DataMember(Name = "transport_security")] public List<KeyValueItem> TransportSecurity { get; set; }
         [DataMember(Name = "entitlements")] public List<KeyValueItem> Entitlements { get; set; }
         [DataMember(Name = "provisioning")] public ProvisioningInfo Provisioning { get; set; }
+        [DataMember(Name = "macho")] public MachoAnalysis Macho { get; set; }
+        [DataMember(Name = "embedded_extensions")] public List<EmbeddedExtensionInfo> EmbeddedExtensions { get; set; }
+        [DataMember(Name = "privacy_manifest")] public PrivacyManifestInfo PrivacyManifest { get; set; }
+        [DataMember(Name = "url_schemes")] public List<string> UrlSchemes { get; set; }
+        [DataMember(Name = "query_schemes")] public List<string> QuerySchemes { get; set; }
+        [DataMember(Name = "background_modes")] public List<string> BackgroundModes { get; set; }
 
         [DataMember(Name = "certificates")] public List<CertificateInfo> Certificates { get; set; }
         [DataMember(Name = "extra_fields")] public List<KeyValueItem> ExtraFields { get; set; }

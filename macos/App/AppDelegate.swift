@@ -1,12 +1,14 @@
 import AppKit
 import WebKit
 
-/// 宿主应用入口：负责向 macOS 注册 Quick Look 预览与缩略图扩展，并提供拖放测试界面
+/// 宿主应用入口：支持双击/右键用 AppLook 打开应用包、勾选管理系统文件关联、注册 Quick Look 扩展
 @main
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var window: NSWindow!
     private var webView: WKWebView!
     private var statusLabel: NSTextField!
+    private var associationWC: FileAssociationWindowController?
+    private var pendingOpenURL: URL?
 
     static func main() {
         let app = NSApplication.shared
@@ -19,7 +21,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMainMenu()
         buildWindow()
-        showWelcomePage()
+        if let url = pendingOpenURL {
+            pendingOpenURL = nil
+            previewFile(url)
+        } else {
+            showWelcomePage()
+        }
+    }
+
+    /// 接收通过系统双击、Finder/RustyFiles「打开方式 -> AppLook」传入的文件
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let first = urls.first else { return }
+        if window == nil {
+            pendingOpenURL = first
+        } else {
+            previewFile(first)
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -32,23 +51,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu()
         appMenu.addItem(
+            withTitle: "系统文件关联设置…",
+            action: #selector(openFileAssociations),
+            keyEquivalent: ","
+        )
+        appMenu.addItem(.separator())
+        appMenu.addItem(
             withTitle: "退出 AppLook",
             action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "q"
         )
         appMenuItem.submenu = appMenu
+
+        let fileMenuItem = NSMenuItem()
+        mainMenu.addItem(fileMenuItem)
+        let fileMenu = NSMenu(title: "文件")
+        fileMenu.addItem(
+            withTitle: "打开应用包…",
+            action: #selector(chooseFile),
+            keyEquivalent: "o"
+        )
+        fileMenuItem.submenu = fileMenu
+
         NSApp.mainMenu = mainMenu
     }
 
     private func buildWindow() {
-        let contentRect = NSRect(x: 0, y: 0, width: 780, height: 680)
+        let contentRect = NSRect(x: 0, y: 0, width: 840, height: 720)
         window = NSWindow(
             contentRect: contentRect,
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
-        window.title = "AppLook · 跨平台应用包快速预览"
+        window.title = "AppLook · 跨平台应用包快速预览与深度分析"
         window.center()
 
         let root = DropContainerView(frame: contentRect) { [weak self] url in
@@ -59,26 +95,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 顶部操作栏
         let toolbar = NSStackView()
         toolbar.orientation = .horizontal
-        toolbar.spacing = 10
+        toolbar.spacing = 8
         toolbar.alignment = .centerY
         toolbar.translatesAutoresizingMaskIntoConstraints = false
 
-        let openFileBtn = NSButton(title: "选择应用包预览…", target: self, action: #selector(chooseFile))
+        let openFileBtn = NSButton(title: "打开应用包…", target: self, action: #selector(chooseFile))
         openFileBtn.bezelStyle = .rounded
 
+        let assocBtn = NSButton(title: "文件关联设置…", target: self, action: #selector(openFileAssociations))
+        assocBtn.bezelStyle = .rounded
+
         let openExtBtn = NSButton(
-            title: "打开系统 Quick Look 扩展设置",
+            title: "Quick Look 扩展设置",
             target: self,
             action: #selector(openExtensionSettings)
         )
         openExtBtn.bezelStyle = .rounded
 
-        statusLabel = NSTextField(labelWithString: "拖拽 .apk / .aab / .ipa / .hap / .msix 到窗口可实时预览")
+        statusLabel = NSTextField(labelWithString: "支持双击关联打开或拖拽 .apk / .aab / .ipa / .hap / .msix 预览")
         statusLabel.textColor = .secondaryLabelColor
         statusLabel.lineBreakMode = .byTruncatingMiddle
         statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         toolbar.addArrangedSubview(openFileBtn)
+        toolbar.addArrangedSubview(assocBtn)
         toolbar.addArrangedSubview(openExtBtn)
         toolbar.addArrangedSubview(statusLabel)
 
@@ -110,10 +150,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.message = "选择需要测试预览的应用安装包"
+        panel.message = "选择需要预览与分析的应用安装包"
         if panel.runModal() == .OK, let url = panel.url {
             previewFile(url)
         }
+    }
+
+    @objc private func openFileAssociations() {
+        if associationWC == nil {
+            associationWC = FileAssociationWindowController()
+        }
+        associationWC?.refreshStates()
+        associationWC?.showWindow(nil)
+        associationWC?.window?.center()
     }
 
     @objc private func openExtensionSettings() {
@@ -124,6 +173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func previewFile(_ url: URL) {
         statusLabel.stringValue = url.lastPathComponent
+        window.title = "\(url.lastPathComponent) · AppLook"
         if let html = AppLookBridge.renderHTML(for: url) {
             webView.loadHTMLString(html, baseURL: nil)
         } else {
@@ -148,38 +198,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                font-family:-apple-system,"PingFang SC",sans-serif; font-size:13.5px; line-height:1.6; }
         .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px; margin-bottom:14px; }
         h1 { margin:0 0 8px; font-size:20px; }
-        h2 { margin:0 0 8px; font-size:14px; color:var(--muted); text-transform:uppercase; }
+        h2 { margin:0 0 8px; font-size:13px; color:var(--muted); text-transform:uppercase; }
         code { background:var(--code); padding:2px 6px; border-radius:5px; font-size:12px; }
         .tags { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
         .tag { background:var(--code); border:1px solid var(--border); padding:3px 9px; border-radius:999px; font-size:12px; font-weight:600; }
+        ul { margin:6px 0 0; padding-left:20px; }
         </style></head><body>
         <div class="card">
           <h1>AppLook 已就绪</h1>
-          <p>启动本应用即可向 macOS 注册 Quick Look 预览与缩略图扩展。启用后，在 <strong>RustyFiles</strong> 和 <strong>Finder</strong> 中选中应用包按 <code>空格键</code> 即可直接预览。</p>
-          <p><strong>首次启用步骤：</strong>点击上方「打开系统 Quick Look 扩展设置」→ 在「快速查看」中勾选 <code>AppLook Preview</code> 与 <code>AppLook Thumbnail</code>。</p>
+          <p>支持 <strong>空格 Quick Look 预览</strong>（在 <strong>RustyFiles</strong> 与 <strong>Finder</strong> 中通用）以及 <strong>双击关联打开</strong> 独立窗口查看。</p>
+          <ul>
+            <li>点击上方 <strong>「文件关联设置…」</strong> 可按需勾选要默认用 AppLook 双击打开的文件格式（自动备份原关联、随时恢复）。</li>
+            <li>点击 <strong>「Quick Look 扩展设置」</strong> 可确认 <code>AppLook Preview</code> 与 <code>AppLook Thumbnail</code> 已启用。</li>
+          </ul>
         </div>
         <div class="card">
-          <h2>支持的应用包格式</h2>
-          <div class="tags">
-            <span class="tag">.apk / .apk.1</span>
-            <span class="tag">.aab</span>
-            <span class="tag">.apkm</span>
-            <span class="tag">.apks</span>
-            <span class="tag">.xapk</span>
-            <span class="tag">.ipa</span>
-            <span class="tag">.tipa</span>
-            <span class="tag">.xcarchive</span>
-            <span class="tag">.appex</span>
-            <span class="tag">.mobileprovision</span>
-            <span class="tag">.hap / .hap.1</span>
-            <span class="tag">.msix / .appx</span>
-            <span class="tag">.msixbundle / .appxbundle</span>
-            <span class="tag">.nupkg</span>
-          </div>
+          <h2>深度分析能力（参考 LibChecker + BinaryExplorer + QLAppBundle）</h2>
+          <ul>
+            <li><strong>Android (.apk / .aab / .apkm / .apks / .xapk)</strong>：原生库 <code>.so</code> 清单、ELF 16KB 页对齐体检、主流 SDK/框架/商业加固壳识别、四大组件明细与 <code>exported</code> 标注、MultiDex、AGP 版本、Kotlin/Compose/Xposed 特征与签名证书。</li>
+            <li><strong>Apple (.ipa / .tipa / .xcarchive / .appex / .mobileprovision)</strong>：Mach-O 真实架构/FairPlay 加密（砸壳检测）/PIE 安全体检、内嵌 Frameworks &amp; PlugIns 扫描、iOS 17+ <code>PrivacyInfo.xcprivacy</code> 隐私清单、CgBI PNG 图标解码、Provisioning Profile 与 Entitlements。</li>
+            <li><strong>HarmonyOS &amp; Windows (.hap / .msix / .appx / .nupkg)</strong>：包元信息、权限、能力、架构与图标提取。</li>
+          </ul>
         </div>
         <div class="card">
-          <h2>即时测试</h2>
-          <p>直接把任意安装包拖入此窗口，或点击左上角按钮选择文件，即可实时查看与 Quick Look 完全一致的渲染结果。</p>
+          <h2>即时预览</h2>
+          <p>把任意应用包直接拖进本窗口，或双击已关联的安装包文件，即可立即查看完整体检报告。</p>
         </div>
         </body></html>
         """

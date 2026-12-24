@@ -46,8 +46,8 @@
 
 | Platform | Extensions | Extracted Details |
 | :--- | :--- | :--- |
-| **Android** | `.apk`, `.apk.1`, `.aab`, `.apkm`, `.apks`, `.xapk` | App name &amp; package ID, version name/code, min/target/compile SDK, ABIs, permissions, required/optional features, launcher activity &amp; component counts, `debuggable` warning, APK signature schemes (`v1`/`v2`/`v3`/`v3.1`) &amp; X.509 certificate fingerprints (SHA-256), AAB Protobuf manifest/resources &amp; dynamic modules, split APK list, high-DPI &amp; Adaptive Icon fallback |
-| **Apple** | `.ipa`, `.tipa`, `.xcarchive`, `.appex`, `.mobileprovision`, `.provisionprofile` | App name &amp; Bundle ID, version/build, minimum OS, SDK, device families, extension point, **automatic iOS CgBI PNG decoding**, `embedded.mobileprovision` (type, team, UUID, expiration status, provisioned devices, developer X.509 certificates), Entitlements, App Transport Security (ATS), `iTunesMetadata.plist`, Archive Notes, locales |
+| **Android** | `.apk`, `.apk.1`, `.aab`, `.apkm`, `.apks`, `.xapk` | App name &amp; package ID, version/code, min/target/compile SDK, ABIs &amp; Pure 64-bit status, **LibChecker-style native `.so` inspection with Android 15+ 16 KB page-size alignment**, built-in SDK/Framework/Packer detection (Flutter, React Native, Unity, Kotlin, Compose, MMKV, 360/Legu/AliGuard/Bangcle…), full component breakdown (`exported` flags), MultiDex count, AGP version, permissions/features, signing schemes (`v1`/`v2`/`v3`/`v3.1`) &amp; X.509 fingerprints (SHA-256), AAB Protobuf manifest/modules, icons |
+| **Apple** | `.ipa`, `.tipa`, `.xcarchive`, `.appex`, `.mobileprovision`, `.provisionprofile` | App name &amp; Bundle ID, version/build, min OS &amp; SDK, device families, **Mach-O static checksec (architectures, FairPlay encryption / decrypted status, PIE, Swift/ObjC, linked dylibs)**, embedded `Frameworks`/`PlugIns`/`Watch`, **iOS 17+ `PrivacyInfo.xcprivacy` audit**, URL Schemes &amp; background modes, **automatic iOS CgBI PNG decoding**, `embedded.mobileprovision` (type, team, UUID, expiration, devices, developer X.509 certificates), Entitlements, ATS, `iTunesMetadata.plist`, Archive Notes, locales |
 | **HarmonyOS** | `.hap`, `.hap.1` | Stage (`module.json`) &amp; FA (`config.json`) bundle name, version, API level, module type, device types, permissions, native ABIs, icon |
 | **Windows &amp; Packages** | `.msix`, `.appx`, `.msixbundle`, `.appxbundle`, `.nupkg`, `.snupkg` | Package/app name, publisher, version, architectures, target OS versions, capabilities, logo icon, description &amp; metadata |
 
@@ -80,15 +80,15 @@ RustyFiles for macOS delegates <kbd>Space</kbd> previews directly to macOS `QLPr
 **Prerequisites:** Rust (`cargo`), Xcode, and `xcodegen` (`brew install xcodegen`).
 
 ```bash
-# 1. Build for host arch (or set UNIVERSAL=1 for Apple Silicon + Intel)
-./macos/scripts/build.sh
+# One-command build, install to /Applications/AppLook.app, and register/enable Quick Look extensions
+./macos/scripts/build.sh --install
 
-# 2. Install and launch once to register the Quick Look extensions
-cp -R macos/build/AppLook.app /Applications/AppLook.app
-open /Applications/AppLook.app
+# Or build Universal binary (Apple Silicon + Intel)
+UNIVERSAL=1 ./macos/scripts/build.sh
 ```
 
-3. Open **System Settings › General › Login Items &amp; Extensions › Quick Look**, and enable **AppLook Preview** and **AppLook Thumbnail**.
+- Open **AppLook.app** and click **"File Associations…"** (`文件关联设置…`) to selectively check which package extensions should open directly with AppLook on double-click (previous default handlers are backed up and can be restored anytime).
+- Verify **AppLook Preview** and **AppLook Thumbnail** are enabled in **System Settings › General › Login Items &amp; Extensions › Quick Look**.
 4. If macOS caches old previews, refresh with:
    ```bash
    qlmanage -r && qlmanage -r cache

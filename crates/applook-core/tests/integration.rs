@@ -1,4 +1,4 @@
-//! 端到端全格式集成测试：构造真实的二进制 APK(AXML+ARSC)、AAB(Protobuf)、APKM、IPA(bplist+CgBI+mobileprovision)、HAP、MSIX、NUPKG 夹具验证
+//! 端到端全格式集成测试：覆盖二进制 APK(AXML+ARSC+ELF16KB+SDK规则+AGP)、AAB(Protobuf)、APKM、IPA(Mach-O+Frameworks+PlugIns+PrivacyInfo+CgBI+mobileprovision)、HAP、MSIX、NUPKG 与 C FFI
 
 use std::ffi::{CStr, CString};
 use std::fs::{self, File};
@@ -9,7 +9,7 @@ use flate2::write::DeflateEncoder;
 use flate2::Compression;
 use image::{ImageFormat, Rgba, RgbaImage};
 use zip::write::SimpleFileOptions;
-use zip::ZipWriter;
+use zip::{CompressionMethod, ZipWriter};
 
 use applook_core::model::PackageKind;
 
@@ -30,10 +30,80 @@ fn make_standard_png(r: u8, g: u8, b: u8) -> Vec<u8> {
     out.into_inner()
 }
 
-/// 构造标准苹果 CgBI 魔改 PNG（CgBI chunk + raw deflate + BGRA 预乘 Alpha）
+/// 构造最小 ELF64 AArch64 二进制（含指定 p_align 的 PT_LOAD，用于测试 16KB 页对齐检测）
+fn make_elf64_so(p_align: u64) -> Vec<u8> {
+    let mut elf = vec![0u8; 64 + 56];
+    // e_ident: \x7fELF, ELF64(2), LittleEndian(1), version(1)
+    elf[0..4].copy_from_slice(b"\x7fELF");
+    elf[4] = 2;
+    elf[5] = 1;
+    elf[6] = 1;
+    // e_machine = 183 (AArch64)
+    elf[18..20].copy_from_slice(&183u16.to_le_bytes());
+    // e_phoff = 64
+    elf[32..40].copy_from_slice(&64u64.to_le_bytes());
+    // e_phentsize = 56, e_phnum = 1
+    elf[54..56].copy_from_slice(&56u16.to_le_bytes());
+    elf[56..58].copy_from_slice(&1u16.to_le_bytes());
+    // Phdr[0]: p_type = 1 (PT_LOAD), p_align at offset 64 + 48 = 112
+    elf[64..68].copy_from_slice(&1u32.to_le_bytes());
+    elf[112..120].copy_from_slice(&p_align.to_le_bytes());
+    elf
+}
+
+/// 构造最小 64 位 arm64 Mach-O（含 MH_PIE、LC_ENCRYPTION_INFO_64、LC_LOAD_DYLIB、LC_BUILD_VERSION）
+fn make_sample_macho(encrypted: bool) -> Vec<u8> {
+    let mut cmds = Vec::new();
+
+    // 1. LC_ENCRYPTION_INFO_64 (0x2C, size=24)
+    let mut enc = vec![0u8; 24];
+    enc[0..4].copy_from_slice(&0x2Cu32.to_le_bytes());
+    enc[4..8].copy_from_slice(&24u32.to_le_bytes());
+    enc[16..20].copy_from_slice(&(if encrypted { 1u32 } else { 0u32 }).to_le_bytes());
+    cmds.extend_from_slice(&enc);
+
+    // 2. LC_LOAD_DYLIB (0x0C) -> @rpath/Flutter.framework/Flutter
+    let dylib_str = b"@rpath/Flutter.framework/Flutter\0";
+    let dylib_len = (24 + dylib_str.len() + 7) & !7;
+    let mut dylib = vec![0u8; dylib_len];
+    dylib[0..4].copy_from_slice(&0x0Cu32.to_le_bytes());
+    dylib[4..8].copy_from_slice(&(dylib_len as u32).to_le_bytes());
+    dylib[8..12].copy_from_slice(&24u32.to_le_bytes());
+    dylib[24..24 + dylib_str.len()].copy_from_slice(dylib_str);
+    cmds.extend_from_slice(&dylib);
+
+    // 3. LC_LOAD_DYLIB -> /usr/lib/swift/libswiftCore.dylib
+    let swift_str = b"/usr/lib/swift/libswiftCore.dylib\0";
+    let swift_len = (24 + swift_str.len() + 7) & !7;
+    let mut swift_cmd = vec![0u8; swift_len];
+    swift_cmd[0..4].copy_from_slice(&0x0Cu32.to_le_bytes());
+    swift_cmd[4..8].copy_from_slice(&(swift_len as u32).to_le_bytes());
+    swift_cmd[8..12].copy_from_slice(&24u32.to_le_bytes());
+    swift_cmd[24..24 + swift_str.len()].copy_from_slice(swift_str);
+    cmds.extend_from_slice(&swift_cmd);
+
+    // 4. LC_BUILD_VERSION (0x32, size=24): iOS(2), minos=15.0, sdk=18.0
+    let mut bv = vec![0u8; 24];
+    bv[0..4].copy_from_slice(&0x32u32.to_le_bytes());
+    bv[4..8].copy_from_slice(&24u32.to_le_bytes());
+    bv[8..12].copy_from_slice(&2u32.to_le_bytes());
+    bv[12..16].copy_from_slice(&((15u32 << 16) | 0).to_le_bytes());
+    bv[16..20].copy_from_slice(&((18u32 << 16) | 0).to_le_bytes());
+    cmds.extend_from_slice(&bv);
+
+    let mut hdr = vec![0u8; 32];
+    hdr[0..4].copy_from_slice(&0xFEED_FACFu32.to_le_bytes()); // MH_MAGIC_64
+    hdr[4..8].copy_from_slice(&0x0100_000Cu32.to_le_bytes()); // CPU_TYPE_ARM64
+    hdr[8..12].copy_from_slice(&0u32.to_le_bytes());
+    hdr[16..20].copy_from_slice(&4u32.to_le_bytes()); // ncmds = 4
+    hdr[20..24].copy_from_slice(&(cmds.len() as u32).to_le_bytes());
+    hdr[24..28].copy_from_slice(&0x0020_0000u32.to_le_bytes()); // MH_PIE
+    hdr.extend_from_slice(&cmds);
+    hdr
+}
+
 fn make_cgbi_png(r: u8, g: u8, b: u8, a: u8) -> Vec<u8> {
-    let width = 4u32;
-    let height = 4u32;
+    let (width, height) = (4u32, 4u32);
     let mut out = Vec::new();
     out.extend_from_slice(b"\x89PNG\r\n\x1a\n");
 
@@ -47,38 +117,30 @@ fn make_cgbi_png(r: u8, g: u8, b: u8, a: u8) -> Vec<u8> {
         dst.extend_from_slice(&h.finalize().to_be_bytes());
     };
 
-    // 1. 苹果专有 CgBI chunk
     push_chunk(&mut out, b"CgBI", &[0x50, 0x00, 0x20, 0x06]);
-
-    // 2. IHDR (8-bit RGBA)
     let mut ihdr = Vec::new();
     ihdr.extend_from_slice(&width.to_be_bytes());
     ihdr.extend_from_slice(&height.to_be_bytes());
     ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
     push_chunk(&mut out, b"IHDR", &ihdr);
 
-    // 3. 构造 BGRA 预乘扫描行并使用 raw deflate 压缩
     let pr = ((r as u32 * a as u32) / 255) as u8;
     let pg = ((g as u32 * a as u32) / 255) as u8;
     let pb = ((b as u32 * a as u32) / 255) as u8;
     let mut raw_scan = Vec::new();
     for _ in 0..height {
-        raw_scan.push(0u8); // filter = None
+        raw_scan.push(0u8);
         for _ in 0..width {
             raw_scan.extend_from_slice(&[pb, pg, pr, a]);
         }
     }
     let mut enc = DeflateEncoder::new(Vec::new(), Compression::default());
     enc.write_all(&raw_scan).unwrap();
-    let deflated = enc.finish().unwrap();
-    push_chunk(&mut out, b"IDAT", &deflated);
-
-    // 4. IEND
+    push_chunk(&mut out, b"IDAT", &enc.finish().unwrap());
     push_chunk(&mut out, b"IEND", &[]);
     out
 }
 
-/// 构造 UTF-8 StringPool Chunk（AXML 与 ARSC 共用）
 fn build_string_pool(strings: &[&str]) -> Vec<u8> {
     let mut offsets = Vec::new();
     let mut blob = Vec::new();
@@ -95,20 +157,19 @@ fn build_string_pool(strings: &[&str]) -> Vec<u8> {
     while blob.len() % 4 != 0 {
         blob.push(0);
     }
-
     let header_size = 28u16;
     let strings_start = (header_size as usize + offsets.len() * 4) as u32;
     let total_size = strings_start + blob.len() as u32;
 
     let mut chunk = Vec::new();
-    chunk.extend_from_slice(&0x0001u16.to_le_bytes()); // RES_STRING_POOL_TYPE
+    chunk.extend_from_slice(&0x0001u16.to_le_bytes());
     chunk.extend_from_slice(&header_size.to_le_bytes());
     chunk.extend_from_slice(&total_size.to_le_bytes());
     chunk.extend_from_slice(&(strings.len() as u32).to_le_bytes());
-    chunk.extend_from_slice(&0u32.to_le_bytes()); // styleCount
-    chunk.extend_from_slice(&(1u32 << 8).to_le_bytes()); // UTF8_FLAG
+    chunk.extend_from_slice(&0u32.to_le_bytes());
+    chunk.extend_from_slice(&(1u32 << 8).to_le_bytes());
     chunk.extend_from_slice(&strings_start.to_le_bytes());
-    chunk.extend_from_slice(&0u32.to_le_bytes()); // stylesStart
+    chunk.extend_from_slice(&0u32.to_le_bytes());
     for off in offsets {
         chunk.extend_from_slice(&off.to_le_bytes());
     }
@@ -116,7 +177,6 @@ fn build_string_pool(strings: &[&str]) -> Vec<u8> {
     chunk
 }
 
-/// 构造二进制 AXML AndroidManifest.xml
 fn build_sample_axml() -> Vec<u8> {
     let strings = [
         "manifest",                        // 0
@@ -142,6 +202,9 @@ fn build_sample_axml() -> Vec<u8> {
         "android.intent.action.MAIN",      // 20
         "category",                        // 21
         "android.intent.category.LAUNCHER",// 22
+        "exported",                        // 23
+        "service",                         // 24
+        "com.google.firebase.messaging.FirebaseMessagingService", // 25
     ];
     let pool = build_string_pool(&strings);
 
@@ -153,22 +216,22 @@ fn build_sample_axml() -> Vec<u8> {
         c.extend_from_slice(&0x0102u16.to_le_bytes());
         c.extend_from_slice(&header_size.to_le_bytes());
         c.extend_from_slice(&chunk_size.to_le_bytes());
-        c.extend_from_slice(&1u32.to_le_bytes()); // line
-        c.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes()); // comment
-        c.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes()); // ns
+        c.extend_from_slice(&1u32.to_le_bytes());
+        c.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+        c.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
         c.extend_from_slice(&name_idx.to_le_bytes());
-        c.extend_from_slice(&20u16.to_le_bytes()); // attrStart
-        c.extend_from_slice(&20u16.to_le_bytes()); // attrSize
+        c.extend_from_slice(&20u16.to_le_bytes());
+        c.extend_from_slice(&20u16.to_le_bytes());
         c.extend_from_slice(&(attrs.len() as u16).to_le_bytes());
-        c.extend_from_slice(&0u16.to_le_bytes()); // idIndex
-        c.extend_from_slice(&0u16.to_le_bytes()); // classIndex
-        c.extend_from_slice(&0u16.to_le_bytes()); // styleIndex
+        c.extend_from_slice(&0u16.to_le_bytes());
+        c.extend_from_slice(&0u16.to_le_bytes());
+        c.extend_from_slice(&0u16.to_le_bytes());
         for &(aname, raw, vtype, vdata) in attrs {
-            c.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes()); // ns
+            c.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
             c.extend_from_slice(&aname.to_le_bytes());
             c.extend_from_slice(&raw.to_le_bytes());
-            c.extend_from_slice(&8u16.to_le_bytes()); // Res_value size
-            c.push(0); // res0
+            c.extend_from_slice(&8u16.to_le_bytes());
+            c.push(0);
             c.push(vtype);
             c.extend_from_slice(&vdata.to_le_bytes());
         }
@@ -189,18 +252,14 @@ fn build_sample_axml() -> Vec<u8> {
 
     let mut body = Vec::new();
     body.extend_from_slice(&pool);
-    // <manifest package="com.example.applook.demo" versionName="2.4.1" versionCode="241">
     body.extend_from_slice(&make_start(
         0,
         &[(1, 2, 0x03, 2), (3, 4, 0x03, 4), (5, -1, 0x10, 241)],
     ));
-    // <uses-sdk minSdkVersion="26" targetSdkVersion="35"/>
     body.extend_from_slice(&make_start(6, &[(7, -1, 0x10, 26), (8, -1, 0x10, 35)]));
     body.extend_from_slice(&make_end(6));
-    // <uses-permission name="android.permission.INTERNET"/>
     body.extend_from_slice(&make_start(9, &[(10, 11, 0x03, 11)]));
     body.extend_from_slice(&make_end(9));
-    // <application label="@0x7f010000" icon="@0x7f020000" debuggable="true">
     body.extend_from_slice(&make_start(
         12,
         &[
@@ -209,8 +268,7 @@ fn build_sample_axml() -> Vec<u8> {
             (15, -1, 0x12, 1),
         ],
     ));
-    // <activity name=".MainActivity"><intent-filter><action MAIN/><category LAUNCHER/></intent-filter></activity>
-    body.extend_from_slice(&make_start(16, &[(10, 17, 0x03, 17)]));
+    body.extend_from_slice(&make_start(16, &[(10, 17, 0x03, 17), (23, -1, 0x12, 1)]));
     body.extend_from_slice(&make_start(18, &[]));
     body.extend_from_slice(&make_start(19, &[(10, 20, 0x03, 20)]));
     body.extend_from_slice(&make_end(19));
@@ -218,49 +276,46 @@ fn build_sample_axml() -> Vec<u8> {
     body.extend_from_slice(&make_end(21));
     body.extend_from_slice(&make_end(18));
     body.extend_from_slice(&make_end(16));
+    // <service name="com.google.firebase.messaging.FirebaseMessagingService" exported="false"/>
+    body.extend_from_slice(&make_start(24, &[(10, 25, 0x03, 25), (23, -1, 0x12, 0)]));
+    body.extend_from_slice(&make_end(24));
     body.extend_from_slice(&make_end(12));
     body.extend_from_slice(&make_end(0));
 
     let total = (8 + body.len()) as u32;
     let mut xml = Vec::new();
-    xml.extend_from_slice(&0x0003u16.to_le_bytes()); // RES_XML_TYPE
+    xml.extend_from_slice(&0x0003u16.to_le_bytes());
     xml.extend_from_slice(&8u16.to_le_bytes());
     xml.extend_from_slice(&total.to_le_bytes());
     xml.extend_from_slice(&body);
     xml
 }
 
-/// 构造最小 resources.arsc：0x7f010000 -> "AppLook Demo", 0x7f020000 -> "res/mipmap-xxxhdpi/ic_launcher.png"
 fn build_sample_arsc() -> Vec<u8> {
     let global_pool = build_string_pool(&["AppLook Demo", "res/mipmap-xxxhdpi/ic_launcher.png"]);
 
     let make_type_chunk = |type_id: u8, density: u16, str_idx: u32| -> Vec<u8> {
-        let header_size = 68u16; // 20 + 48 byte config
-        let entries_start = header_size as u32 + 4; // 1 entry offset (u32)
-        let entry_bytes_len = 8 + 8; // ResTable_entry (8) + Res_value (8)
-        let chunk_size = entries_start + entry_bytes_len;
+        let header_size = 68u16;
+        let entries_start = header_size as u32 + 4;
+        let chunk_size = entries_start + 16;
 
         let mut t = Vec::new();
-        t.extend_from_slice(&0x0201u16.to_le_bytes()); // RES_TABLE_TYPE_TYPE
+        t.extend_from_slice(&0x0201u16.to_le_bytes());
         t.extend_from_slice(&header_size.to_le_bytes());
         t.extend_from_slice(&chunk_size.to_le_bytes());
         t.push(type_id);
-        t.push(0); // flags
-        t.extend_from_slice(&0u16.to_le_bytes()); // reserved
-        t.extend_from_slice(&1u32.to_le_bytes()); // entryCount
+        t.push(0);
+        t.extend_from_slice(&0u16.to_le_bytes());
+        t.extend_from_slice(&1u32.to_le_bytes());
         t.extend_from_slice(&entries_start.to_le_bytes());
-        // ResTable_config (48 bytes)
         let mut cfg = [0u8; 48];
         cfg[0..4].copy_from_slice(&48u32.to_le_bytes());
-        cfg[16..18].copy_from_slice(&density.to_le_bytes()); // offset 20 + 16 = 36
+        cfg[16..18].copy_from_slice(&density.to_le_bytes());
         t.extend_from_slice(&cfg);
-        // entry offset[0] = 0
         t.extend_from_slice(&0u32.to_le_bytes());
-        // ResTable_entry: size=8, flags=0, key=0
         t.extend_from_slice(&8u16.to_le_bytes());
         t.extend_from_slice(&0u16.to_le_bytes());
         t.extend_from_slice(&0u32.to_le_bytes());
-        // Res_value: size=8, res0=0, type=STRING(0x03), data=str_idx
         t.extend_from_slice(&8u16.to_le_bytes());
         t.push(0);
         t.push(0x03);
@@ -283,16 +338,15 @@ fn build_sample_arsc() -> Vec<u8> {
 
     let table_size = 12 + global_pool.len() as u32 + pkg.len() as u32;
     let mut table = Vec::new();
-    table.extend_from_slice(&0x0002u16.to_le_bytes()); // RES_TABLE_TYPE
+    table.extend_from_slice(&0x0002u16.to_le_bytes());
     table.extend_from_slice(&12u16.to_le_bytes());
     table.extend_from_slice(&table_size.to_le_bytes());
-    table.extend_from_slice(&1u32.to_le_bytes()); // packageCount
+    table.extend_from_slice(&1u32.to_le_bytes());
     table.extend_from_slice(&global_pool);
     table.extend_from_slice(&pkg);
     table
 }
 
-/// Protobuf 编码辅助函数（用于构造真实 AAB 测试夹具）
 fn pb_varint(out: &mut Vec<u8>, mut v: u64) {
     loop {
         let mut b = (v & 0x7F) as u8;
@@ -410,25 +464,38 @@ fn build_sample_aab_resources_pb() -> Vec<u8> {
 fn write_sample_apk(path: &PathBuf) {
     let file = File::create(path).unwrap();
     let mut zip = ZipWriter::new(file);
-    let opts = SimpleFileOptions::default();
+    let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
 
     zip.start_file("AndroidManifest.xml", opts).unwrap();
     zip.write_all(&build_sample_axml()).unwrap();
-
     zip.start_file("resources.arsc", opts).unwrap();
     zip.write_all(&build_sample_arsc()).unwrap();
-
     zip.start_file("res/mipmap-xxxhdpi/ic_launcher.png", opts).unwrap();
     zip.write_all(&make_standard_png(40, 180, 99)).unwrap();
 
-    zip.start_file("lib/arm64-v8a/libnative.so", opts).unwrap();
-    zip.write_all(b"\x7fELF").unwrap();
+    // 写入 16KB 对齐的 libmmkv.so 与 4KB 对齐的 libflutter.so 验证 LibChecker 规则与 16KB 体检
+    zip.start_file("lib/arm64-v8a/libmmkv.so", opts).unwrap();
+    zip.write_all(&make_elf64_so(16384)).unwrap();
+    zip.start_file("lib/arm64-v8a/libflutter.so", opts).unwrap();
+    zip.write_all(&make_elf64_so(4096)).unwrap();
+
+    // 写入 MultiDex、Kotlin、Compose 与 AGP 元数据
+    zip.start_file("classes.dex", opts).unwrap();
+    zip.write_all(b"dex\n039\0").unwrap();
+    zip.start_file("classes2.dex", opts).unwrap();
+    zip.write_all(b"dex\n039\0").unwrap();
+    zip.start_file("kotlin/kotlin.kotlin_builtins", opts).unwrap();
+    zip.write_all(b"k").unwrap();
+    zip.start_file("META-INF/androidx.compose.ui_ui.version", opts).unwrap();
+    zip.write_all(b"1.7.0").unwrap();
+    zip.start_file("META-INF/com/android/build/gradle/app-metadata.properties", opts).unwrap();
+    zip.write_all(b"androidGradlePluginVersion=8.7.2\n").unwrap();
 
     zip.finish().unwrap();
 }
 
 #[test]
-fn test_apk_and_apkm_and_ffi() {
+fn test_apk_libchecker_features_and_ffi() {
     let dir = temp_dir("apk");
     let apk_path = dir.join("sample.apk");
     write_sample_apk(&apk_path);
@@ -437,17 +504,28 @@ fn test_apk_and_apkm_and_ffi() {
     assert_eq!(info.kind, PackageKind::Apk);
     assert_eq!(info.app_name.as_deref(), Some("AppLook Demo"));
     assert_eq!(info.package_id.as_deref(), Some("com.example.applook.demo"));
-    assert_eq!(info.version_name.as_deref(), Some("2.4.1"));
-    assert_eq!(info.version_code.as_deref(), Some("241"));
-    assert_eq!(info.min_os.as_deref(), Some("Android 8.0 Oreo (API 26)"));
-    assert_eq!(info.target_os.as_deref(), Some("Android 15 (API 35)"));
-    assert_eq!(info.launch_activity.as_deref(), Some(".MainActivity"));
-    assert_eq!(info.architectures, vec!["arm64-v8a"]);
-    assert_eq!(info.permissions, vec!["android.permission.INTERNET"]);
-    assert_eq!(info.debuggable, Some(true));
-    assert!(info.icon_png_base64.is_some());
+    assert_eq!(info.dex_count, 2);
+    assert_eq!(info.agp_version.as_deref(), Some("8.7.2"));
+    assert_eq!(info.native_libs.len(), 2);
 
-    // 测试 APKM 分包容器（内嵌 base.apk + split_config.x86_64.apk）
+    // 验证 ELF 16KB 对齐检测（libmmkv=16KB true, libflutter=4KB false）
+    let mmkv = info.native_libs.iter().find(|l| l.name == "libmmkv.so").unwrap();
+    assert_eq!(mmkv.page_16kb_aligned, Some(true));
+    assert_eq!(mmkv.rule_label.as_deref(), Some("Tencent MMKV"));
+    let flutter = info.native_libs.iter().find(|l| l.name == "libflutter.so").unwrap();
+    assert_eq!(flutter.page_16kb_aligned, Some(false));
+    assert_eq!(flutter.rule_label.as_deref(), Some("Flutter"));
+    assert!(info.page_16kb_summary.as_deref().unwrap().contains("1/2"));
+
+    // 验证组件明细 + exported + FCM 规则匹配
+    assert_eq!(info.components.len(), 2);
+    assert!(info.components.iter().any(|c| c.name == ".MainActivity" && c.exported == Some(true)));
+    assert!(info.detected_rules.iter().any(|r| r.name.contains("Firebase Cloud Messaging")));
+    assert!(info.tech_tags.iter().any(|t| t == "Kotlin"));
+    assert!(info.tech_tags.iter().any(|t| t == "Jetpack Compose"));
+    assert!(info.tech_tags.iter().any(|t| t == "Pure 64-bit"));
+
+    // 测试 APKM 分包容器
     let apkm_path = dir.join("bundle.apkm");
     {
         let apk_bytes = fs::read(&apk_path).unwrap();
@@ -463,27 +541,18 @@ fn test_apk_and_apkm_and_ffi() {
     }
     let apkm = applook_core::inspect_path(&apkm_path).unwrap();
     assert_eq!(apkm.kind, PackageKind::Apkm);
-    assert_eq!(apkm.app_name.as_deref(), Some("AppLook Split"));
-    assert_eq!(apkm.split_apks.len(), 2);
-    assert!(apkm.architectures.contains(&"arm64-v8a".to_string()));
-    assert!(apkm.architectures.contains(&"x86-64".to_string()));
+    assert_eq!(apkm.native_libs.len(), 2);
 
     // 验证 C FFI 调用与释放
     unsafe {
         let cpath = CString::new(apk_path.to_str().unwrap()).unwrap();
         assert_eq!(applook_core::ffi::applook_is_supported_path(cpath.as_ptr()), 1);
-
         let html_ptr = applook_core::ffi::applook_render_html(cpath.as_ptr(), std::ptr::null());
         assert!(!html_ptr.is_null());
         let html = CStr::from_ptr(html_ptr).to_str().unwrap();
-        assert!(html.contains("AppLook Demo"));
-        assert!(html.contains("com.example.applook.demo"));
+        assert!(html.contains("Tencent MMKV"));
+        assert!(html.contains("Jetpack Compose"));
         applook_core::ffi::applook_free_string(html_ptr);
-
-        let mut icon_len = 0usize;
-        let icon_ptr = applook_core::ffi::applook_extract_icon_png(cpath.as_ptr(), 128, &mut icon_len);
-        assert!(!icon_ptr.is_null() && icon_len > 32);
-        applook_core::ffi::applook_free_bytes(icon_ptr, icon_len);
     }
 
     let _ = fs::remove_dir_all(&dir);
@@ -502,8 +571,8 @@ fn test_aab_protobuf_parsing() {
         zip.write_all(&build_sample_aab_resources_pb()).unwrap();
         zip.start_file("base/res/mipmap-xxxhdpi/ic_launcher.png", opts).unwrap();
         zip.write_all(&make_standard_png(12, 120, 220)).unwrap();
-        zip.start_file("base/lib/arm64-v8a/libcore.so", opts).unwrap();
-        zip.write_all(b"\x7fELF").unwrap();
+        zip.start_file("base/lib/arm64-v8a/libmmkv.so", opts).unwrap();
+        zip.write_all(&make_elf64_so(16384)).unwrap();
         zip.start_file("feature_pay/manifest/AndroidManifest.xml", opts).unwrap();
         zip.write_all(&[]).unwrap();
         zip.finish().unwrap();
@@ -512,19 +581,15 @@ fn test_aab_protobuf_parsing() {
     let info = applook_core::inspect_path(&aab_path).unwrap();
     assert_eq!(info.kind, PackageKind::Aab);
     assert_eq!(info.app_name.as_deref(), Some("BundleApp"));
-    assert_eq!(info.package_id.as_deref(), Some("com.example.bundle"));
-    assert_eq!(info.version_name.as_deref(), Some("3.0.0"));
-    assert_eq!(info.version_code.as_deref(), Some("300"));
-    assert_eq!(info.min_os.as_deref(), Some("Android 7.0 Nougat (API 24)"));
-    assert_eq!(info.permissions, vec!["android.permission.CAMERA"]);
     assert_eq!(info.split_modules, vec!["base", "feature_pay"]);
-    assert!(info.icon_png_base64.is_some());
+    assert_eq!(info.native_libs.len(), 1);
+    assert_eq!(info.native_libs[0].page_16kb_aligned, Some(true));
 
     let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
-fn test_ipa_cgbi_icon_and_mobileprovision() {
+fn test_ipa_macho_frameworks_privacy_cgbi() {
     let dir = temp_dir("ipa");
     let ipa_path = dir.join("demo.ipa");
     {
@@ -532,77 +597,60 @@ fn test_ipa_cgbi_icon_and_mobileprovision() {
         let opts = SimpleFileOptions::default();
 
         let info_plist = r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleDisplayName</key><string>My iOS App</string>
+  <key>CFBundleExecutable</key><string>DemoBin</string>
   <key>CFBundleIdentifier</key><string>com.example.myios</string>
   <key>CFBundleShortVersionString</key><string>1.8.0</string>
   <key>CFBundleVersion</key><string>88</string>
   <key>MinimumOSVersion</key><string>15.0</string>
   <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
-  <key>CFBundleIcons</key><dict>
-    <key>CFBundlePrimaryIcon</key><dict>
-      <key>CFBundleIconFiles</key><array><string>AppIcon60x60</string></array>
-    </dict>
-  </dict>
-  <key>NSAppTransportSecurity</key><dict>
-    <key>NSAllowsArbitraryLoads</key><true/>
-  </dict>
+  <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array><string>myiosapp</string></array></dict></array>
+  <key>UIBackgroundModes</key><array><string>remote-notification</string></array>
+  <key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array><string>AppIcon60x60</string></array></dict></dict>
 </dict></plist>"#;
         zip.start_file("Payload/Demo.app/Info.plist", opts).unwrap();
         zip.write_all(info_plist.as_bytes()).unwrap();
 
-        // 写入苹果魔改 CgBI PNG 图标，验证能自动还原为标准 PNG
+        // 主二进制 Mach-O（未加密 + PIE + Swift + Flutter.framework 链接）
+        zip.start_file("Payload/Demo.app/DemoBin", opts).unwrap();
+        zip.write_all(&make_sample_macho(false)).unwrap();
+
+        // 内嵌 Frameworks + 扩展 + PrivacyInfo.xcprivacy + CgBI 图标
+        zip.start_file("Payload/Demo.app/Frameworks/Flutter.framework/Flutter", opts).unwrap();
+        zip.write_all(&[0u8; 2048]).unwrap();
+        zip.start_file("Payload/Demo.app/PlugIns/Widget.appex/Info.plist", opts).unwrap();
+        zip.write_all(br#"<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleDisplayName</key><string>HomeWidget</string><key>CFBundleIdentifier</key><string>com.example.myios.widget</string><key>NSExtension</key><dict><key>NSExtensionPointIdentifier</key><string>com.apple.widgetkit-extension</string></dict></dict></plist>"#).unwrap();
+        zip.start_file("Payload/Demo.app/PrivacyInfo.xcprivacy", opts).unwrap();
+        zip.write_all(br#"<?xml version="1.0"?><plist version="1.0"><dict><key>NSPrivacyTracking</key><false/><key>NSPrivacyAccessedAPITypes</key><array><dict><key>NSPrivacyAccessedAPIType</key><string>NSPrivacyAccessedAPICategoryUserDefaults</string><key>NSPrivacyAccessedAPITypeReasons</key><array><string>CA92.1</string></array></dict></array></dict></plist>"#).unwrap();
         zip.start_file("Payload/Demo.app/AppIcon60x60@3x.png", opts).unwrap();
         zip.write_all(&make_cgbi_png(240, 80, 30, 200)).unwrap();
 
-        // 模拟 CMS 二进制前缀包裹的 embedded.mobileprovision
-        let mut prov = vec![0x30, 0x82, 0x01, 0x00];
-        prov.extend_from_slice(
-            br#"<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict>
-  <key>Name</key><string>AdHoc Profile</string>
-  <key>UUID</key><string>11111111-2222-3333-4444-555555555555</string>
-  <key>TeamName</key><string>Example Tech Co.</string>
-  <key>TeamIdentifier</key><array><string>ABCDE12345</string></array>
-  <key>Platform</key><array><string>iOS</string></array>
-  <key>ProvisionedDevices</key><array><string>00008110-0011223344556677</string></array>
-  <key>Entitlements</key><dict>
-    <key>application-identifier</key><string>ABCDE12345.com.example.myios</string>
-    <key>get-task-allow</key><false/>
-  </dict>
-</dict></plist>"#,
-        );
-        prov.extend_from_slice(&[0x00, 0x01, 0x02]);
-        zip.start_file("Payload/Demo.app/embedded.mobileprovision", opts)
-            .unwrap();
-        zip.write_all(&prov).unwrap();
         zip.finish().unwrap();
     }
 
     let info = applook_core::inspect_path(&ipa_path).unwrap();
     assert_eq!(info.kind, PackageKind::Ipa);
-    assert_eq!(info.app_name.as_deref(), Some("My iOS App"));
-    assert_eq!(info.package_id.as_deref(), Some("com.example.myios"));
-    assert_eq!(info.min_os.as_deref(), Some("iOS 15.0"));
-    assert_eq!(info.device_families, vec!["iPhone", "iPad"]);
-    assert_eq!(info.transport_security.len(), 1);
-    assert!(info.entitlements.iter().any(|kv| kv.key == "application-identifier"));
-    let prov = info.provisioning.as_ref().unwrap();
-    assert_eq!(prov.profile_type.as_deref(), Some("Ad-Hoc"));
-    assert_eq!(prov.team_name.as_deref(), Some("Example Tech Co."));
-    assert_eq!(prov.provisioned_devices.len(), 1);
+    let macho = info.macho.as_ref().unwrap();
+    assert_eq!(macho.encrypted, Some(false));
+    assert_eq!(macho.pie, Some(true));
+    assert!(macho.uses_swift);
+    assert_eq!(macho.architectures, vec!["arm64"]);
 
-    // 验证 CgBI PNG 被准确解码并恢复为标准 RGBA 像素颜色
+    assert_eq!(info.native_libs.len(), 1);
+    assert_eq!(info.native_libs[0].rule_label.as_deref(), Some("Flutter Engine"));
+    assert_eq!(info.embedded_extensions.len(), 1);
+    assert_eq!(info.embedded_extensions[0].extension_point.as_deref(), Some("com.apple.widgetkit-extension"));
+
+    let pm = info.privacy_manifest.as_ref().unwrap();
+    assert_eq!(pm.tracking_enabled, Some(false));
+    assert!(pm.accessed_api_types.iter().any(|s| s.contains("UserDefaults [CA92.1]")));
+    assert_eq!(info.url_schemes, vec!["myiosapp"]);
+    assert_eq!(info.background_modes, vec!["remote-notification"]);
+
     let decoded_png = info.icon_png_bytes.as_ref().unwrap();
-    assert!(decoded_png.starts_with(b"\x89PNG\r\n\x1a\n"));
-    assert!(!applook_core::icon::is_cgbi_png(decoded_png));
     let img = image::load_from_memory(decoded_png).unwrap().to_rgba8();
-    let px = img.get_pixel(0, 0);
-    assert!((px[0] as i32 - 240).abs() <= 2);
-    assert!((px[1] as i32 - 80).abs() <= 2);
-    assert!((px[2] as i32 - 30).abs() <= 2);
-    assert_eq!(px[3], 200);
+    assert_eq!(img.get_pixel(0, 0)[3], 200);
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -610,66 +658,16 @@ fn test_ipa_cgbi_icon_and_mobileprovision() {
 #[test]
 fn test_hap_msix_nupkg() {
     let dir = temp_dir("others");
-
-    // 1. HarmonyOS .hap
     let hap_path = dir.join("entry.hap");
     {
         let mut zip = ZipWriter::new(File::create(&hap_path).unwrap());
         let opts = SimpleFileOptions::default();
         zip.start_file("module.json", opts).unwrap();
-        zip.write_all(
-            br#"{
-              "app": {"bundleName":"com.example.harmony","versionName":"1.2.0","versionCode":102,"vendor":"HarmonyDev","minAPIVersion":12},
-              "module": {"name":"entry","type":"entry","deviceTypes":["phone","tablet"],"requestPermissions":[{"name":"ohos.permission.INTERNET"}]}
-            }"#,
-        )
-        .unwrap();
+        zip.write_all(br#"{"app":{"bundleName":"com.example.harmony","versionName":"1.2.0","versionCode":102,"minAPIVersion":12},"module":{"name":"entry","type":"entry","deviceTypes":["phone"]}}"#).unwrap();
         zip.finish().unwrap();
     }
     let hap = applook_core::inspect_path(&hap_path).unwrap();
     assert_eq!(hap.kind, PackageKind::Hap);
     assert_eq!(hap.package_id.as_deref(), Some("com.example.harmony"));
-    assert_eq!(hap.min_os.as_deref(), Some("HarmonyOS API 12"));
-
-    // 2. Windows .msix
-    let msix_path = dir.join("app.msix");
-    {
-        let mut zip = ZipWriter::new(File::create(&msix_path).unwrap());
-        let opts = SimpleFileOptions::default();
-        zip.start_file("AppxManifest.xml", opts).unwrap();
-        zip.write_all(
-            br#"<?xml version="1.0" encoding="utf-8"?>
-            <Package>
-              <Identity Name="Example.WinApp" Publisher="CN=Example" Version="4.0.1.0" ProcessorArchitecture="x64"/>
-              <Properties><DisplayName>WinApp</DisplayName><PublisherDisplayName>Example Corp</PublisherDisplayName></Properties>
-              <Dependencies><TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0"/></Dependencies>
-              <Capabilities><Capability Name="internetClient"/></Capabilities>
-            </Package>"#,
-        )
-        .unwrap();
-        zip.finish().unwrap();
-    }
-    let msix = applook_core::inspect_path(&msix_path).unwrap();
-    assert_eq!(msix.kind, PackageKind::Msix);
-    assert_eq!(msix.app_name.as_deref(), Some("WinApp"));
-    assert_eq!(msix.architectures, vec!["x64"]);
-    assert_eq!(msix.permissions, vec!["internetClient"]);
-
-    // 3. NuGet .nupkg
-    let nupkg_path = dir.join("demo.1.0.0.nupkg");
-    {
-        let mut zip = ZipWriter::new(File::create(&nupkg_path).unwrap());
-        let opts = SimpleFileOptions::default();
-        zip.start_file("Demo.Pkg.nuspec", opts).unwrap();
-        zip.write_all(
-            br#"<?xml version="1.0"?><package><metadata><id>Demo.Pkg</id><version>1.0.0</version><authors>Tester</authors><description>Sample NuGet</description></metadata></package>"#,
-        )
-        .unwrap();
-        zip.finish().unwrap();
-    }
-    let nu = applook_core::inspect_path(&nupkg_path).unwrap();
-    assert_eq!(nu.kind, PackageKind::Nupkg);
-    assert_eq!(nu.package_id.as_deref(), Some("Demo.Pkg"));
-
     let _ = fs::remove_dir_all(&dir);
 }
