@@ -600,7 +600,7 @@ namespace QuickLook.Plugin.AppLook
             if (info.DeviceFamilies != null)
                 foreach (var d in info.DeviceFamilies) pills.Children.Add(BuildPill(d, _textBrush));
             if (info.SignatureSchemes != null)
-                foreach (var s in info.SignatureSchemes) pills.Children.Add(BuildPill($"Sig {s}", _validBrush));
+                foreach (var sig in info.SignatureSchemes) pills.Children.Add(BuildPill($"Sig {sig}", _validBrush));
             if (info.TechTags != null)
             {
                 foreach (var t in info.TechTags)
