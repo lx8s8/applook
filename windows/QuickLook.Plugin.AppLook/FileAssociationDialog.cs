@@ -18,23 +18,38 @@ namespace QuickLook.Plugin.AppLook
         private const string ProgIdPrefix = "AppLook.Package";
         private const string BackupKeyPath = @"Software\AppLook\PreviousAssociations";
 
-        private static readonly (string Ext, string Group, string Label, bool MobileDefault)[] Formats =
+        private sealed class FormatEntry
         {
-            (".apk", "Android", ".apk (Android 安装包)", true),
-            (".aab", "Android", ".aab (Android App Bundle)", true),
-            (".apkm", "Android", ".apkm (APKMirror 分包)", true),
-            (".apks", "Android", ".apks (Split APKs)", true),
-            (".xapk", "Android", ".xapk (XAPK 整合包)", true),
-            (".ipa", "Apple", ".ipa (iOS 安装包)", true),
-            (".tipa", "Apple", ".tipa (TrollStore iOS 包)", true),
-            (".mobileprovision", "Apple", ".mobileprovision (描述文件)", false),
-            (".hap", "HarmonyOS", ".hap (鸿蒙应用包)", true),
-            (".msix", "Windows / 包", ".msix (Windows 应用包)", false),
-            (".appx", "Windows / 包", ".appx (Windows 应用包)", false),
-            (".nupkg", "Windows / 包", ".nupkg (NuGet 包)", false),
+            public string Ext { get; set; }
+            public string Group { get; set; }
+            public string Label { get; set; }
+            public bool MobileDefault { get; set; }
+        }
+
+        private sealed class FormatCheckItem
+        {
+            public string Ext { get; set; }
+            public bool MobileDefault { get; set; }
+            public CheckBox Box { get; set; }
+        }
+
+        private static readonly FormatEntry[] Formats =
+        {
+            new() { Ext = ".apk", Group = "Android", Label = ".apk (Android 安装包)", MobileDefault = true },
+            new() { Ext = ".aab", Group = "Android", Label = ".aab (Android App Bundle)", MobileDefault = true },
+            new() { Ext = ".apkm", Group = "Android", Label = ".apkm (APKMirror 分包)", MobileDefault = true },
+            new() { Ext = ".apks", Group = "Android", Label = ".apks (Split APKs)", MobileDefault = true },
+            new() { Ext = ".xapk", Group = "Android", Label = ".xapk (XAPK 整合包)", MobileDefault = true },
+            new() { Ext = ".ipa", Group = "Apple", Label = ".ipa (iOS 安装包)", MobileDefault = true },
+            new() { Ext = ".tipa", Group = "Apple", Label = ".tipa (TrollStore iOS 包)", MobileDefault = true },
+            new() { Ext = ".mobileprovision", Group = "Apple", Label = ".mobileprovision (描述文件)", MobileDefault = false },
+            new() { Ext = ".hap", Group = "HarmonyOS", Label = ".hap (鸿蒙应用包)", MobileDefault = true },
+            new() { Ext = ".msix", Group = "Windows / 包", Label = ".msix (Windows 应用包)", MobileDefault = false },
+            new() { Ext = ".appx", Group = "Windows / 包", Label = ".appx (Windows 应用包)", MobileDefault = false },
+            new() { Ext = ".nupkg", Group = "Windows / 包", Label = ".nupkg (NuGet 包)", MobileDefault = false },
         };
 
-        private readonly List<(string Ext, bool MobileDefault, CheckBox Box)> _items = new();
+        private readonly List<FormatCheckItem> _items = new();
         private readonly TextBlock _status = new() { Margin = new Thickness(0, 0, 0, 8), TextWrapping = TextWrapping.Wrap };
 
         [DllImport("shell32.dll")]
@@ -96,7 +111,7 @@ namespace QuickLook.Plugin.AppLook
                     Margin = new Thickness(6, 3, 0, 3)
                 };
                 listStack.Children.Add(cb);
-                _items.Add((f.Ext, f.MobileDefault, cb));
+                _items.Add(new FormatCheckItem { Ext = f.Ext, MobileDefault = f.MobileDefault, Box = cb });
             }
 
             root.Children.Add(new ScrollViewer { Content = listStack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });

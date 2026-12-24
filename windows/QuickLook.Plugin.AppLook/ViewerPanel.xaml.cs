@@ -121,13 +121,13 @@ namespace QuickLook.Plugin.AppLook
                     rows.Add(new() { Key = "FairPlay 加密", Value = m.Encrypted.Value ? "已加密 (App Store)" : "未加密 / 已砸壳 (Decrypted)" });
                 if (m.Pie.HasValue)
                     rows.Add(new() { Key = "PIE (ASLR)", Value = m.Pie.Value ? "已启用 ✓" : "未启用 ⚠" });
-                var runtime = (m.UsesSwift, m.UsesObjc) switch
-                {
-                    (true, true) => "Swift + Objective-C",
-                    (true, false) => "Swift",
-                    (false, true) => "Objective-C",
-                    _ => "Native / C++"
-                };
+                var runtime = m.UsesSwift && m.UsesObjc
+                    ? "Swift + Objective-C"
+                    : m.UsesSwift
+                        ? "Swift"
+                        : m.UsesObjc
+                            ? "Objective-C"
+                            : "Native / C++";
                 rows.Add(new() { Key = "运行时", Value = runtime });
                 if (m.Rpaths?.Count > 0)
                     rows.Add(new() { Key = "RPATH", Value = string.Join(", ", m.Rpaths) });
