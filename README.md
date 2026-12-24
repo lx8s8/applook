@@ -61,7 +61,7 @@
 ## Highlights in v0.3.0
 
 - **Two-Package Diff Mode**: Drop two packages onto AppLook (or click **Diff…** / run `applook-cli --diff old new`) to compare size delta, version, signing certificate changes, added/removed permissions, SDKs, `.so` libs, and `exported` components.
-- **Quick Productivity Actions**: One-click copy for signing `SHA-256` / `SHA-1` / `MD5` &amp; file `SHA-256`; export high-res `.png` icon, structured `.md` audit report, or `.json`; one-click **`ADB Install`** in the macOS window when `adb` is detected.
+- **Quick Productivity Actions**: One-click copy for signing `SHA-256` / `SHA-1` / `MD5` &amp; file `SHA-256`; export high-res `.png` icon, structured `.md` audit report, or `.json`; one-click **`ADB Install`** in both macOS and Windows standalone apps when `adb` is detected.
 - **Windows File Explorer / RustyFiles Thumbnails**: Zero-admin per-user HKCU COM `IThumbnailProvider` (`applook_thumb.dll`) showing rounded app icons with format badges directly in Windows folders.
 - **14 Built-in UI Languages**: Automatic system locale detection across preview HTML, macOS host app, and Windows WPF plugin.
 
@@ -76,7 +76,7 @@ applook/
 │   ├── applook-cli/           # CLI inspector (summary, JSON, HTML, Markdown report, PNG icon, --diff)
 │   └── applook-win-thumb/     # Pure Rust Windows Shell IThumbnailProvider COM DLL (rounded icon + format badge)
 ├── macos/                     # macOS host app (Diff, Export, ADB Install) + modern .appex (QLPreview + QLThumbnail)
-├── windows/                   # Native WPF plugin (.qlplugin) for QL-Win/QuickLook & RustyFiles
+├── windows/                   # Standalone Windows desktop app (AppLook.exe: Diff, Export, ADB, Diagnostics) + QL-Win/QuickLook plugin (.qlplugin)
 └── .github/workflows/         # Cross-platform CI release + weekly automated LibChecker-Rules sync PRs
 ```
 
@@ -124,27 +124,27 @@ UNIVERSAL=1 ./macos/scripts/build.sh && ./macos/scripts/create-dmg.sh
 
 ---
 
-### Windows (Works with RustyFiles Windows &amp; Explorer)
+### Windows (Standalone Desktop App + RustyFiles Windows &amp; Explorer)
 
-RustyFiles for Windows natively integrates with [QL-Win/QuickLook](https://github.com/QL-Win/QuickLook).
+On Windows, AppLook ships both a **standalone desktop app (`AppLook.exe`)** (Start Menu launcher, drag-and-drop inspection, two-package Diff, PNG/Markdown/JSON export, one-click ADB install, file associations, and Windows integration diagnostics) and the **QuickLook Spacebar plugin** for [QL-Win/QuickLook](https://github.com/QL-Win/QuickLook) and RustyFiles.
 
-#### Option 1: One-Line PowerShell Install (Recommended)
+#### Option 1: One-Line PowerShell Install (Recommended — standard non-admin shell)
 
 ```powershell
 irm https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-windows.ps1 | iex
 ```
 
-> Automatically checks/installs `QL-Win/QuickLook` (via `winget` if missing), downloads the latest `QuickLook.Plugin.AppLook.qlplugin`, registers the **per-user HKCU Windows Explorer / RustyFiles Thumbnail Extension** (`applook_thumb.dll`, no admin required; pass `-SkipThumbnails` to opt out), and restarts QuickLook.
+> Installs/checks `QL-Win/QuickLook` (via `winget` if missing), installs the standalone **AppLook** desktop app (with Start Menu shortcut), installs `QuickLook.Plugin.AppLook.qlplugin`, and registers the **per-user HKCU Windows Explorer / RustyFiles Thumbnail Extension** (`applook_thumb.dll`, using `-ExecutionPolicy Bypass` so default Windows policy never blocks it, and de-elevating QuickLook if launched from an admin shell). Optional flags: `-SkipDesktopApp`, `-SkipThumbnails`, `-EnableRustyFilesQuickLook`.
 
-#### Option 2: Manual `.qlplugin` or Build from Source
+#### Option 2: Manual Install or Build from Source
 
-1. Download `QuickLook.Plugin.AppLook.qlplugin` from [GitHub Releases](https://github.com/lx8s8/applook/releases), or build locally:
+1. Download `AppLook-Windows-App.zip` and `QuickLook.Plugin.AppLook.qlplugin` from [GitHub Releases](https://github.com/lx8s8/applook/releases), or build locally:
    ```powershell
    .\windows\scripts\build-qlplugin.ps1 -Arch x64
    ```
-2. Ensure [QL-Win/QuickLook](https://github.com/QL-Win/QuickLook) is installed and running.
+2. Ensure [QL-Win/QuickLook](https://github.com/QL-Win/QuickLook) is installed and running as a **standard (non-admin)** user.
 3. Select `QuickLook.Plugin.AppLook.qlplugin`, press <kbd>Space</kbd>, click **Install**, and restart QuickLook.
-4. In **RustyFiles**, enable **Settings › DirectLook › Space opens QuickLook**.
+4. In **RustyFiles**, enable **Settings › DirectLook › Space opens QuickLook** (or open **AppLook › Windows Integration…** for live diagnostics and one-click setup).
 
 ---
 

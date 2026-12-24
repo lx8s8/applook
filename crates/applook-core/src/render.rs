@@ -950,8 +950,6 @@ pub fn render_package_html_localized(
 
     html.push_str("<footer class=\"footer\">AppLook v");
     html.push_str(env!("CARGO_PKG_VERSION"));
-    html.push_str(" · ");
-    html.push_str(&escape_html(t.footer_tagline));
     if let Some(rv) = &info.rules_version {
         html.push_str(" · ");
         html.push_str(&escape_html(rv));

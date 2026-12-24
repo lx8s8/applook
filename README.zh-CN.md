@@ -61,7 +61,7 @@
 ## v0.3.0 新特性亮点
 
 - **双包版本对比 (Diff Mode)**：把两个包同时拖进 AppLook 窗口（或点击 **「对比…」** / 使用 `applook-cli --diff old new`），一目了然对比体积增减、版本与 SDK 变更、签名证书一致性告警、权限/SDK/原生库/`exported` 组件增删。
-- **高效开发者工具栏**：签名证书 `SHA-256` / `SHA-1` / `MD5` 与文件 `SHA-256` 一键复制；支持一键导出高清 `.png` 图标、Markdown 审计报告 (`.md`) 与 `.json`；macOS 窗口自动检测本机 `adb` 提供 **一键 `ADB 安装`**。
+- **高效开发者工具栏**：签名证书 `SHA-256` / `SHA-1` / `MD5` 与文件 `SHA-256` 一键复制；支持一键导出高清 `.png` 图标、Markdown 审计报告 (`.md`) 与 `.json`；macOS 与 Windows 独立桌面窗口均支持自动检测本机 `adb` 并提供 **一键 `ADB 安装`**。
 - **Windows 资源管理器 / RustyFiles 缩略图图标**：纯 Rust 编写的免管理员 HKCU COM 扩展（`applook_thumb.dll`），在 Windows 文件夹内直接渲染带格式角标的透明圆角真图标。
 - **全端 14 国语言国际化**：预览报告、macOS 宿主应用与 Windows WPF 插件自动跟随系统语言。
 
@@ -76,7 +76,7 @@ applook/
 │   ├── applook-cli/           # 命令行工具（摘要、JSON、HTML、Markdown 报告、PNG 图标、--diff 双包对比）
 │   └── applook-win-thumb/     # 纯 Rust Windows Shell IThumbnailProvider COM 缩略图扩展（圆角真图标 + 格式角标）
 ├── macos/                     # macOS 宿主 App（Diff、导出、ADB 安装）+ 现代 .appex 扩展（QLPreview + QLThumbnail）
-├── windows/                   # Windows QL-Win/QuickLook 原生 WPF 插件（.qlplugin）
+├── windows/                   # Windows 独立桌面程序（AppLook.exe：Diff、导出、ADB 安装、集成诊断）+ QL-Win/QuickLook 插件（.qlplugin）
 └── .github/workflows/         # 双平台 CI 自动构建发布 + 每周自动同步 LibChecker-Rules PR
 ```
 
@@ -124,27 +124,28 @@ UNIVERSAL=1 ./macos/scripts/build.sh && ./macos/scripts/create-dmg.sh
 
 ---
 
-### Windows（适配 RustyFiles Windows 版与资源管理器）
+### Windows（独立桌面程序 + 适配 RustyFiles Windows 版与资源管理器）
 
-RustyFiles Windows 版原生支持通过管道对接 [QL-Win/QuickLook](https://github.com/QL-Win/QuickLook)。
+Windows 版同时提供 **独立桌面程序 `AppLook.exe`**（开始菜单直接启动，支持拖放分析、双包 Diff 对比、导出 PNG/Markdown/JSON、一键 ADB 安装、文件关联设置及 Windows 集成诊断）与 **QuickLook 空格预览插件**（完美对接 [QL-Win/QuickLook](https://github.com/QL-Win/QuickLook) 与 RustyFiles）。
 
-#### 方式一：PowerShell 一键安装（推荐）
+#### 方式一：PowerShell 一键安装（推荐，普通终端即可，无需管理员权限）
 
 ```powershell
 irm https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-windows.ps1 | iex
 ```
 
-> 自动检测并引导通过 `winget` 安装 `QL-Win/QuickLook`、自动下载最新版 `QuickLook.Plugin.AppLook.qlplugin`、自动免管理员注册 **Windows 资源管理器 / RustyFiles 缩略图扩展**（`applook_thumb.dll`，可加 `-SkipThumbnails` 跳过）并重启 QuickLook。
+> 自动检测并引导通过 `winget` 安装 `QL-Win/QuickLook`、自动安装 **AppLook 独立桌面程序（写入开始菜单）**、最新版 `QuickLook.Plugin.AppLook.qlplugin` 以及免管理员 **Windows 资源管理器 / RustyFiles 缩略图扩展**（已内置 `ExecutionPolicy Bypass`，默认策略下也能直接注册；即使在管理员终端运行也会自动降权启动 QuickLook，避免 RustyFiles 管道被拦截）。
+> 可按需附加参数：`-SkipDesktopApp`、`-SkipThumbnails`、`-EnableRustyFilesQuickLook`。
 
-#### 方式二：双击 `.qlplugin` 或从源码构建
+#### 方式二：手动安装或从源码构建
 
-1. 从 [GitHub Releases](https://github.com/lx8s8/applook/releases) 下载 `QuickLook.Plugin.AppLook.qlplugin`，或从源码编译：
+1. 从 [GitHub Releases](https://github.com/lx8s8/applook/releases) 下载 `AppLook-Windows-App.zip` 与 `QuickLook.Plugin.AppLook.qlplugin`，或从源码一键编译打包：
    ```powershell
    .\windows\scripts\build-qlplugin.ps1 -Arch x64
    ```
-2. 确保已安装并运行 [QL-Win/QuickLook](https://github.com/QL-Win/QuickLook)。
+2. 确保已以 **普通用户权限** 运行 [QL-Win/QuickLook](https://github.com/QL-Win/QuickLook)。
 3. 选中 `QuickLook.Plugin.AppLook.qlplugin`，按 <kbd>空格</kbd> 点击 **Install** 并重启 QuickLook。
-4. 在 **RustyFiles** 中打开 **设置 › DirectLook › Space opens QuickLook** 即可生效。
+4. 在 **RustyFiles** 中打开 **设置 › DirectLook › Space opens QuickLook**（或在 `AppLook` 独立程序的 **「Windows 集成与诊断…」** 中一键检测与开启）即可生效。
 
 ---
 

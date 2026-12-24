@@ -132,8 +132,14 @@ namespace QuickLook.Plugin.AppLook
         private void ApplyChanges()
         {
             var s = L10n.Current;
-            var quickLookExe = Process.GetCurrentProcess().MainModule?.FileName;
-            if (string.IsNullOrWhiteSpace(quickLookExe) || !File.Exists(quickLookExe))
+            // 若已安装独立桌面版 AppLook.exe，则优先关联到 AppLook.exe；否则回退到当前 QuickLook.exe
+            var standaloneExe = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "AppLook", "App", "AppLook.exe");
+            var targetExe = File.Exists(standaloneExe)
+                ? standaloneExe
+                : Process.GetCurrentProcess().MainModule?.FileName;
+            if (string.IsNullOrWhiteSpace(targetExe) || !File.Exists(targetExe))
             {
                 _status.Text = s.AssocNoExe;
                 return;
@@ -141,14 +147,14 @@ namespace QuickLook.Plugin.AppLook
 
             try
             {
-                // 注册共享 ProgID：双击调用 QuickLook.exe "%1" 直接拉起 AppLook 预览
+                // 注册共享 ProgID：双击调用 AppLook.exe 或 QuickLook.exe "%1" 直接拉起预览
                 using (var progKey = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{ProgIdPrefix}"))
                 {
                     progKey?.SetValue(null, s.AssocProgDesc);
                 }
                 using (var cmdKey = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{ProgIdPrefix}\shell\open\command"))
                 {
-                    cmdKey?.SetValue(null, $"\"{quickLookExe}\" \"%1\"");
+                    cmdKey?.SetValue(null, $"\"{targetExe}\" \"%1\"");
                 }
 
                 using var backupKey = Registry.CurrentUser.CreateSubKey(BackupKeyPath);
@@ -168,14 +174,13 @@ namespace QuickLook.Plugin.AppLook
                     else if (IsAssociatedWithAppLook(it.Ext))
                     {
                         var prev = backupKey?.GetValue(it.Ext) as string;
-                        if (!string.IsNullOrEmpty(prev))
+                        using var extKey = Registry.CurrentUser.OpenSubKey(extKeyPath, writable: true);
+                        if (extKey != null)
                         {
-                            using var extKey = Registry.CurrentUser.CreateSubKey(extKeyPath);
-                            extKey?.SetValue(null, prev);
-                        }
-                        else
-                        {
-                            Registry.CurrentUser.DeleteSubKeyTree(extKeyPath, throwOnMissingSubKey: false);
+                            if (!string.IsNullOrEmpty(prev))
+                                extKey.SetValue(null, prev);
+                            else
+                                extKey.DeleteValue(string.Empty, throwOnMissingValue: false);
                         }
                     }
                 }

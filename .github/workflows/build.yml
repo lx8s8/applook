@@ -70,7 +70,7 @@ jobs:
           path: macos/build/AppLook-macOS-universal.zip
 
   build-windows:
-    name: Build Windows QuickLook.Plugin.AppLook (.qlplugin)
+    name: Build Windows AppLook (Desktop App + QuickLook Plugin + Thumbnails)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -81,7 +81,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-      - name: Build .qlplugin (x64 + arm64)
+      - name: Build .qlplugin, Standalone App & Thumbnails (x64 + arm64)
         shell: pwsh
         run: ./windows/scripts/build-qlplugin.ps1 -Arch both
       - uses: actions/upload-artifact@v4
@@ -89,6 +89,7 @@ jobs:
           name: QuickLook.Plugin.AppLook
           path: |
             windows/dist/QuickLook.Plugin.AppLook.qlplugin
+            windows/dist/AppLook-Windows-App.zip
             windows/dist/AppLook-Windows-Thumbnails.zip
 
   release:
@@ -106,7 +107,7 @@ jobs:
       - name: Generate SHA256SUMS
         working-directory: release-artifacts
         run: |
-          sha256sum AppLook-macOS-universal.dmg AppLook-macOS-universal.zip QuickLook.Plugin.AppLook.qlplugin AppLook-Windows-Thumbnails.zip > SHA256SUMS.txt
+          sha256sum AppLook-macOS-universal.dmg AppLook-macOS-universal.zip QuickLook.Plugin.AppLook.qlplugin AppLook-Windows-App.zip AppLook-Windows-Thumbnails.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Create Release
         uses: softprops/action-gh-release@v2
@@ -121,14 +122,15 @@ jobs:
             ```
             Or download **`AppLook-macOS-universal.dmg`**, open it, and double-click **`Install & Enable Quick Look.command`** (removes quarantine & enables Quick Look extensions automatically).
 
-            ### Windows (for QL-Win/QuickLook & RustyFiles)
+            ### Windows (Standalone AppLook.exe + QL-Win/QuickLook Plugin + Explorer Thumbnails)
             ```powershell
             irm https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-windows.ps1 | iex
             ```
-            Or double-click **`QuickLook.Plugin.AppLook.qlplugin`** directly.
+            Runs per-user without Administrator privileges; installs the standalone **AppLook** desktop app (Start Menu), the **QuickLook** plugin, and **Explorer / RustyFiles** app icon thumbnails.
           files: |
             release-artifacts/AppLook-macOS-universal.dmg
             release-artifacts/AppLook-macOS-universal.zip
             release-artifacts/QuickLook.Plugin.AppLook.qlplugin
+            release-artifacts/AppLook-Windows-App.zip
             release-artifacts/AppLook-Windows-Thumbnails.zip
             release-artifacts/SHA256SUMS.txt

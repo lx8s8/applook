@@ -498,37 +498,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         let s = L10n.s
         let html = """
         <!DOCTYPE html><html><head><meta charset="UTF-8"><style>
-        :root { --bg:#f4f5f7; --card:#fff; --text:#181a1f; --muted:#606774; --border:#e2e5ea; --code:#eff1f5; }
+        :root { --bg:#f4f5f7; --card:#fff; --text:#181a1f; --muted:#606774; --border:#d5dae2; --code:#eff1f5; }
         @media (prefers-color-scheme: dark) {
-          :root { --bg:#1c1d21; --card:#26282e; --text:#eef0f4; --muted:#9da4b2; --border:#383b44; --code:#1e2026; }
+          :root { --bg:#1c1d21; --card:#23252b; --text:#eef0f4; --muted:#8f96a6; --border:#383b44; --code:#1c1e24; }
         }
-        body { margin:0; padding:24px; background:var(--bg); color:var(--text);
-               font-family:-apple-system,"PingFang SC",sans-serif; font-size:13.5px; line-height:1.6; }
-        .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px; margin-bottom:14px; }
-        h1 { margin:0 0 8px; font-size:20px; }
-        h2 { margin:0 0 8px; font-size:13px; color:var(--muted); text-transform:uppercase; }
-        code { background:var(--code); padding:2px 6px; border-radius:5px; font-size:12px; }
-        ul { margin:6px 0 0; padding-left:20px; }
+        * { box-sizing:border-box; }
+        html, body { height:100%; margin:0; background:var(--bg); color:var(--text);
+                     font-family:-apple-system,"PingFang SC",sans-serif; }
+        body { display:flex; align-items:center; justify-content:center; padding:32px; }
+        .drop-zone { width:100%; max-width:500px; background:var(--card); border:1.5px dashed var(--border);
+                     border-radius:14px; padding:42px 32px; text-align:center; }
+        h1 { margin:0 0 8px; font-size:18px; font-weight:600; }
+        .hint { margin:0 0 18px; font-size:13px; color:var(--muted); }
+        .exts { font-family:ui-monospace,Menlo,monospace; font-size:11.5px; color:var(--muted);
+                background:var(--code); display:inline-block; padding:5px 12px; border-radius:6px; }
         </style></head><body>
-        <div class="card">
-          <h1>\(s.welcomeReady)</h1>
-          <p>\(s.welcomeIntro)</p>
-          <ul>
-            <li>\(s.welcomeBulletAssoc)</li>
-            <li>\(s.welcomeBulletExt)</li>
-          </ul>
-        </div>
-        <div class="card">
-          <h2>\(s.welcomeFeaturesTitle)</h2>
-          <ul>
-            <li>\(s.welcomeAndroid)</li>
-            <li>\(s.welcomeApple)</li>
-            <li>\(s.welcomeOther)</li>
-          </ul>
-        </div>
-        <div class="card">
-          <h2>\(s.welcomeDropTitle)</h2>
-          <p>\(s.welcomeDropDesc)</p>
+        <div class="drop-zone">
+          <h1>\(s.welcomeDropTitle)</h1>
+          <p class="hint">\(s.welcomeDropDesc)</p>
+          <div class="exts">.apk · .aab · .xapk · .ipa · .hap · .deb · .pkg · .msix · .nupkg</div>
         </div>
         </body></html>
         """
