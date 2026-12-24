@@ -6,6 +6,21 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      macos_runner:
+        description: "macOS Runner（默认使用不拥堵的 Intel 池交叉编译 Universal 通用包）"
+        type: choice
+        default: macos-15-intel
+        options:
+          - macos-15-intel
+          - macos-26-intel
+          - macos-26
+          - macos-15
+
+# 同一分支连续推送时自动取消旧排队任务，避免互抢 macOS 构建机名额；发布 Tag 时不取消
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   test-core:
@@ -18,7 +33,7 @@ jobs:
 
   build-macos:
     name: Build macOS AppLook.app (Universal)
-    runs-on: macos-15
+    runs-on: ${{ inputs.macos_runner || 'macos-15-intel' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -28,6 +43,11 @@ jobs:
         run: brew install xcodegen
       - name: Build Universal AppLook.app
         run: UNIVERSAL=1 ./macos/scripts/build.sh
+      - name: Verify Universal Binaries
+        run: |
+          file macos/build/AppLook.app/Contents/MacOS/AppLook
+          file macos/build/AppLook.app/Contents/PlugIns/AppLookPreview.appex/Contents/MacOS/AppLookPreview
+          file macos/build/AppLook.app/Contents/PlugIns/AppLookThumbnail.appex/Contents/MacOS/AppLookThumbnail
       - name: Package zip
         run: |
           cd macos/build
