@@ -255,7 +255,7 @@ pub fn render_package_html(info: &PackageInfo, custom_css: Option<&str>) -> Stri
         html.push_str("</section>");
     }
 
-    // 5. 原生库明细：默认展开，并按系统架构（arm64-v8a / armeabi-v7a / x86_64 / x86）或类型分类展示
+    // 5. 原生库明细：默认展开，顶部按架构提供 Tab 切换（点选切换架构，避免多 ABI 全量纵向占满页面）
     if !info.native_libs.is_empty() {
         let is_android = info.platform == "Android";
 
@@ -283,12 +283,60 @@ pub fn render_package_html(info: &PackageInfo, custom_css: Option<&str>) -> Stri
             )
         };
 
-        // 始终默认展开
+        // 始终默认展开，内部采用纯 CSS Radio Tab 实现零 JS 依赖的架构切换
         html.push_str("<section class=\"card\"><details open><summary>");
         html.push_str(&escape_html(&title));
-        html.push_str("</summary><div class=\"abi-groups\">");
+        html.push_str("</summary>");
 
-        for (abi, mut libs) in groups {
+        // 动态输出每个架构 Tab 的选中切换规则，支持任意数量的架构且在 Quick Look 沙箱内 100% 原生可用
+        html.push_str("<style>");
+        for idx in 0..groups.len() {
+            html.push_str(&format!(
+                "#abi-tab-{idx}:checked ~ .abi-tabbar label[for=\"abi-tab-{idx}\"] {{ background: var(--card); color: var(--text); border-color: #3b82f6; box-shadow: 0 2px 6px rgba(59,130,246,0.16); }}\n\
+                 #abi-tab-{idx}:checked ~ .abi-panels .abi-panel[data-abi-idx=\"{idx}\"] {{ display: block; }}\n"
+            ));
+        }
+        html.push_str("</style>");
+
+        html.push_str("<div class=\"abi-tabs\">");
+        for idx in 0..groups.len() {
+            html.push_str(&format!(
+                "<input type=\"radio\" class=\"abi-radio\" name=\"abi-tab-group\" id=\"abi-tab-{idx}\"{}/>",
+                if idx == 0 { " checked" } else { "" }
+            ));
+        }
+
+        // 顶部架构切换栏
+        html.push_str("<div class=\"abi-tabbar\" role=\"tablist\">");
+        for (idx, (abi, libs)) in groups.iter().enumerate() {
+            let group_bytes: u64 = libs.iter().map(|l| l.size).sum();
+            let group_size_str = crate::model::format_bytes(group_bytes);
+            let dot_cls = if abi.contains("64") {
+                "abi-dot abi-64"
+            } else if abi.contains("arm") || abi == "x86" {
+                "abi-dot abi-32"
+            } else {
+                "abi-dot"
+            };
+            html.push_str(&format!(
+                "<label class=\"abi-tab\" for=\"abi-tab-{idx}\" role=\"tab\" title=\"切换到 {} ({} 个库 · {})\">",
+                escape_html(abi),
+                libs.len(),
+                escape_html(&group_size_str)
+            ));
+            html.push_str("<span class=\"");
+            html.push_str(dot_cls);
+            html.push_str("\"></span><span class=\"abi-tab-name\">");
+            html.push_str(&escape_html(abi));
+            html.push_str("</span><span class=\"abi-tab-cnt\">");
+            html.push_str(&libs.len().to_string());
+            html.push_str("</span></label>");
+        }
+        html.push_str("</div>");
+
+        // 各架构对应的内容面板（同一时间仅显示当前选中的 1 个架构）
+        html.push_str("<div class=\"abi-panels\">");
+        for (idx, (abi, mut libs)) in groups.into_iter().enumerate() {
             libs.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.name.cmp(&b.name)));
             let group_bytes: u64 = libs.iter().map(|l| l.size).sum();
             let group_size_str = crate::model::format_bytes(group_bytes);
@@ -303,7 +351,9 @@ pub fn render_package_html(info: &PackageInfo, custom_css: Option<&str>) -> Stri
                 "abi-badge"
             };
 
-            html.push_str("<details class=\"abi-group\" open><summary class=\"abi-summary\">");
+            html.push_str(&format!(
+                "<div class=\"abi-panel abi-group\" data-abi-idx=\"{idx}\"><div class=\"abi-panel-bar\">"
+            ));
             html.push_str("<span class=\"");
             html.push_str(abi_badge_cls);
             html.push_str("\">");
@@ -326,7 +376,7 @@ pub fn render_package_html(info: &PackageInfo, custom_css: Option<&str>) -> Stri
                 html.push_str(&txt);
                 html.push_str("</span>");
             }
-            html.push_str("</summary>");
+            html.push_str("</div>");
 
             html.push_str("<table class=\"data-table\"><thead><tr>");
             html.push_str("<th>库名</th><th>大小</th>");
@@ -391,10 +441,9 @@ pub fn render_package_html(info: &PackageInfo, custom_css: Option<&str>) -> Stri
                     libs.len()
                 ));
             }
-            html.push_str("</details>");
+            html.push_str("</div>");
         }
-
-        html.push_str("</div></details></section>");
+        html.push_str("</div></div></details></section>");
     }
 
     // 6. Android 组件概览、安全标志与四大组件明细
@@ -1044,19 +1093,39 @@ body {
 .card details summary { cursor: pointer; user-select: none; margin-bottom: 0; }
 .card details[open] summary { margin-bottom: 10px; }
 .inner-details { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
-.abi-groups { display: flex; flex-direction: column; gap: 10px; }
+.abi-tabs { display: flex; flex-direction: column; gap: 10px; }
+.abi-radio { position: absolute; opacity: 0; pointer-events: none; width: 0; height: 0; }
+.abi-tabbar {
+  display: flex; flex-wrap: wrap; gap: 6px;
+  padding: 5px; border-radius: 10px;
+  background: var(--code-bg); border: 1px solid var(--border);
+}
+.abi-tab {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 10px; border-radius: 7px; border: 1px solid transparent;
+  cursor: pointer; user-select: none; color: var(--muted);
+  font-size: 12px; font-weight: 600; transition: all 0.14s ease;
+}
+.abi-tab:hover { color: var(--text); background: rgba(128,128,128,0.08); }
+.abi-tab-name { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; }
+.abi-tab-cnt {
+  font-size: 10.5px; font-weight: 700; padding: 0 6px; border-radius: 999px;
+  background: rgba(128,128,128,0.16); color: var(--muted);
+}
+.abi-dot { width: 7px; height: 7px; border-radius: 50%; background: #64748b; flex: 0 0 auto; }
+.abi-dot.abi-64 { background: #2563eb; }
+.abi-dot.abi-32 { background: #d97706; }
+
+.abi-panel { display: none; }
 .abi-group {
   border: 1px solid var(--border); border-radius: 9px; overflow: hidden;
   background: var(--code-bg);
 }
-.abi-summary {
+.abi-panel-bar {
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
-  padding: 8px 10px !important; margin: 0 !important;
-  text-transform: none !important; letter-spacing: 0 !important;
-  font-size: 12px !important; color: var(--text) !important;
-  background: var(--code-bg);
+  padding: 8px 10px; border-bottom: 1px solid var(--border);
+  font-size: 12px; color: var(--text); background: var(--code-bg);
 }
-.abi-group[open] > .abi-summary { border-bottom: 1px solid var(--border); }
 .abi-group .data-table { background: var(--card); }
 .abi-badge {
   display: inline-block; padding: 2px 8px; border-radius: 6px;

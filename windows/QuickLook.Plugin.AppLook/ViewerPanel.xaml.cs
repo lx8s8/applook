@@ -172,7 +172,7 @@ namespace QuickLook.Plugin.AppLook
                     AddListSection($"动态链接库 ({m.LinkedDylibs.Count})", m.LinkedDylibs, expanded: false);
             }
 
-            // 6. 原生库明细：默认展开，并按系统架构（arm64-v8a / armeabi-v7a / x86_64 / x86）分类展示
+            // 6. 原生库明细：默认展开，顶部采用架构 Tab 切换，避免多架构同时展开占用过多行数
             if (info.NativeLibs?.Count > 0)
             {
                 var isAndroid = info.Platform == "Android";
@@ -193,43 +193,56 @@ namespace QuickLook.Plugin.AppLook
                     IsExpanded = true,
                     Foreground = _textBrush
                 };
-                var groupsStack = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
 
-                foreach (var g in grouped)
+                var bodyStack = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+                var tabBarBorder = new Border
                 {
+                    Background = _pillBrush,
+                    BorderBrush = _borderBrush,
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(9),
+                    Padding = new Thickness(5),
+                    Margin = new Thickness(0, 0, 0, 8)
+                };
+                var tabBar = new WrapPanel();
+                tabBarBorder.Child = tabBar;
+
+                var panelHost = new Border
+                {
+                    Background = _pillBrush,
+                    BorderBrush = _borderBrush,
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(8),
+                    Padding = new Thickness(10, 8, 10, 8)
+                };
+
+                var tabButtons = new List<Button>();
+                var panels = new List<UIElement>();
+
+                for (int idx = 0; idx < grouped.Count; idx++)
+                {
+                    var g = grouped[idx];
                     var libs = g.OrderByDescending(l => l.Size).ThenBy(l => l.Name, StringComparer.OrdinalIgnoreCase).ToList();
                     var totalSize = FormatBytes(libs.Sum(l => l.Size));
-                    var headerRow = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
                     var badgeColor = g.Key.IndexOf("64", StringComparison.OrdinalIgnoreCase) >= 0
                         ? "#2563EB"
                         : (g.Key.IndexOf("arm", StringComparison.OrdinalIgnoreCase) >= 0 || string.Equals(g.Key, "x86", StringComparison.OrdinalIgnoreCase))
                             ? "#D97706"
                             : "#475569";
-                    headerRow.Children.Add(BuildBadge(g.Key, badgeColor));
-                    headerRow.Children.Add(new TextBlock
+
+                    // 构建该架构对应的面板内容
+                    var panelStack = new StackPanel();
+                    var summaryRow = new WrapPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 6) };
+                    summaryRow.Children.Add(BuildBadge(g.Key, badgeColor));
+                    summaryRow.Children.Add(new TextBlock
                     {
                         Text = $"{libs.Count} 个库 · 共 {totalSize}",
                         FontSize = 12,
                         Foreground = _mutedBrush,
                         VerticalAlignment = VerticalAlignment.Center
                     });
+                    panelStack.Children.Add(summaryRow);
 
-                    var subBorder = new Border
-                    {
-                        Background = _pillBrush,
-                        BorderBrush = _borderBrush,
-                        BorderThickness = new Thickness(1),
-                        CornerRadius = new CornerRadius(8),
-                        Padding = new Thickness(10, 6, 10, 8),
-                        Margin = new Thickness(0, 0, 0, 8)
-                    };
-                    var subExp = new Expander
-                    {
-                        Header = headerRow,
-                        IsExpanded = true,
-                        Foreground = _textBrush
-                    };
-                    var listStack = new StackPanel { Margin = new Thickness(4, 6, 0, 0) };
                     foreach (var l in libs.Take(150))
                     {
                         var align = string.IsNullOrWhiteSpace(l.AlignmentNote) ? "" : $"  ({l.AlignmentNote})";
@@ -250,14 +263,77 @@ namespace QuickLook.Plugin.AppLook
                         {
                             row.Children.Add(BuildRuleInlineTag(l.RuleLabel, l.RuleId, l.Name));
                         }
-                        listStack.Children.Add(row);
+                        panelStack.Children.Add(row);
                     }
-                    subExp.Content = listStack;
-                    subBorder.Child = subExp;
-                    groupsStack.Children.Add(subBorder);
+                    panels.Add(panelStack);
+
+                    // 构建顶部架构切换按钮
+                    var tabContent = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                    tabContent.Children.Add(new Border
+                    {
+                        Width = 7,
+                        Height = 7,
+                        CornerRadius = new CornerRadius(4),
+                        Background = BrushFromHex(badgeColor),
+                        Margin = new Thickness(0, 0, 6, 0),
+                        VerticalAlignment = VerticalAlignment.Center
+                    });
+                    tabContent.Children.Add(new TextBlock
+                    {
+                        Text = g.Key,
+                        FontFamily = new FontFamily("Consolas"),
+                        FontSize = 11.5,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = _textBrush,
+                        Margin = new Thickness(0, 0, 6, 0),
+                        VerticalAlignment = VerticalAlignment.Center
+                    });
+                    tabContent.Children.Add(new TextBlock
+                    {
+                        Text = $"({libs.Count})",
+                        FontSize = 11,
+                        Foreground = _mutedBrush,
+                        VerticalAlignment = VerticalAlignment.Center
+                    });
+
+                    var capturedIdx = idx;
+                    var tabBtn = new Button
+                    {
+                        Content = tabContent,
+                        Background = Brushes.Transparent,
+                        BorderBrush = Brushes.Transparent,
+                        BorderThickness = new Thickness(1),
+                        Padding = new Thickness(9, 4, 9, 4),
+                        Margin = new Thickness(0, 0, 6, 2),
+                        Cursor = Cursors.Hand,
+                        ToolTip = $"切换到 {g.Key}（{libs.Count} 个库 · {totalSize}）"
+                    };
+                    tabButtons.Add(tabBtn);
+                    tabBar.Children.Add(tabBtn);
+
+                    tabBtn.Click += (_, __) =>
+                    {
+                        for (int j = 0; j < tabButtons.Count; j++)
+                        {
+                            var active = j == capturedIdx;
+                            tabButtons[j].Background = active ? _cardBrush : Brushes.Transparent;
+                            tabButtons[j].BorderBrush = active ? _techBrush : Brushes.Transparent;
+                        }
+                        panelHost.Child = panels[capturedIdx];
+                    };
                 }
 
-                outerExp.Content = groupsStack;
+                // 默认选中第一个架构 Tab
+                if (tabButtons.Count > 0)
+                {
+                    tabButtons[0].Background = _cardBrush;
+                    tabButtons[0].BorderBrush = _techBrush;
+                    panelHost.Child = panels[0];
+                }
+
+                bodyStack.Children.Add(tabBarBorder);
+                bodyStack.Children.Add(panelHost);
+                outerExp.Content = bodyStack;
                 outerCard.Child = outerExp;
                 RootStack.Children.Add(outerCard);
             }

@@ -564,6 +564,7 @@ fn test_apk_libchecker_features_and_ffi() {
         assert!(html.contains("MMKV"));
         assert!(html.contains("Jetpack Compose"));
         assert!(html.contains("abi-group"));
+        assert!(html.contains("abi-tabbar"));
         assert!(html.contains("arm64-v8a"));
         assert!(html.contains("applook-rule-data"));
         assert!(html.contains("ld-backdrop"));
