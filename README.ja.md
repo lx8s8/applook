@@ -15,6 +15,12 @@
   <a href="README.tr.md">Türkçe</a>
 </p>
 
+<img alt="AppLook: Instant Spacebar Preview for APK, AAB, IPA, HAP, MSIX on macOS and Windows" src="docs/readme/cover.png" width="100%">
+
+<p align="center">
+  <img alt="AppLook Icon" src="assets/applook-icon.png" width="96">
+</p>
+
 <h1 align="center">AppLook</h1>
 
 <p align="center">

@@ -30,6 +30,8 @@ targets:
       - path: Shared
         excludes:
           - "module.modulemap"
+      - path: Resources/AppIcon.icns
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.applook.AppLook
