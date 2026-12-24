@@ -2,14 +2,15 @@
 //! 同时支持 Stage 模型 (`module.json`) 与 FA 模型 (`config.json`)。
 
 use std::collections::BTreeSet;
-use std::io::{Read, Seek};
+use std::io::{Cursor, Read, Seek};
 
 use serde_json::Value;
 use zip::ZipArchive;
 
 use super::android_elf::inspect_elf_header;
 use super::rules::{match_android_native_lib, rules_version_label};
-use super::{read_zip_entry, zip_entry_names};
+use super::harmony_index::lookup_string;
+use super::{read_zip_entry, zip_entry_names, MAX_EMBEDDED_APK_BYTES};
 use crate::icon::is_supported_raster;
 use crate::model::{format_bytes, KeyValue, NativeLibInfo, PackageInfo};
 
@@ -20,6 +21,7 @@ pub fn inspect_hap<R: Read + Seek>(zip: &mut ZipArchive<R>, info: &mut PackageIn
     if let Some(bytes) = read_zip_entry(zip, "module.json", 4 << 20) {
         if let Ok(val) = serde_json::from_slice::<Value>(&bytes) {
             parse_stage_module_json(&val, info);
+            resolve_hap_labels(zip, &val, info);
         }
     } else if let Some(bytes) = read_zip_entry(zip, "config.json", 4 << 20) {
         if let Ok(val) = serde_json::from_slice::<Value>(&bytes) {
@@ -207,4 +209,79 @@ fn parse_fa_config_json(val: &Value, info: &mut PackageInfo) {
             }
         }
     }
+}
+
+
+/// 通过 `resources.index` 把 `app.labelId` / `module.descriptionId` 解析为真实应用名与简介
+fn resolve_hap_labels<R: Read + Seek>(zip: &mut ZipArchive<R>, val: &Value, info: &mut PackageInfo) {
+    let Some(index) = read_zip_entry(zip, "resources.index", 16 << 20) else {
+        return;
+    };
+    let id_of = |ptr: &str| val.pointer(ptr).and_then(|v| v.as_u64()).map(|v| v as u32);
+
+    if let Some(name) = id_of("/app/labelId").and_then(|id| lookup_string(&index, id)) {
+        if let Some(module_name) = info.app_name.take() {
+            if module_name != name {
+                info.extra_fields.push(KeyValue {
+                    key: "Module".to_string(),
+                    value: module_name,
+                });
+            }
+        }
+        info.app_name = Some(name);
+    }
+    if info.description.is_none() {
+        info.description = id_of("/module/descriptionId").and_then(|id| lookup_string(&index, id));
+    }
+}
+
+/// 解析 HarmonyOS 整包 `.app`（内含 `pack.info` 与多个 `.hap` / `.hsp`）
+pub fn inspect_harmony_app<R: Read + Seek>(zip: &mut ZipArchive<R>, info: &mut PackageInfo) {
+    let entries = zip_entry_names(zip);
+
+    let mut modules: Vec<String> = entries
+        .iter()
+        .filter(|n| {
+            let l = n.to_ascii_lowercase();
+            l.ends_with(".hap") || l.ends_with(".hsp")
+        })
+        .cloned()
+        .collect();
+    modules.sort();
+
+    // 优先解析 entry 主模块，其次第一个 .hap
+    let primary = modules
+        .iter()
+        .find(|n| n.to_ascii_lowercase().contains("entry") && n.to_ascii_lowercase().ends_with(".hap"))
+        .or_else(|| modules.iter().find(|n| n.to_ascii_lowercase().ends_with(".hap")))
+        .cloned();
+
+    if let Some(name) = primary {
+        if let Some(bytes) = read_zip_entry(zip, &name, MAX_EMBEDDED_APK_BYTES) {
+            if let Ok(mut inner) = ZipArchive::new(Cursor::new(bytes)) {
+                inspect_hap(&mut inner, info);
+            }
+        }
+    }
+
+    // pack.info 兜底包名 / 版本 / 发布者
+    if let Some(bytes) = read_zip_entry(zip, "pack.info", 4 << 20) {
+        if let Ok(val) = serde_json::from_slice::<Value>(&bytes) {
+            let s = |ptr: &str| val.pointer(ptr).and_then(|v| v.as_str()).map(str::to_string);
+            if info.package_id.is_none() {
+                info.package_id = s("/summary/app/bundleName");
+            }
+            if info.version_name.is_none() {
+                info.version_name = s("/summary/app/version/name");
+            }
+            if info.version_code.is_none() {
+                info.version_code = val
+                    .pointer("/summary/app/version/code")
+                    .and_then(|v| v.as_i64())
+                    .map(|n| n.to_string());
+            }
+        }
+    }
+
+    info.split_modules = modules;
 }

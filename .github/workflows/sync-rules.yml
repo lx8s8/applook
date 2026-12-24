@@ -1,0 +1,54 @@
+name: Sync LibChecker-Rules
+
+on:
+  schedule:
+    # 每周一 UTC 03:00 自动检查上游 LibChecker-Rules 规则库更新
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync-rules:
+    name: Update Embedded LibChecker-Rules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Sync & Compile LibChecker-Rules Bundle
+        run: python3 scripts/sync_libchecker_rules.py
+
+      - name: Check for Changes
+        id: diff
+        run: |
+          if git diff --quiet crates/applook-core/assets/libchecker_rules.json.deflate; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Verify Rust Tests with Updated Rules
+        if: steps.diff.outputs.changed == 'true'
+        run: cargo test --workspace
+
+      - name: Create Pull Request
+        if: steps.diff.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: chore/sync-libchecker-rules
+          delete-branch: true
+          commit-message: "chore(rules): sync upstream LibChecker-Rules bundle"
+          title: "chore(rules): update embedded LibChecker-Rules"
+          body: |
+            Automated weekly sync of upstream [LibChecker/LibChecker-Rules](https://github.com/LibChecker/LibChecker-Rules).
+
+            - Regenerated `crates/applook-core/assets/libchecker_rules.json.deflate`
+            - Verified `cargo test --workspace` passes
+          labels: |
+            automated
+            dependencies

@@ -17,9 +17,9 @@
 	<key>CFBundlePackageType</key>
 	<string>XPC!</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.2.0</string>
+	<string>0.3.0</string>
 	<key>CFBundleVersion</key>
-	<string>2</string>
+	<string>3</string>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionAttributes</key>
@@ -52,6 +52,12 @@
 				<string>com.apple.provisionprofile</string>
 				<string>com.huawei.harmonyos.hap</string>
 				<string>dyn.ah62d4rv4ge80u2pu</string>
+				<string>com.huawei.harmonyos.hsp</string>
+				<string>dyn.ah62d4rv4ge80u65u</string>
+				<string>com.google.android.aar</string>
+				<string>org.debian.deb-archive</string>
+				<string>dyn.ah62d4rv4ge80k3pc</string>
+				<string>com.apple.installer-package-archive</string>
 				<string>com.microsoft.windows.msix</string>
 				<string>com.microsoft.windows.appx</string>
 				<string>com.microsoft.windows.msixbundle</string>

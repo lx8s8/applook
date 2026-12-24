@@ -22,6 +22,7 @@ enum FileAssociationManager {
         AssociableFormat(ext: "apkm", group: "Android", title: ".apkm (APKMirror 分包)", fallbackUTIs: ["com.applook.android.apkm"], isMobileDefault: true),
         AssociableFormat(ext: "apks", group: "Android", title: ".apks (Split APKs)", fallbackUTIs: ["com.applook.android.apks"], isMobileDefault: true),
         AssociableFormat(ext: "xapk", group: "Android", title: ".xapk (XAPK 整合包)", fallbackUTIs: ["com.applook.android.xapk"], isMobileDefault: true),
+        AssociableFormat(ext: "aar", group: "Android", title: ".aar (Android Library 归档)", fallbackUTIs: ["com.google.android.aar"], isMobileDefault: false),
 
         // Apple
         AssociableFormat(ext: "ipa", group: "Apple", title: ".ipa (iOS 安装包)", fallbackUTIs: ["com.apple.itunes.ipa"], isMobileDefault: true),
@@ -32,6 +33,11 @@ enum FileAssociationManager {
 
         // HarmonyOS
         AssociableFormat(ext: "hap", group: "HarmonyOS", title: ".hap (鸿蒙应用包)", fallbackUTIs: ["com.huawei.harmonyos.hap"], isMobileDefault: true),
+        AssociableFormat(ext: "hsp", group: "HarmonyOS", title: ".hsp (鸿蒙动态共享包)", fallbackUTIs: ["com.huawei.harmonyos.hsp"], isMobileDefault: false),
+
+        // Developer / Installer
+        AssociableFormat(ext: "deb", group: "Developer / Installer", title: ".deb (Debian / iOS Tweak 包)", fallbackUTIs: ["org.debian.deb-archive"], isMobileDefault: false),
+        AssociableFormat(ext: "pkg", group: "Developer / Installer", title: ".pkg (macOS 安装包)", fallbackUTIs: ["com.apple.installer-package-archive"], isMobileDefault: false),
 
         // Windows & Packages
         AssociableFormat(ext: "msix", group: "Windows / 包", title: ".msix (Windows 应用包)", fallbackUTIs: ["com.microsoft.windows.msix"], isMobileDefault: false),

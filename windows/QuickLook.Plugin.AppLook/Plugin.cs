@@ -40,10 +40,11 @@ namespace QuickLook.Plugin.AppLook
                 return true;
 
             var ext = Path.GetExtension(lower);
-            return ext is ".apk" or ".aab" or ".apkm" or ".apks" or ".xapk"
+            return ext is ".apk" or ".aab" or ".apkm" or ".apks" or ".xapk" or ".aar"
                 or ".ipa" or ".tipa" or ".xcarchive" or ".appex"
                 or ".mobileprovision" or ".provisionprofile"
-                or ".hap"
+                or ".hap" or ".hsp" or ".app"
+                or ".deb" or ".pkg"
                 or ".msix" or ".appx" or ".msixbundle" or ".appxbundle"
                 or ".nupkg" or ".snupkg";
         }

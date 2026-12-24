@@ -17,9 +17,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.2.0</string>
+	<string>0.3.0</string>
 	<key>CFBundleVersion</key>
-	<string>2</string>
+	<string>3</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.developer-tools</string>
 	<key>NSHighResolutionCapable</key>
@@ -84,7 +84,19 @@
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>HarmonyOS Ability Package (HAP)</string>
+			<string>Android Library (AAR)</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.google.android.aar</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>HarmonyOS Package (HAP/HSP)</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
@@ -92,6 +104,20 @@
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>com.huawei.harmonyos.hap</string>
+				<string>com.huawei.harmonyos.hsp</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Debian &amp; macOS Installer Packages (DEB/PKG)</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>org.debian.deb-archive</string>
+				<string>com.apple.installer-package-archive</string>
 			</array>
 		</dict>
 		<dict>
@@ -204,6 +230,45 @@
 			<dict>
 				<key>public.filename-extension</key>
 				<array><string>hap</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array><string>public.data</string></array>
+			<key>UTTypeDescription</key>
+			<string>HarmonyOS Shared Package (HSP)</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.huawei.harmonyos.hsp</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array><string>hsp</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array><string>public.data</string></array>
+			<key>UTTypeDescription</key>
+			<string>Android Library Archive (AAR)</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.google.android.aar</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array><string>aar</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array><string>public.data</string></array>
+			<key>UTTypeDescription</key>
+			<string>Debian / iOS Tweak Package (DEB)</string>
+			<key>UTTypeIdentifier</key>
+			<string>org.debian.deb-archive</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array><string>deb</string></array>
 			</dict>
 		</dict>
 		<dict>

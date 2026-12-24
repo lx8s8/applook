@@ -39,9 +39,9 @@
 
 <table align="center">
   <tr>
-    <td align="center" width="25%"><h3>16+</h3>支持包格式<br><sub>APK、AAB、IPA、HAP、MSIX…</sub></td>
-    <td align="center" width="25%"><h3>零外依</h3>纯 Rust 解析<br><sub>无需 aapt / bundletool / OpenSSL</sub></td>
-    <td align="center" width="25%"><h3>macOS 15+</h3>现代 <code>.appex</code><br><sub>数据型预览与图标缩略图扩展</sub></td>
+    <td align="center" width="25%"><h3>21+</h3>支持包格式<br><sub>APK、AAB、IPA、HAP、AAR、DEB、PKG…</sub></td>
+    <td align="center" width="25%"><h3>零外依</h3>纯 Rust 核心<br><sub>离线 LibChecker 规则 · 14 国语言</sub></td>
+    <td align="center" width="25%"><h3>双端全能</h3>预览 + 缩略图<br><sub>角标图标 · 双包对比 · ADB 安装</sub></td>
     <td align="center" width="25%"><h3>RustyFiles</h3>开箱即用<br><sub>原生兼容 macOS 与 Windows 版</sub></td>
   </tr>
 </table>
@@ -52,10 +52,18 @@
 
 | 生态 | 支持扩展名 | 提取与展示内容 |
 | :--- | :--- | :--- |
-| **Android** | `.apk`, `.apk.1`, `.aab`, `.apkm`, `.apks`, `.xapk` | 应用名、包名、版本号/Build、minSdk / targetSdk / compileSdk、ABI 与纯 64 位判定、**参考 LibChecker 的原生库 `.so` 详细体检与 Android 15+ 16KB 页对齐检测**、内置框架/SDK/商业加固壳规则识别（Flutter、React Native、Unity、Kotlin、Compose、MMKV、360/乐固/聚安全/梆梆等）、四大组件明细与 `exported` 标记、MultiDex 数量、AGP 版本、权限与特性、签名方案（`v1`/`v2`/`v3`/`v3.1`）与 X.509 证书指纹、AAB Protobuf 清单/动态模块、高密度及 Adaptive 图标 |
-| **Apple** | `.ipa`, `.tipa`, `.xcarchive`, `.appex`, `.mobileprovision`, `.provisionprofile` | 应用名、Bundle ID、版本号/Build、最低系统、SDK、设备家族、**参考 BinaryExplorer / IPAAuditor 的 Mach-O 安全体检（架构切片、FairPlay 加密/已砸壳识别、PIE、Swift/ObjC、动态链接库）**、内嵌 `Frameworks`/`PlugIns`/`Watch` 扫描、**iOS 17+ `PrivacyInfo.xcprivacy` 隐私清单体检**、URL Schemes 与后台模式、**自动解码 iOS CgBI PNG 图标**、`embedded.mobileprovision`（Profile 类型、Team、UUID、过期状态、设备列表、开发者证书）、Entitlements、ATS、`iTunesMetadata.plist`、Archive 备注 |
-| **HarmonyOS** | `.hap`, `.hap.1` | Stage (`module.json`) 与 FA (`config.json`) 包名、版本、API 等级、模块类型、设备类型、权限清单、原生 ABI 与图标 |
-| **Windows / 包** | `.msix`, `.appx`, `.msixbundle`, `.appxbundle`, `.nupkg`, `.snupkg` | 应用/包名、发布者、版本、架构、最低/测试系统版本、Capabilities、Logo 图标与描述 |
+| **Android** | `.apk`, `.apk.1`, `.aab`, `.apkm`, `.apks`, `.xapk`, `.aar` | 应用名、包名、版本号/Build、minSdk / targetSdk / compileSdk、**包体积构成可视化条**、ABI 与纯 64 位判定、**参考 LibChecker 的架构 Tab 切换 `.so` 体检与 Android 15+ 16KB 页对齐检测**、**离线内置 3,000+ LibChecker-Rules 规则（支持点击弹出中英库详情）**、四大组件明细与 `exported` 标记、**敏感权限风险分级与离线实时搜索**、MultiDex、AGP 版本、**APK Signing Block (`v1`/`v2`/`v3`/`v3.1`) X.509 证书与 SHA-256 / SHA-1 / MD5 一键复制**、**Adaptive Icon 前景/背景合成与纯 `<vector>` 矢量光栅化**、AAR (`classes.jar` / `proguard.txt` / `R.txt` / `prefab`) |
+| **Apple** | `.ipa`, `.tipa`, `.xcarchive`, `.appex`, `.mobileprovision`, `.provisionprofile`, `.pkg` | 应用名、Bundle ID、版本号/Build、最低系统、SDK、**包体积构成条**、**Mach-O 安全体检（架构切片、FairPlay 加密/砸壳识别、PIE、Swift/ObjC、动态链接库）**、内嵌 `Frameworks`/`PlugIns`/`Watch`、**iOS 17+ `PrivacyInfo.xcprivacy` 隐私清单体检**、风险分级 `NS*UsageDescription` 权限、**自动解码 CgBI PNG 与 `Assets.car` (BOM/LZFSE) 高清图标提取**、`embedded.mobileprovision` 与证书、Entitlements、ATS、`iTunesMetadata.plist`、**macOS 扁平 XAR `.pkg`（`Distribution` / `PackageInfo` / 安装脚本安全审计与签名证书）** |
+| **HarmonyOS** | `.hap`, `.hap.1`, `.hsp`, `.app` | Stage (`module.json`) 与 FA (`config.json`) 包名、**通过二进制 `resources.index` (RestoolV2) 解析真实应用名**、`.app` 整包与 `.hsp` 动态共享包分析、API 等级、设备类型、风险分级权限、原生 ELF `.so` 与图标 |
+| **Linux / 越狱插件** | `.deb` | 纯 Rust `ar` + `tar` (`gz`/`xz`/`zst`) 解析：`control` 元数据、依赖与维护者脚本警告、**iOS 越狱 Tweak 自动识别（MobileSubstrate 与 Rootless `/var/jb`、`.dylib` Mach-O 架构与 `.plist` 注入目标）** |
+| **Windows / 包** | `.msix`, `.appx`, `.msixbundle`, `.appxbundle`, `.nupkg`, `.snupkg` | 应用/包名、发布者、版本、架构、最低/测试系统版本、Capabilities、包体积构成、Logo 图标与描述 |
+
+## v0.3.0 新特性亮点
+
+- **双包版本对比 (Diff Mode)**：把两个包同时拖进 AppLook 窗口（或点击 **「对比…」** / 使用 `applook-cli --diff old new`），一目了然对比体积增减、版本与 SDK 变更、签名证书一致性告警、权限/SDK/原生库/`exported` 组件增删。
+- **高效开发者工具栏**：签名证书 `SHA-256` / `SHA-1` / `MD5` 与文件 `SHA-256` 一键复制；支持一键导出高清 `.png` 图标、Markdown 审计报告 (`.md`) 与 `.json`；macOS 窗口自动检测本机 `adb` 提供 **一键 `ADB 安装`**。
+- **Windows 资源管理器 / RustyFiles 缩略图图标**：纯 Rust 编写的免管理员 HKCU COM 扩展（`applook_thumb.dll`），在 Windows 文件夹内直接渲染带格式角标的透明圆角真图标。
+- **全端 14 国语言国际化**：预览报告、macOS 宿主应用与 Windows WPF 插件自动跟随系统语言。
 
 ---
 
@@ -64,15 +72,12 @@
 ```text
 applook/
 ├── crates/
-│   ├── applook-core/          # 纯 Rust 解析核心（AXML / ARSC / AAB Protobuf / Plist / CgBI PNG / X.509）+ HTML 渲染 + C FFI
-│   └── applook-cli/           # 命令行调试工具（输出摘要、JSON、导出 HTML 预览与 PNG 图标）
-├── macos/                     # macOS 宿主 App + 现代 .appex 扩展（QLPreview + QLThumbnail）
-│   ├── project.yml            # XcodeGen 声明式工程配置
-│   └── scripts/build.sh       # 一键构建 AppLook.app
+│   ├── applook-core/          # 纯 Rust 核心引擎（AXML / ARSC / Protobuf / Vector SVG / Assets.car / XAR / DEB / APK SigBlock / RestoolV2）+ Diff + HTML/MD 渲染 + C FFI
+│   ├── applook-cli/           # 命令行工具（摘要、JSON、HTML、Markdown 报告、PNG 图标、--diff 双包对比）
+│   └── applook-win-thumb/     # 纯 Rust Windows Shell IThumbnailProvider COM 缩略图扩展（圆角真图标 + 格式角标）
+├── macos/                     # macOS 宿主 App（Diff、导出、ADB 安装）+ 现代 .appex 扩展（QLPreview + QLThumbnail）
 ├── windows/                   # Windows QL-Win/QuickLook 原生 WPF 插件（.qlplugin）
-│   ├── QuickLook.Plugin.AppLook/
-│   └── scripts/build-qlplugin.ps1
-└── .github/workflows/build.yml # 双平台 CI 自动构建（macOS 通用包 + Windows x64/ARM64）
+└── .github/workflows/         # 双平台 CI 自动构建发布 + 每周自动同步 LibChecker-Rules PR
 ```
 
 ---
@@ -129,7 +134,7 @@ RustyFiles Windows 版原生支持通过管道对接 [QL-Win/QuickLook](https://
 irm https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-windows.ps1 | iex
 ```
 
-> 自动检测并引导通过 `winget` 安装 `QL-Win/QuickLook`、自动下载最新版 `QuickLook.Plugin.AppLook.qlplugin` 装入插件目录并重启 QuickLook。
+> 自动检测并引导通过 `winget` 安装 `QL-Win/QuickLook`、自动下载最新版 `QuickLook.Plugin.AppLook.qlplugin`、自动免管理员注册 **Windows 资源管理器 / RustyFiles 缩略图扩展**（`applook_thumb.dll`，可加 `-SkipThumbnails` 跳过）并重启 QuickLook。
 
 #### 方式二：双击 `.qlplugin` 或从源码构建
 
@@ -149,10 +154,13 @@ irm https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-windows
 # 查看应用包摘要
 cargo run -p applook-cli -- /path/to/app.apk
 
-# 导出 JSON、HTML 预览页与归一化后的 PNG 图标
-cargo run -p applook-cli -- /path/to/app.aab --json --html /tmp/preview.html --icon /tmp/icon.png
+# 导出 JSON、HTML 预览页、Markdown 审计报告与归一化 PNG 图标
+cargo run -p applook-cli -- /path/to/app.aab --json --html /tmp/preview.html --md /tmp/report.md --icon /tmp/icon.png
 
-# 运行全格式集成测试（二进制 APK、Protobuf AAB、APKM、CgBI IPA、HAP、MSIX、NUPKG、C FFI）
+# 双包版本 Diff 对比
+cargo run -p applook-cli -- --diff /path/to/old.apk /path/to/new.apk --html /tmp/diff.html
+
+# 运行全格式集成测试
 cargo test --workspace
 ```
 

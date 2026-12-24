@@ -22,6 +22,11 @@ pub enum PackageKind {
     MsixBundle,
     AppxBundle,
     Nupkg,
+    Hsp,
+    HarmonyApp,
+    Aar,
+    Deb,
+    Pkg,
 }
 
 impl PackageKind {
@@ -44,6 +49,11 @@ impl PackageKind {
             Self::MsixBundle => "Windows App Bundle (MSIXBUNDLE)",
             Self::AppxBundle => "Windows App Bundle (APPXBUNDLE)",
             Self::Nupkg => "NuGet Package (.nupkg)",
+            Self::Hsp => "HarmonyOS Shared Package (HSP)",
+            Self::HarmonyApp => "HarmonyOS App Bundle (.app)",
+            Self::Aar => "Android Library (AAR)",
+            Self::Deb => "Debian / iOS Tweak Package (DEB)",
+            Self::Pkg => "macOS Installer Package (PKG)",
         }
     }
 
@@ -54,7 +64,10 @@ impl PackageKind {
             Self::Ipa | Self::Tipa | Self::XcArchive | Self::AppEx | Self::MobileProvision => {
                 "Apple"
             }
-            Self::Hap => "HarmonyOS",
+            Self::Hap | Self::Hsp | Self::HarmonyApp => "HarmonyOS",
+            Self::Aar => "Android",
+            Self::Deb => "Apple",
+            Self::Pkg => "Apple",
             Self::Msix | Self::Appx | Self::MsixBundle | Self::AppxBundle => "Windows",
             Self::Nupkg => "Package",
         }
@@ -79,6 +92,11 @@ impl PackageKind {
             Self::MsixBundle => "MSIXBUNDLE",
             Self::AppxBundle => "APPXBUNDLE",
             Self::Nupkg => "NUPKG",
+            Self::Hsp => "HSP",
+            Self::HarmonyApp => "APP",
+            Self::Aar => "AAR",
+            Self::Deb => "DEB",
+            Self::Pkg => "PKG",
         }
     }
 }
@@ -112,6 +130,38 @@ pub struct CertificateInfo {
     pub not_after: Option<String>,
     pub expire_status: Option<ExpireStatus>,
     pub sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha1: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub md5: Option<String>,
+    /// 证书来源签名方案（v1 / v2 / v3 / v3.1）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheme: Option<String>,
+}
+
+/// 包体积构成分段（按压缩后占用统计）
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SizeSegment {
+    /// 稳定分类键：dex / native / resources / assets / frameworks / plugins / binary / other
+    pub key: String,
+    pub label: String,
+    pub bytes: u64,
+    pub bytes_human: String,
+    pub percent: f32,
+}
+
+/// 权限风险等级与说明（支持 Android / HarmonyOS / Apple 敏感权限分级）
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PermissionInfo {
+    pub name: String,
+    /// 风险等级："high" | "medium" | "normal"
+    pub risk: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desc_zh: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desc_en: Option<String>,
 }
 
 /// iOS iTunesMetadata.plist 信息
@@ -256,6 +306,8 @@ pub struct PackageInfo {
     pub file_path: String,
     pub file_size: u64,
     pub file_size_human: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_sha256: Option<String>,
     pub modified_at: Option<String>,
 
     pub app_name: Option<String>,
@@ -275,6 +327,9 @@ pub struct PackageInfo {
 
     /// 归一化为标准 PNG 后的 Base64 字符串（供 HTML 与 JSON 客户端渲染）
     pub icon_png_base64: Option<String>,
+    /// 纯矢量图标的 SVG 文本（当应用仅提供 Android `<vector>` 图标时用于无损高清预览）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon_svg: Option<String>,
     /// 原始 PNG 字节（序列化跳过，供缩略图与内部使用）
     #[serde(skip)]
     pub icon_png_bytes: Option<Vec<u8>>,
@@ -295,6 +350,9 @@ pub struct PackageInfo {
 
     // Android 专有字段
     pub permissions: Vec<String>,
+    /// 带风险等级与中英说明的结构化权限明细（Android / HarmonyOS / Apple 通用）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub permission_details: Vec<PermissionInfo>,
     pub features_required: Vec<String>,
     pub features_optional: Vec<String>,
     pub launch_activity: Option<String>,
@@ -313,6 +371,9 @@ pub struct PackageInfo {
     pub signature_schemes: Vec<String>,
     pub split_modules: Vec<String>,
     pub split_apks: Vec<String>,
+    /// 包体积构成（DEX / 原生库 / 资源 / Assets 等占比）
+    #[serde(default)]
+    pub size_breakdown: Vec<SizeSegment>,
 
     // Apple 专有字段（对标 QLAppBundle + BinaryExplorer + IPAAuditor）
     pub archive_comment: Option<String>,
@@ -345,6 +406,7 @@ impl PackageInfo {
             file_path,
             file_size,
             file_size_human: format_bytes(file_size),
+            file_sha256: None,
             modified_at: None,
             app_name: None,
             package_id: None,
@@ -360,6 +422,7 @@ impl PackageInfo {
             device_families: Vec::new(),
             supported_locales: Vec::new(),
             icon_png_base64: None,
+            icon_svg: None,
             icon_png_bytes: None,
             tech_tags: Vec::new(),
             detected_rules: Vec::new(),
@@ -367,6 +430,7 @@ impl PackageInfo {
             rules_version: None,
             native_libs: Vec::new(),
             permissions: Vec::new(),
+            permission_details: Vec::new(),
             features_required: Vec::new(),
             features_optional: Vec::new(),
             launch_activity: None,
@@ -385,6 +449,7 @@ impl PackageInfo {
             signature_schemes: Vec::new(),
             split_modules: Vec::new(),
             split_apks: Vec::new(),
+            size_breakdown: Vec::new(),
             archive_comment: None,
             itunes_metadata: None,
             transport_security: Vec::new(),

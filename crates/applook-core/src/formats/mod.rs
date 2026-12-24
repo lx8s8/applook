@@ -1,12 +1,21 @@
+pub mod aar;
 pub mod android;
 pub mod android_arsc;
 pub mod android_axml;
 pub mod android_elf;
 pub mod android_proto;
+pub mod android_vector;
+pub mod apk_sigblock;
 pub mod apple;
+pub mod apple_car;
 pub mod apple_macho;
+pub mod breakdown;
 pub mod certs;
+pub mod deb;
+pub mod harmony_index;
 pub mod harmony;
+pub mod permissions;
+pub mod pkg_xar;
 pub mod rules;
 pub mod windows_pkg;
 
@@ -55,6 +64,12 @@ pub fn detect_kind(path: &Path) -> Option<PackageKind> {
         "msixbundle" => Some(PackageKind::MsixBundle),
         "appxbundle" => Some(PackageKind::AppxBundle),
         "nupkg" | "snupkg" => Some(PackageKind::Nupkg),
+        "hsp" => Some(PackageKind::Hsp),
+        "aar" => Some(PackageKind::Aar),
+        "deb" => Some(PackageKind::Deb),
+        "pkg" if path.is_file() => Some(PackageKind::Pkg),
+        // 鸿蒙 .app 为 ZIP 文件；macOS .app 为目录，不会命中
+        "app" if path.is_file() => Some(PackageKind::HarmonyApp),
         _ => None,
     }
 }

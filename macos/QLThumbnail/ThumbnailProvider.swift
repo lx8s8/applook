@@ -176,6 +176,14 @@ final class ThumbnailProvider: QLThumbnailProvider {
             return BadgeStyle(text: "PROV", color: colorFromHex(0x0284C7))
         case "hap":
             return BadgeStyle(text: "HAP", color: colorFromHex(0x4338CA))
+        case "hsp":
+            return BadgeStyle(text: "HSP", color: colorFromHex(0x4F46E5))
+        case "aar":
+            return BadgeStyle(text: "AAR", color: colorFromHex(0x059669))
+        case "deb":
+            return BadgeStyle(text: "DEB", color: colorFromHex(0xBE123C))
+        case "pkg":
+            return BadgeStyle(text: "PKG", color: colorFromHex(0x6D28D9))
         case "msix", "msixbundle":
             return BadgeStyle(text: "MSIX", color: colorFromHex(0x0284C7))
         case "appx", "appxbundle":

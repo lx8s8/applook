@@ -21,6 +21,8 @@ pub struct ProtoResourceValue {
     /// 若该条目本身是别名引用（如 @drawable/xxx -> @mipmap/ic_launcher），记录指向的资源 ID 或名称
     pub ref_id: Option<u32>,
     pub ref_name: Option<String>,
+    /// 若该条目为颜色值（#AARRGGBB）
+    pub color: Option<u32>,
 }
 
 /// 解析 AAB 中 `base/manifest/AndroidManifest.xml` 或 Adaptive Icon XML (aapt.pb.XmlNode)
@@ -135,6 +137,41 @@ fn known_proto_attr(res_id: u32) -> Option<&'static str> {
         0x010104ec => Some("usesCleartextTraffic"),
         0x0101052c => Some("roundIcon"),
         0x01010572 => Some("compileSdkVersion"),
+        // VectorDrawable / Shape / Gradient 常用框架属性 ID
+        0x01010155 => Some("height"),
+        0x01010159 => Some("width"),
+        0x0101019d => Some("startColor"),
+        0x0101019e => Some("endColor"),
+        0x0101019f => Some("angle"),
+        0x010101a0 => Some("type"),
+        0x010101a5 => Some("color"),
+        0x010101b5 => Some("pivotX"),
+        0x010101b6 => Some("pivotY"),
+        0x0101020b => Some("centerColor"),
+        0x01010324 => Some("scaleX"),
+        0x01010325 => Some("scaleY"),
+        0x01010326 => Some("rotation"),
+        0x01010402 => Some("viewportWidth"),
+        0x01010403 => Some("viewportHeight"),
+        0x01010404 => Some("fillColor"),
+        0x01010405 => Some("pathData"),
+        0x01010406 => Some("strokeColor"),
+        0x01010407 => Some("strokeWidth"),
+        0x01010408 => Some("strokeAlpha"),
+        0x01010409 => Some("fillAlpha"),
+        0x0101040b => Some("strokeLineCap"),
+        0x0101040c => Some("strokeLineJoin"),
+        0x01010457 => Some("translateX"),
+        0x01010458 => Some("translateY"),
+        0x01010510 => Some("offset"),
+        0x0101051e => Some("fillType"),
+        0x0101051f => Some("startX"),
+        0x01010520 => Some("startY"),
+        0x01010521 => Some("endX"),
+        0x01010522 => Some("endY"),
+        0x01010523 => Some("centerX"),
+        0x01010524 => Some("centerY"),
+        0x01010525 => Some("gradientRadius"),
         _ => None,
     }
 }
@@ -204,7 +241,17 @@ fn parse_proto_primitive(bytes: &[u8]) -> Option<String> {
         let (field, wire) = read_tag(bytes, &mut pos)?;
         match (field, wire) {
             // AOSP Resources.proto Primitive:
-            // int_decimal_value = 6, int_hexadecimal_value = 7, boolean_value = 8
+            // float_value = 2 (fixed32), dimension_value = 3 (varint/fixed32),
+            // int_decimal_value = 6, int_hexadecimal_value = 7, boolean_value = 8,
+            // color_argb8 = 9, color_rgb8 = 10, color_argb4 = 11, color_rgb4 = 12 (all varint or fixed32)
+            (2, 5) => {
+                let raw = read_fixed32(bytes, &mut pos)?;
+                return Some(format!("{}", f32::from_bits(raw)));
+            }
+            (3, 0) => {
+                let raw = read_varint(bytes, &mut pos)? as u32;
+                return Some(format!("{:.2}", super::android_axml::decode_android_complex(raw)));
+            }
             (6, 0) => return Some(format!("{}", read_varint(bytes, &mut pos)? as i32)),
             (7, 0) => return Some(format!("0x{:x}", read_varint(bytes, &mut pos)? as u32)),
             (8, 0) => {
@@ -217,10 +264,38 @@ fn parse_proto_primitive(bytes: &[u8]) -> Option<String> {
                     .to_string(),
                 )
             }
+            (9 | 10 | 11 | 12, 0) => {
+                let c = read_varint(bytes, &mut pos)? as u32;
+                return Some(format!("#{c:08x}"));
+            }
+            (9 | 10 | 11 | 12, 5) => {
+                let c = read_fixed32(bytes, &mut pos)?;
+                return Some(format!("#{c:08x}"));
+            }
             _ => skip_field(bytes, &mut pos, wire)?,
         }
     }
     None
+}
+
+fn parse_proto_primitive_color(bytes: &[u8]) -> Option<u32> {
+    let mut pos = 0usize;
+    while pos < bytes.len() {
+        let (field, wire) = read_tag(bytes, &mut pos)?;
+        match (field, wire) {
+            (9 | 10 | 11 | 12, 0) => return Some(read_varint(bytes, &mut pos)? as u32),
+            (9 | 10 | 11 | 12, 5) => return Some(read_fixed32(bytes, &mut pos)?),
+            _ => skip_field(bytes, &mut pos, wire)?,
+        }
+    }
+    None
+}
+
+fn read_fixed32(bytes: &[u8], pos: &mut usize) -> Option<u32> {
+    let end = pos.checked_add(4)?;
+    let slice: [u8; 4] = bytes.get(*pos..end)?.try_into().ok()?;
+    *pos = end;
+    Some(u32::from_le_bytes(slice))
 }
 
 fn parse_single_string_field1(bytes: &[u8]) -> Option<String> {
@@ -429,6 +504,7 @@ fn parse_pb_config_value(bytes: &[u8]) -> Option<ProtoResourceValue> {
     let mut file_path = None;
     let mut ref_id = None;
     let mut ref_name = None;
+    let mut color = None;
     let mut pos = 0usize;
 
     while pos < bytes.len() {
@@ -444,17 +520,18 @@ fn parse_pb_config_value(bytes: &[u8]) -> Option<ProtoResourceValue> {
             // ConfigValue.value = 2
             (2, 2) => {
                 let sub = read_bytes(bytes, &mut pos)?;
-                let (t, f, rid, rname) = parse_pb_value(sub);
+                let (t, f, rid, rname, col) = parse_pb_value(sub);
                 text = t;
                 file_path = f;
                 ref_id = rid;
                 ref_name = rname;
+                color = col;
             }
             _ => skip_field(bytes, &mut pos, wire)?,
         }
     }
 
-    if text.is_some() || file_path.is_some() || ref_id.is_some() || ref_name.is_some() {
+    if text.is_some() || file_path.is_some() || ref_id.is_some() || ref_name.is_some() || color.is_some() {
         Some(ProtoResourceValue {
             locale,
             density,
@@ -462,6 +539,7 @@ fn parse_pb_config_value(bytes: &[u8]) -> Option<ProtoResourceValue> {
             file_path,
             ref_id,
             ref_name,
+            color,
         })
     } else {
         None
@@ -499,7 +577,15 @@ fn parse_pb_configuration(bytes: &[u8]) -> (String, u32) {
     (locale, density)
 }
 
-fn parse_pb_value(bytes: &[u8]) -> (Option<String>, Option<String>, Option<u32>, Option<String>) {
+fn parse_pb_value(
+    bytes: &[u8],
+) -> (
+    Option<String>,
+    Option<String>,
+    Option<u32>,
+    Option<String>,
+    Option<u32>,
+) {
     let mut pos = 0usize;
     while pos < bytes.len() {
         let (field, wire) = match read_tag(bytes, &mut pos) {
@@ -520,12 +606,18 @@ fn parse_pb_value(bytes: &[u8]) -> (Option<String>, Option<String>, Option<u32>,
             }
         }
     }
-    (None, None, None, None)
+    (None, None, None, None, None)
 }
 
 fn parse_pb_item_payload(
     bytes: &[u8],
-) -> (Option<String>, Option<String>, Option<u32>, Option<String>) {
+) -> (
+    Option<String>,
+    Option<String>,
+    Option<u32>,
+    Option<String>,
+    Option<u32>,
+) {
     let mut pos = 0usize;
     while pos < bytes.len() {
         let (field, wire) = match read_tag(bytes, &mut pos) {
@@ -539,20 +631,28 @@ fn parse_pb_item_payload(
                     if let Some((id, rname)) = parse_proto_reference(sub) {
                         let rid = (id != 0).then_some(id);
                         let rn = (!rname.is_empty()).then_some(rname);
-                        return (None, None, rid, rn);
+                        return (None, None, rid, rn, None);
                     }
                 }
             }
             // Item.str = 2 / raw_str = 3 / styled_str = 4
             (2, 2) | (3, 2) | (4, 2) => {
                 if let Some(sub) = read_bytes(bytes, &mut pos) {
-                    return (parse_single_string_field1(sub), None, None, None);
+                    return (parse_single_string_field1(sub), None, None, None, None);
                 }
             }
             // Item.file = 5 (FileReference { path = 1 })
             (5, 2) => {
                 if let Some(sub) = read_bytes(bytes, &mut pos) {
-                    return (None, parse_single_string_field1(sub), None, None);
+                    return (None, parse_single_string_field1(sub), None, None, None);
+                }
+            }
+            // Item.prim = 7（颜色资源如 @color/ic_launcher_background）
+            (7, 2) => {
+                if let Some(sub) = read_bytes(bytes, &mut pos) {
+                    if let Some(c) = parse_proto_primitive_color(sub) {
+                        return (None, None, None, None, Some(c));
+                    }
                 }
             }
             _ => {
@@ -562,7 +662,7 @@ fn parse_pb_item_payload(
             }
         }
     }
-    (None, None, None, None)
+    (None, None, None, None, None)
 }
 
 fn read_nested_u32_field1(bytes: &[u8]) -> Option<u32> {

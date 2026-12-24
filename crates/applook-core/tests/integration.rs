@@ -720,3 +720,339 @@ fn test_hap_msix_nupkg() {
     assert_eq!(hap.package_id.as_deref(), Some("com.example.harmony"));
     let _ = fs::remove_dir_all(&dir);
 }
+
+fn write_tar_entry(out: &mut Vec<u8>, name: &str, data: &[u8]) {
+    let mut hdr = [0u8; 512];
+    let nb = name.as_bytes();
+    hdr[..nb.len().min(100)].copy_from_slice(&nb[..nb.len().min(100)]);
+    hdr[100..108].copy_from_slice(b"0000644\0");
+    hdr[108..116].copy_from_slice(b"0000000\0");
+    hdr[116..124].copy_from_slice(b"0000000\0");
+    let sz_oct = format!("{:011o}\0", data.len());
+    hdr[124..136].copy_from_slice(sz_oct.as_bytes());
+    hdr[136..148].copy_from_slice(b"00000000000\0");
+    hdr[148..156].copy_from_slice(b"        ");
+    hdr[156] = b'0';
+    hdr[257..263].copy_from_slice(b"ustar\0");
+    hdr[263..265].copy_from_slice(b"00");
+    let cksum: u32 = hdr.iter().map(|&b| b as u32).sum();
+    let ck_oct = format!("{:06o}\0 ", cksum);
+    hdr[148..156].copy_from_slice(ck_oct.as_bytes());
+    out.extend_from_slice(&hdr);
+    out.extend_from_slice(data);
+    let pad = (512 - (data.len() % 512)) % 512;
+    out.resize(out.len() + pad, 0);
+}
+
+fn write_ar_member(out: &mut Vec<u8>, name: &str, data: &[u8]) {
+    let hdr = format!(
+        "{:<16}{:<12}{:<6}{:<6}{:<8}{:<10}`\n",
+        name, "0", "0", "0", "100644", data.len()
+    );
+    assert_eq!(hdr.len(), 60);
+    out.extend_from_slice(hdr.as_bytes());
+    out.extend_from_slice(data);
+    if data.len() % 2 == 1 {
+        out.push(b'\n');
+    }
+}
+
+#[test]
+fn test_aar_inspection_and_permissions() {
+    let dir = temp_dir("aar");
+    let aar_path = dir.join("sdk-core-1.0.aar");
+    {
+        let mut jar_buf = Cursor::new(Vec::new());
+        {
+            let mut jz = ZipWriter::new(&mut jar_buf);
+            let opts = SimpleFileOptions::default();
+            jz.start_file("com/example/sdk/Client.class", opts).unwrap();
+            jz.write_all(&[0xCA, 0xFE, 0xBA, 0xBE]).unwrap();
+            jz.start_file("META-INF/sdk.kotlin_module", opts).unwrap();
+            jz.write_all(&[1, 2, 3]).unwrap();
+            jz.finish().unwrap();
+        }
+
+        let mut zip = ZipWriter::new(File::create(&aar_path).unwrap());
+        let opts = SimpleFileOptions::default();
+        let manifest = r#"<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.example.sdk">
+  <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="35"/>
+  <uses-permission android:name="android.permission.CAMERA"/>
+  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+  <uses-permission android:name="android.permission.INTERNET"/>
+</manifest>"#;
+        zip.start_file("AndroidManifest.xml", opts).unwrap();
+        zip.write_all(manifest.as_bytes()).unwrap();
+        zip.start_file("classes.jar", opts).unwrap();
+        zip.write_all(jar_buf.get_ref()).unwrap();
+        zip.start_file("jni/arm64-v8a/libmmkv.so", opts).unwrap();
+        zip.write_all(&make_elf64_so(16384)).unwrap();
+        zip.start_file("proguard.txt", opts).unwrap();
+        zip.write_all(b"-keep class com.example.sdk.** { *; }\n").unwrap();
+        zip.start_file("R.txt", opts).unwrap();
+        zip.write_all(b"int string sdk_name 0x0\nint id root 0x0\n").unwrap();
+        zip.start_file("prefab/modules/mmkv/module.json", opts).unwrap();
+        zip.write_all(b"{}").unwrap();
+        zip.finish().unwrap();
+    }
+
+    let info = applook_core::inspect_path(&aar_path).unwrap();
+    assert_eq!(info.kind, PackageKind::Aar);
+    assert_eq!(info.package_id.as_deref(), Some("com.example.sdk"));
+    assert!(info.tech_tags.iter().any(|t| t == "Kotlin"));
+    assert!(info.tech_tags.iter().any(|t| t == "ProGuard Rules"));
+    assert!(info.tech_tags.iter().any(|t| t == "Prefab C/C++"));
+    assert_eq!(info.native_libs.len(), 1);
+    assert_eq!(info.native_libs[0].rule_label.as_deref(), Some("MMKV"));
+    assert!(info.file_sha256.as_ref().is_some_and(|h| h.len() == 64));
+    assert!(!info.size_breakdown.is_empty());
+    // 权限风险分级：CAMERA -> high, ACCESS_FINE_LOCATION -> medium, INTERNET -> normal
+    assert_eq!(info.permission_details.len(), 3);
+    assert_eq!(info.permission_details[0].risk, "high");
+    assert_eq!(info.permission_details[1].risk, "medium");
+    assert_eq!(info.permission_details[2].risk, "normal");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_deb_ios_tweak_inspection() {
+    use flate2::write::GzEncoder;
+
+    let dir = temp_dir("deb");
+    let deb_path = dir.join("demo_tweak.deb");
+
+    let mut ctrl_tar = Vec::new();
+    write_tar_entry(
+        &mut ctrl_tar,
+        "./control",
+        b"Package: com.example.tweak\nName: DemoTweak\nVersion: 1.5.0\nArchitecture: iphoneos-arm64\nAuthor: Alice\nDepends: mobilesubstrate\nDescription: Sample Rootless iOS Tweak\n",
+    );
+    write_tar_entry(&mut ctrl_tar, "./postinst", b"#!/bin/sh\necho ok\n");
+    ctrl_tar.resize(ctrl_tar.len() + 1024, 0);
+    let mut ctrl_gz = GzEncoder::new(Vec::new(), Compression::default());
+    ctrl_gz.write_all(&ctrl_tar).unwrap();
+    let ctrl_gz = ctrl_gz.finish().unwrap();
+
+    let mut data_tar = Vec::new();
+    write_tar_entry(
+        &mut data_tar,
+        "./var/jb/Library/MobileSubstrate/DynamicLibraries/DemoTweak.dylib",
+        &make_sample_macho(false),
+    );
+    write_tar_entry(
+        &mut data_tar,
+        "./var/jb/Library/MobileSubstrate/DynamicLibraries/DemoTweak.plist",
+        br#"<?xml version="1.0"?><plist version="1.0"><dict><key>Filter</key><dict><key>Bundles</key><array><string>com.apple.springboard</string></array></dict></dict></plist>"#,
+    );
+    data_tar.resize(data_tar.len() + 1024, 0);
+    let mut data_gz = GzEncoder::new(Vec::new(), Compression::default());
+    data_gz.write_all(&data_tar).unwrap();
+    let data_gz = data_gz.finish().unwrap();
+
+    let mut deb = Vec::new();
+    deb.extend_from_slice(b"!<arch>\n");
+    write_ar_member(&mut deb, "debian-binary", b"2.0\n");
+    write_ar_member(&mut deb, "control.tar.gz", &ctrl_gz);
+    write_ar_member(&mut deb, "data.tar.gz", &data_gz);
+    fs::write(&deb_path, &deb).unwrap();
+
+    let info = applook_core::inspect_path(&deb_path).unwrap();
+    assert_eq!(info.kind, PackageKind::Deb);
+    assert_eq!(info.app_name.as_deref(), Some("DemoTweak"));
+    assert_eq!(info.package_id.as_deref(), Some("com.example.tweak"));
+    assert!(info.tech_tags.iter().any(|t| t == "iOS Tweak"));
+    assert!(info.tech_tags.iter().any(|t| t.contains("Rootless")));
+    assert_eq!(info.native_libs.len(), 1);
+    assert!(info
+        .extra_fields
+        .iter()
+        .any(|kv| kv.key == "Hook Targets" && kv.value.contains("com.apple.springboard")));
+    assert!(info.warnings.iter().any(|w| w.contains("postinst")));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_pkg_xar_inspection() {
+    use flate2::write::{GzEncoder, ZlibEncoder};
+
+    let dir = temp_dir("pkg");
+    let pkg_path = dir.join("installer.pkg");
+
+    let dist_xml = br#"<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+  <title>Demo Mac Tool</title>
+  <options hostArchitectures="arm64,x86_64"/>
+  <os-version min="13.0"/>
+  <pkg-ref id="com.example.mactool" version="3.1.0">#core.pkg</pkg-ref>
+</installer-gui-script>"#;
+
+    let pkginfo_xml = br#"<?xml version="1.0" encoding="utf-8"?>
+<pkg-info identifier="com.example.mactool" version="3.1.0" install-location="/Applications" auth="root">
+  <payload numberOfFiles="42" installKBytes="8192"/>
+</pkg-info>"#;
+
+    // 构造 gzip-cpio (070707) 脚本流，含 postinstall
+    let mut cpio = Vec::new();
+    let push_cpio = |dst: &mut Vec<u8>, name: &str, body: &[u8]| {
+        let name_nul = format!("{name}\0");
+        let hdr = format!(
+            "07070700000000000010075500000000000000000100000000000000000{:06o}{:011o}",
+            name_nul.len(),
+            body.len()
+        );
+        assert_eq!(hdr.len(), 76);
+        dst.extend_from_slice(hdr.as_bytes());
+        dst.extend_from_slice(name_nul.as_bytes());
+        dst.extend_from_slice(body);
+    };
+    push_cpio(&mut cpio, "./postinstall", b"#!/bin/sh\nexit 0\n");
+    push_cpio(&mut cpio, "TRAILER!!!", b"");
+    let mut scripts_gz = GzEncoder::new(Vec::new(), Compression::default());
+    scripts_gz.write_all(&cpio).unwrap();
+    let scripts_gz = scripts_gz.finish().unwrap();
+
+    // 拼装 XAR heap 与 TOC XML
+    let off_dist = 0usize;
+    let off_info = dist_xml.len();
+    let off_scripts = off_info + pkginfo_xml.len();
+    let mut heap = Vec::new();
+    heap.extend_from_slice(dist_xml);
+    heap.extend_from_slice(pkginfo_xml);
+    heap.extend_from_slice(&scripts_gz);
+
+    let toc_xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<xar><toc>
+  <file id="1"><name>Distribution</name><type>file</type><data><offset>{off_dist}</offset><length>{}</length><size>{}</size><encoding style="application/octet-stream"/></data></file>
+  <file id="2"><name>PackageInfo</name><type>file</type><data><offset>{off_info}</offset><length>{}</length><size>{}</size><encoding style="application/octet-stream"/></data></file>
+  <file id="3"><name>Scripts</name><type>file</type><data><offset>{off_scripts}</offset><length>{}</length><size>{}</size><encoding style="application/octet-stream"/></data></file>
+</toc></xar>"#,
+        dist_xml.len(),
+        dist_xml.len(),
+        pkginfo_xml.len(),
+        pkginfo_xml.len(),
+        scripts_gz.len(),
+        scripts_gz.len(),
+    );
+
+    let mut toc_zlib = ZlibEncoder::new(Vec::new(), Compression::default());
+    toc_zlib.write_all(toc_xml.as_bytes()).unwrap();
+    let toc_comp = toc_zlib.finish().unwrap();
+
+    let mut xar = Vec::new();
+    xar.extend_from_slice(b"xar!");
+    xar.extend_from_slice(&28u16.to_be_bytes());
+    xar.extend_from_slice(&1u16.to_be_bytes());
+    xar.extend_from_slice(&(toc_comp.len() as u64).to_be_bytes());
+    xar.extend_from_slice(&(toc_xml.len() as u64).to_be_bytes());
+    xar.extend_from_slice(&1u32.to_be_bytes());
+    xar.extend_from_slice(&toc_comp);
+    xar.extend_from_slice(&heap);
+    fs::write(&pkg_path, &xar).unwrap();
+
+    let info = applook_core::inspect_path(&pkg_path).unwrap();
+    assert_eq!(info.kind, PackageKind::Pkg);
+    assert_eq!(info.app_name.as_deref(), Some("Demo Mac Tool"));
+    assert_eq!(info.package_id.as_deref(), Some("com.example.mactool"));
+    assert_eq!(info.version_name.as_deref(), Some("3.1.0"));
+    assert_eq!(info.min_os.as_deref(), Some("macOS 13.0"));
+    assert!(info.tech_tags.iter().any(|t| t == "Install Scripts"));
+    assert!(info.tech_tags.iter().any(|t| t == "Requires Root"));
+    assert!(info.warnings.iter().any(|w| w.contains("postinstall")));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_adaptive_vector_icon_and_diff_markdown_ffi() {
+    use applook_core::formats::android_vector::{
+        composite_adaptive_icon, vector_xml_to_svg, IconLayer, VecXmlNode,
+    };
+    use std::collections::HashMap;
+
+    // 1. 测试 VectorDrawable -> SVG -> Adaptive Icon 256x256 合成光栅化
+    let mut root_attrs = HashMap::new();
+    root_attrs.insert("viewportWidth".into(), "108".into());
+    root_attrs.insert("viewportHeight".into(), "108".into());
+    let mut path_attrs = HashMap::new();
+    path_attrs.insert("pathData".into(), "M24,24 L84,24 L84,84 L24,84 Z".into());
+    path_attrs.insert("fillColor".into(), "#FFFFFFFF".into());
+    let node = VecXmlNode {
+        name: "vector".into(),
+        attrs: root_attrs,
+        children: vec![VecXmlNode {
+            name: "path".into(),
+            attrs: path_attrs,
+            children: Vec::new(),
+        }],
+    };
+    let svg = vector_xml_to_svg(&node, &|_| None).expect("SVG should generate");
+    let (png, opt_svg) =
+        composite_adaptive_icon(Some(IconLayer::Color(0xFF1E88E5)), Some(IconLayer::Svg(svg)))
+            .expect("Adaptive icon composite should succeed");
+    assert!(opt_svg.is_some());
+    let img = image::load_from_memory(&png).unwrap().to_rgba8();
+    assert_eq!(img.width(), 256);
+    assert_eq!(img.height(), 256);
+    // 中心为白色前景，边角为蓝色背景
+    assert_eq!(img.get_pixel(128, 128)[0], 255);
+    assert!(img.get_pixel(4, 4)[2] > 200);
+
+    // 2. 测试双包 Diff、Markdown 报告与新增 C FFI
+    let dir = temp_dir("diff_ffi");
+    let p1 = dir.join("v1.aar");
+    let p2 = dir.join("v2.aar");
+    for (p, ver, perm) in [
+        (&p1, "1.0.0", "android.permission.INTERNET"),
+        (&p2, "2.0.0", "android.permission.CAMERA"),
+    ] {
+        let mut zip = ZipWriter::new(File::create(p).unwrap());
+        let opts = SimpleFileOptions::default();
+        let m = format!(
+            r#"<?xml version="1.0"?><manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.demo.lib" android:versionName="{ver}"><uses-permission android:name="{perm}"/></manifest>"#
+        );
+        zip.start_file("AndroidManifest.xml", opts).unwrap();
+        zip.write_all(m.as_bytes()).unwrap();
+        zip.finish().unwrap();
+    }
+
+    let diff = applook_core::diff_paths(&p1, &p2).unwrap();
+    assert_eq!(diff.permissions_added.len(), 1);
+    assert_eq!(diff.permissions_added[0].risk, "high");
+    assert_eq!(diff.permissions_removed.len(), 1);
+
+    let md = applook_core::render_markdown_for_path_with_lang(&p2, Some("zh-Hans")).unwrap();
+    assert!(md.contains("com.demo.lib"));
+    assert!(md.contains("[HIGH]"));
+
+    unsafe {
+        let c1 = CString::new(p1.to_str().unwrap()).unwrap();
+        let c2 = CString::new(p2.to_str().unwrap()).unwrap();
+        let lang = CString::new("zh-Hans").unwrap();
+
+        let dj = applook_core::ffi::applook_diff_json(c1.as_ptr(), c2.as_ptr());
+        assert!(!dj.is_null());
+        let dj_str = CStr::from_ptr(dj).to_str().unwrap();
+        assert!(dj_str.contains("permissions_added"));
+        applook_core::ffi::applook_free_string(dj);
+
+        let dh = applook_core::ffi::applook_diff_html_with_lang(
+            c1.as_ptr(),
+            c2.as_ptr(),
+            std::ptr::null(),
+            lang.as_ptr(),
+        );
+        assert!(!dh.is_null());
+        let dh_str = CStr::from_ptr(dh).to_str().unwrap();
+        assert!(dh_str.contains("应用包版本对比"));
+        applook_core::ffi::applook_free_string(dh);
+
+        let rmd = applook_core::ffi::applook_render_markdown_with_lang(c2.as_ptr(), lang.as_ptr());
+        assert!(!rmd.is_null());
+        let rmd_str = CStr::from_ptr(rmd).to_str().unwrap();
+        assert!(rmd_str.contains("## 基本信息"));
+        applook_core::ffi::applook_free_string(rmd);
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+}

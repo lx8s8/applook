@@ -87,7 +87,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: QuickLook.Plugin.AppLook
-          path: windows/dist/QuickLook.Plugin.AppLook.qlplugin
+          path: |
+            windows/dist/QuickLook.Plugin.AppLook.qlplugin
+            windows/dist/AppLook-Windows-Thumbnails.zip
 
   release:
     name: Publish GitHub Release
@@ -104,7 +106,7 @@ jobs:
       - name: Generate SHA256SUMS
         working-directory: release-artifacts
         run: |
-          sha256sum AppLook-macOS-universal.dmg AppLook-macOS-universal.zip QuickLook.Plugin.AppLook.qlplugin > SHA256SUMS.txt
+          sha256sum AppLook-macOS-universal.dmg AppLook-macOS-universal.zip QuickLook.Plugin.AppLook.qlplugin AppLook-Windows-Thumbnails.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Create Release
         uses: softprops/action-gh-release@v2
@@ -128,4 +130,5 @@ jobs:
             release-artifacts/AppLook-macOS-universal.dmg
             release-artifacts/AppLook-macOS-universal.zip
             release-artifacts/QuickLook.Plugin.AppLook.qlplugin
+            release-artifacts/AppLook-Windows-Thumbnails.zip
             release-artifacts/SHA256SUMS.txt

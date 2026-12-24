@@ -76,9 +76,11 @@ pub fn render_package_html_localized(
     html.push_str("</div>");
 
     if let Some(pkg) = &info.package_id {
-        html.push_str("<div class=\"pkg-id\">");
+        html.push_str("<div class=\"pkg-id-row\"><span class=\"pkg-id\">");
         html.push_str(&escape_html(pkg));
-        html.push_str("</div>");
+        html.push_str("</span><button type=\"button\" class=\"copy-mini\" data-copy=\"");
+        html.push_str(&escape_html(pkg));
+        html.push_str("\" title=\"Copy\">📋</button></div>");
     }
 
     // 核心属性摘要网格
@@ -156,6 +158,46 @@ pub fn render_package_html_localized(
             html.push_str("</div>");
         }
         html.push_str("</section>");
+    }
+
+    // 2.5 包体积构成可视化条（GitHub Language-Bar 风格）
+    if !info.size_breakdown.is_empty() {
+        let bd_title = if t.prefer_zh_desc {
+            "包体积构成"
+        } else {
+            "Package Size Breakdown"
+        };
+        html.push_str("<section class=\"card\"><div class=\"card-head\"><h2>");
+        html.push_str(bd_title);
+        html.push_str("</h2><span class=\"card-hint\">");
+        html.push_str(&escape_html(&info.file_size_human));
+        html.push_str("</span></div><div class=\"size-bar\">");
+        for seg in &info.size_breakdown {
+            if seg.percent < 0.2 {
+                continue;
+            }
+            let color = breakdown_segment_color(&seg.key);
+            html.push_str(&format!(
+                "<span class=\"size-seg\" style=\"width:{:.2}%;background:{};\" title=\"{}: {} ({:.1}%)\"></span>",
+                seg.percent,
+                color,
+                escape_html(&seg.label),
+                escape_html(&seg.bytes_human),
+                seg.percent
+            ));
+        }
+        html.push_str("</div><div class=\"size-legend\">");
+        for seg in &info.size_breakdown {
+            let color = breakdown_segment_color(&seg.key);
+            html.push_str(&format!(
+                "<span class=\"size-item\"><span class=\"size-dot\" style=\"background:{};\"></span><span class=\"size-lbl\">{}</span><span class=\"size-val\">{} ({:.1}%)</span></span>",
+                color,
+                escape_html(&seg.label),
+                escape_html(&seg.bytes_human),
+                seg.percent
+            ));
+        }
+        html.push_str("</div></section>");
     }
 
     // 3. 识别出的 SDK / 框架 / 加固特征（LibChecker 风格可点击规则卡片）
@@ -368,8 +410,20 @@ pub fn render_package_html_localized(
         }
         html.push_str("</div>");
 
+        // 顶部离线搜索栏（同时过滤所有架构 Tab 中的原生库）
+        let lib_ph = if t.prefer_zh_desc {
+            "搜索 .so / 动态库 / SDK 名称…"
+        } else {
+            "Filter native libraries or SDKs..."
+        };
+        html.push_str(&format!(
+            "<div class=\"filter-bar\"><input type=\"search\" class=\"filter-input\" data-filter-scope=\"native-libs\" placeholder=\"{}\" aria-label=\"{}\"/><span class=\"filter-count\" data-filter-count=\"native-libs\"></span></div>",
+            escape_html(lib_ph),
+            escape_html(lib_ph)
+        ));
+
         // 各架构对应的内容面板（同一时间仅显示当前选中的 1 个架构）
-        html.push_str("<div class=\"abi-panels\">");
+        html.push_str("<div class=\"abi-panels\" data-filter-list=\"native-libs\">");
         for (idx, (abi, mut libs)) in groups.into_iter().enumerate() {
             libs.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.name.cmp(&b.name)));
             let group_bytes: u64 = libs.iter().map(|l| l.size).sum();
@@ -552,7 +606,16 @@ pub fn render_package_html_localized(
                 escape_html(t.exported_label),
                 exported_cnt
             ));
-            html.push_str("</summary><table class=\"data-table\"><thead><tr><th>");
+            let comp_ph = if t.prefer_zh_desc {
+                "搜索组件类名、类型或 SDK…"
+            } else {
+                "Filter components, types, or SDKs..."
+            };
+            html.push_str(&format!(
+                "</summary><div class=\"filter-bar\"><input type=\"search\" class=\"filter-input\" data-filter-scope=\"android-comps\" placeholder=\"{}\" aria-label=\"{}\"/><span class=\"filter-count\" data-filter-count=\"android-comps\"></span></div><table class=\"data-table\" data-filter-list=\"android-comps\"><thead><tr><th>",
+                escape_html(comp_ph),
+                escape_html(comp_ph)
+            ));
             html.push_str(&escape_html(t.col_type));
             html.push_str("</th><th>");
             html.push_str(&escape_html(t.col_class));
@@ -748,6 +811,11 @@ pub fn render_package_html_localized(
             html.push_str("<div class=\"cert-box\">");
             html.push_str("<div class=\"cert-subject\">");
             html.push_str(&escape_html(&cert.subject));
+            if let Some(scheme) = &cert.scheme {
+                html.push_str(" <span class=\"mini-tag\">");
+                html.push_str(&escape_html(scheme));
+                html.push_str("</span>");
+            }
             html.push_str("</div><table class=\"kv-table compact\">");
             if let Some(org) = &cert.organization {
                 push_tr(&mut html, t.cert_org, org);
@@ -768,7 +836,13 @@ pub fn render_package_html_localized(
                 html.push_str("</span></td></tr>");
             }
             if let Some(sha) = &cert.sha256 {
-                push_tr_code(&mut html, "SHA-256", sha);
+                push_tr_copyable(&mut html, "SHA-256", sha);
+            }
+            if let Some(sha1) = &cert.sha1 {
+                push_tr_copyable(&mut html, "SHA-1", sha1);
+            }
+            if let Some(md5) = &cert.md5 {
+                push_tr_copyable(&mut html, "MD5", md5);
             }
             html.push_str("</table></div>");
         }
@@ -839,12 +913,7 @@ pub fn render_package_html_localized(
         );
     }
     if !info.permissions.is_empty() {
-        render_list_section(
-            &mut html,
-            &format!("{} ({})", t.permissions_title, info.permissions.len()),
-            &info.permissions,
-            info.permissions.len() <= 10,
-        );
+        render_permissions_section(&mut html, info, t);
     }
 
     // 13. 文件基础信息
@@ -858,6 +927,9 @@ pub fn render_package_html_localized(
         t.file_size,
         &format!("{} ({} bytes)", info.file_size_human, info.file_size),
     );
+    if let Some(sha) = &info.file_sha256 {
+        push_tr_copyable(&mut html, "SHA-256", sha);
+    }
     if let Some(m) = &info.modified_at {
         push_tr(&mut html, t.modified_at, m);
     }
@@ -912,8 +984,144 @@ pub fn render_package_html_localized(
         html.push_str("</script>");
     }
 
-    html.push_str("</body></html>");
+    // 15. 通用离线交互脚本（一键复制指纹/包名、表格与权限实时搜索过滤）
+    html.push_str("<script>");
+    html.push_str(COMMON_UI_JS);
+    html.push_str("</script></body></html>");
     html
+}
+
+fn breakdown_segment_color(key: &str) -> &'static str {
+    match key {
+        "dex" => "#3b82f6",
+        "native" => "#f59e0b",
+        "resources" => "#10b981",
+        "assets" => "#8b5cf6",
+        "frameworks" => "#6366f1",
+        "plugins" => "#ec4899",
+        "binary" => "#ef4444",
+        "mapping" => "#14b8a6",
+        "splits" => "#0ea5e9",
+        "localization" => "#a855f7",
+        _ => "#64748b",
+    }
+}
+
+fn push_tr_copyable(html: &mut String, k: &str, v: &str) {
+    html.push_str("<tr><th>");
+    html.push_str(&escape_html(k));
+    html.push_str("</th><td class=\"copy-cell\"><code>");
+    html.push_str(&escape_html(v));
+    html.push_str("</code><button type=\"button\" class=\"copy-mini\" data-copy=\"");
+    html.push_str(&escape_html(v));
+    html.push_str("\" title=\"Copy\">📋</button></td></tr>");
+}
+
+fn render_permissions_section(html: &mut String, info: &PackageInfo, t: &Strings) {
+    let details = &info.permission_details;
+    let high_cnt = details.iter().filter(|p| p.risk == "high").count();
+    let med_cnt = details.iter().filter(|p| p.risk == "medium").count();
+    let open = info.permissions.len() <= 12 || high_cnt > 0;
+
+    html.push_str("<section class=\"card\"><details");
+    if open {
+        html.push_str(" open");
+    }
+    html.push_str("><summary class=\"perm-summary\"><span>");
+    html.push_str(&escape_html(&format!(
+        "{} ({})",
+        t.permissions_title,
+        info.permissions.len()
+    )));
+    html.push_str("</span>");
+    if high_cnt > 0 {
+        let lbl = if t.prefer_zh_desc {
+            format!("高危 {high_cnt}")
+        } else {
+            format!("High {high_cnt}")
+        };
+        html.push_str("<span class=\"risk-badge risk-high\">");
+        html.push_str(&lbl);
+        html.push_str("</span>");
+    }
+    if med_cnt > 0 {
+        let lbl = if t.prefer_zh_desc {
+            format!("中危 {med_cnt}")
+        } else {
+            format!("Medium {med_cnt}")
+        };
+        html.push_str("<span class=\"risk-badge risk-medium\">");
+        html.push_str(&lbl);
+        html.push_str("</span>");
+    }
+    html.push_str("</summary>");
+
+    let perm_ph = if t.prefer_zh_desc {
+        "搜索权限名称或用途说明…"
+    } else {
+        "Filter permissions..."
+    };
+    let only_sens_lbl = if t.prefer_zh_desc {
+        "仅看敏感权限"
+    } else {
+        "Sensitive only"
+    };
+    html.push_str(&format!(
+        "<div class=\"filter-bar\"><input type=\"search\" class=\"filter-input\" data-filter-scope=\"perms\" placeholder=\"{}\" aria-label=\"{}\"/>",
+        escape_html(perm_ph),
+        escape_html(perm_ph)
+    ));
+    if high_cnt + med_cnt > 0 {
+        html.push_str(&format!(
+            "<button type=\"button\" class=\"filter-toggle\" data-risk-toggle=\"perms\">{}</button>",
+            only_sens_lbl
+        ));
+    }
+    html.push_str("<span class=\"filter-count\" data-filter-count=\"perms\"></span></div>");
+
+    html.push_str("<ul class=\"perm-list\" data-filter-list=\"perms\">");
+    if !details.is_empty() {
+        for p in details {
+            let risk_cls = match p.risk.as_str() {
+                "high" => "perm-high",
+                "medium" => "perm-medium",
+                _ => "perm-normal",
+            };
+            let badge = match p.risk.as_str() {
+                "high" => Some(("risk-high", if t.prefer_zh_desc { "高危" } else { "HIGH" })),
+                "medium" => Some(("risk-medium", if t.prefer_zh_desc { "中危" } else { "MED" })),
+                _ => None,
+            };
+            let desc = if t.prefer_zh_desc {
+                p.desc_zh.as_deref().or(p.desc_en.as_deref())
+            } else {
+                p.desc_en.as_deref().or(p.desc_zh.as_deref())
+            };
+            html.push_str(&format!(
+                "<li class=\"perm-item {risk_cls}\" data-risk=\"{}\"><div class=\"perm-head\">",
+                escape_html(&p.risk)
+            ));
+            if let Some((bcls, btxt)) = badge {
+                html.push_str(&format!("<span class=\"risk-badge {bcls}\">{btxt}</span>"));
+            }
+            html.push_str("<code>");
+            html.push_str(&escape_html(&p.name));
+            html.push_str("</code></div>");
+            if let Some(d) = desc {
+                html.push_str("<div class=\"perm-desc\">");
+                html.push_str(&escape_html(d));
+                html.push_str("</div>");
+            }
+            html.push_str("</li>");
+        }
+    } else {
+        for p in &info.permissions {
+            html.push_str("<li class=\"perm-item perm-normal\" data-risk=\"normal\"><code>");
+            html.push_str(&escape_html(p));
+            html.push_str("</code></li>");
+        }
+    }
+    html.push_str("</ul></details></section>");
 }
 
 fn category_badge_class(category: &str) -> &'static str {
@@ -1336,6 +1544,134 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
 .status-expiring { color: var(--expiring); }
 .status-expired { color: var(--expired); }
 .footer { text-align: center; font-size: 11px; color: var(--muted); padding: 4px 0 8px; }
+
+/* 体积构成条（GitHub Language-Bar 风格） */
+.size-bar {
+  display: flex; width: 100%; height: 10px; border-radius: 999px; overflow: hidden;
+  background: var(--code-bg); border: 1px solid var(--border); gap: 1px;
+}
+.size-seg { height: 100%; min-width: 2px; transition: opacity 0.15s ease; }
+.size-seg:hover { opacity: 0.85; }
+.size-legend { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 9px; font-size: 11.5px; }
+.size-item { display: inline-flex; align-items: center; gap: 5px; }
+.size-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; }
+.size-lbl { font-weight: 600; color: var(--text); }
+.size-val { color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; }
+
+/* 复制按钮与包名行 */
+.pkg-id-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.copy-cell { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
+.copy-mini {
+  border: 1px solid var(--border); background: var(--code-bg); color: var(--muted);
+  border-radius: 5px; padding: 1px 6px; font-size: 11px; cursor: pointer; flex: 0 0 auto;
+  transition: border-color 0.14s ease, color 0.14s ease;
+}
+.copy-mini:hover { border-color: #3b82f6; color: var(--text); }
+.copy-mini.copied { border-color: var(--valid); color: var(--valid); }
+
+/* 离线搜索过滤栏 */
+.filter-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+.filter-input {
+  flex: 1 1 180px; min-width: 140px; padding: 5px 10px; border-radius: 7px;
+  border: 1px solid var(--border); background: var(--code-bg); color: var(--text);
+  font-size: 12px; font-family: inherit; outline: none;
+}
+.filter-input:focus { border-color: #3b82f6; }
+.filter-toggle {
+  border: 1px solid var(--border); background: var(--code-bg); color: var(--muted);
+  border-radius: 7px; padding: 4px 9px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+}
+.filter-toggle.active { border-color: #ef4444; color: #ef4444; background: rgba(239,68,68,0.1); }
+.filter-count { font-size: 11px; color: var(--muted); white-space: nowrap; }
+
+/* 权限风险分级列表 */
+.perm-summary { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.risk-badge {
+  display: inline-block; padding: 1px 6px; border-radius: 4px;
+  font-size: 10.5px; font-weight: 700; letter-spacing: 0.2px;
+}
+.risk-high { background: rgba(239,68,68,0.15); color: #ef4444; border: 1px solid rgba(239,68,68,0.35); }
+.risk-medium { background: rgba(245,158,11,0.15); color: #d97706; border: 1px solid rgba(245,158,11,0.35); }
+.perm-list {
+  list-style: none; margin: 0; padding: 0; max-height: 320px; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 5px;
+}
+.perm-item {
+  padding: 6px 8px; border-radius: 7px; background: var(--code-bg);
+  border: 1px solid var(--border); display: flex; flex-direction: column; gap: 2px;
+}
+.perm-high { border-left: 3px solid #ef4444; }
+.perm-medium { border-left: 3px solid #f59e0b; }
+.perm-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; word-break: break-all; }
+.perm-desc { font-size: 11.5px; color: var(--muted); }
+"#;
+
+const COMMON_UI_JS: &str = r#"
+(function() {
+  function copyText(text, btn) {
+    var done = function() {
+      var prev = btn.textContent;
+      btn.textContent = '✓';
+      btn.classList.add('copied');
+      setTimeout(function() { btn.textContent = prev; btn.classList.remove('copied'); }, 1200);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(function() { fbCopy(text, done); });
+    } else {
+      fbCopy(text, done);
+    }
+  }
+  function fbCopy(text, done) {
+    var ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); done(); } catch (e) {}
+    document.body.removeChild(ta);
+  }
+  document.addEventListener('click', function(ev) {
+    var cbtn = ev.target && ev.target.closest ? ev.target.closest('[data-copy]') : null;
+    if (cbtn) {
+      ev.preventDefault();
+      copyText(cbtn.getAttribute('data-copy') || '', cbtn);
+      return;
+    }
+    var rbtn = ev.target && ev.target.closest ? ev.target.closest('[data-risk-toggle]') : null;
+    if (rbtn) {
+      rbtn.classList.toggle('active');
+      applyFilter(rbtn.getAttribute('data-risk-toggle'));
+    }
+  });
+  function applyFilter(scope) {
+    var inp = document.querySelector('input[data-filter-scope="' + scope + '"]');
+    var q = inp ? inp.value.trim().toLowerCase() : '';
+    var toggle = document.querySelector('[data-risk-toggle="' + scope + '"]');
+    var onlySens = !!(toggle && toggle.classList.contains('active'));
+    var container = document.querySelector('[data-filter-list="' + scope + '"]');
+    if (!container) return;
+    var items = container.tagName === 'UL'
+      ? container.querySelectorAll('li')
+      : container.querySelectorAll('tbody tr');
+    var shown = 0;
+    for (var i = 0; i < items.length; i++) {
+      var el = items[i];
+      var txt = (el.textContent || '').toLowerCase();
+      var risk = el.getAttribute('data-risk') || '';
+      var ok = (!q || txt.indexOf(q) !== -1) && (!onlySens || risk === 'high' || risk === 'medium');
+      el.style.display = ok ? '' : 'none';
+      if (ok) shown++;
+    }
+    var cnt = document.querySelector('[data-filter-count="' + scope + '"]');
+    if (cnt) {
+      cnt.textContent = (q || onlySens) ? (shown + ' / ' + items.length) : '';
+    }
+  }
+  var inputs = document.querySelectorAll('input[data-filter-scope]');
+  for (var i = 0; i < inputs.length; i++) {
+    inputs[i].addEventListener('input', function(ev) {
+      applyFilter(ev.target.getAttribute('data-filter-scope'));
+    });
+  }
+})();
 "#;
 
 fn render_rule_modal_html(t: &Strings) -> String {

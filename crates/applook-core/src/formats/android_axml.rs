@@ -234,6 +234,8 @@ fn decode_typed_value(
         0x03 => strings.get(val_data as usize).cloned(),
         // TYPE_FLOAT
         0x04 => Some(format!("{}", f32::from_bits(val_data))),
+        // TYPE_DIMENSION（Android 复数编码，提取浮点数值供 vector width/height/strokeWidth 使用）
+        0x05 => Some(format!("{:.2}", decode_android_complex(val_data))),
         // TYPE_INT_DEC
         0x10 => Some(format!("{}", val_data as i32)),
         // TYPE_INT_HEX
@@ -274,8 +276,57 @@ fn known_android_attr(res_id: u32) -> Option<&'static str> {
         0x01010572 => Some("compileSdkVersion"),
         0x01010573 => Some("compileSdkVersionCodename"),
         0x01010014 => Some("drawable"),
+        // VectorDrawable / Shape / Gradient 常用框架属性 ID
+        0x01010155 => Some("height"),
+        0x01010159 => Some("width"),
+        0x0101019d => Some("startColor"),
+        0x0101019e => Some("endColor"),
+        0x0101019f => Some("angle"),
+        0x010101a0 => Some("type"),
+        0x010101a5 => Some("color"),
+        0x010101b5 => Some("pivotX"),
+        0x010101b6 => Some("pivotY"),
+        0x0101020b => Some("centerColor"),
+        0x01010324 => Some("scaleX"),
+        0x01010325 => Some("scaleY"),
+        0x01010326 => Some("rotation"),
+        0x01010402 => Some("viewportWidth"),
+        0x01010403 => Some("viewportHeight"),
+        0x01010404 => Some("fillColor"),
+        0x01010405 => Some("pathData"),
+        0x01010406 => Some("strokeColor"),
+        0x01010407 => Some("strokeWidth"),
+        0x01010408 => Some("strokeAlpha"),
+        0x01010409 => Some("fillAlpha"),
+        0x0101040b => Some("strokeLineCap"),
+        0x0101040c => Some("strokeLineJoin"),
+        0x01010457 => Some("translateX"),
+        0x01010458 => Some("translateY"),
+        0x01010510 => Some("offset"),
+        0x0101051e => Some("fillType"),
+        0x0101051f => Some("startX"),
+        0x01010520 => Some("startY"),
+        0x01010521 => Some("endX"),
+        0x01010522 => Some("endY"),
+        0x01010523 => Some("centerX"),
+        0x01010524 => Some("centerY"),
+        0x01010525 => Some("gradientRadius"),
         _ => None,
     }
+}
+
+/// 解码 Android TypedValue COMPLEX_MANTISSA / COMPLEX_RADIX 浮点数
+pub fn decode_android_complex(data: u32) -> f32 {
+    let mantissa = ((data as i32) >> 8) as f32;
+    let radix = (data >> 4) & 0x03;
+    let mult = match radix {
+        0 => 1.0_f32,
+        1 => 1.0_f32 / (1 << 7) as f32,
+        2 => 1.0_f32 / (1 << 15) as f32,
+        3 => 1.0_f32 / (1 << 23) as f32,
+        _ => 1.0_f32,
+    };
+    mantissa * mult
 }
 
 #[inline]

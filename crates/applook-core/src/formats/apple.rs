@@ -10,6 +10,7 @@ use chrono::{DateTime, Utc};
 use plist::{Dictionary, Value};
 use zip::ZipArchive;
 
+use super::apple_car::extract_app_icon_from_car;
 use super::apple_macho::inspect_macho;
 use super::certs::{compute_expire_status, parse_der_certificate};
 use super::rules::match_ios_framework;
@@ -941,6 +942,18 @@ fn extract_icon_from_zip<R: Read + Seek>(
             }
         }
     }
+
+    // 兜底：从现代 Xcode Assets.car (BOM/CAR) 提取高分辨率 AppIcon
+    for car_rel in [
+        format!("{prefix}Assets.car"),
+        format!("{prefix}Contents/Resources/Assets.car"),
+    ] {
+        if let Some(car_bytes) = read_zip_entry(zip, &car_rel, 48 << 20) {
+            if let Some(png) = extract_app_icon_from_car(&car_bytes, &icon_names) {
+                return Some(png);
+            }
+        }
+    }
     None
 }
 
@@ -972,6 +985,24 @@ fn extract_icon_from_dir(bundle_dir: &Path, dict: &Dictionary) -> Option<Vec<u8>
         if let Ok(bytes) = fs::read(&p) {
             if is_supported_raster(&bytes) {
                 return Some(bytes);
+            }
+        }
+    }
+
+    // 目录包兜底：从 Assets.car 提取
+    for car_path in [
+        bundle_dir.join("Assets.car"),
+        bundle_dir.join("Contents/Resources/Assets.car"),
+    ] {
+        if car_path.is_file() {
+            if let Ok(md) = fs::metadata(&car_path) {
+                if md.len() <= (48 << 20) {
+                    if let Ok(car_bytes) = fs::read(&car_path) {
+                        if let Some(png) = extract_app_icon_from_car(&car_bytes, &icon_names) {
+                            return Some(png);
+                        }
+                    }
+                }
             }
         }
     }

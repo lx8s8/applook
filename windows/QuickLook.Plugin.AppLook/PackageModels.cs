@@ -103,6 +103,29 @@ namespace QuickLook.Plugin.AppLook
         [DataMember(Name = "not_after")] public string NotAfter { get; set; }
         [DataMember(Name = "expire_status")] public string ExpireStatus { get; set; }
         [DataMember(Name = "sha256")] public string Sha256 { get; set; }
+        [DataMember(Name = "sha1")] public string Sha1 { get; set; }
+        [DataMember(Name = "md5")] public string Md5 { get; set; }
+        [DataMember(Name = "scheme")] public string Scheme { get; set; }
+    }
+
+    [DataContract]
+    public sealed class SizeSegment
+    {
+        [DataMember(Name = "key")] public string Key { get; set; }
+        [DataMember(Name = "label")] public string Label { get; set; }
+        [DataMember(Name = "bytes")] public long Bytes { get; set; }
+        [DataMember(Name = "bytes_human")] public string BytesHuman { get; set; }
+        [DataMember(Name = "percent")] public float Percent { get; set; }
+    }
+
+    [DataContract]
+    public sealed class PermissionInfo
+    {
+        [DataMember(Name = "name")] public string Name { get; set; }
+        [DataMember(Name = "risk")] public string Risk { get; set; }
+        [DataMember(Name = "category")] public string Category { get; set; }
+        [DataMember(Name = "desc_zh")] public string DescZh { get; set; }
+        [DataMember(Name = "desc_en")] public string DescEn { get; set; }
     }
 
     [DataContract]
@@ -145,6 +168,7 @@ namespace QuickLook.Plugin.AppLook
         [DataMember(Name = "file_name")] public string FileName { get; set; }
         [DataMember(Name = "file_size")] public long FileSize { get; set; }
         [DataMember(Name = "file_size_human")] public string FileSizeHuman { get; set; }
+        [DataMember(Name = "file_sha256")] public string FileSha256 { get; set; }
         [DataMember(Name = "modified_at")] public string ModifiedAt { get; set; }
 
         [DataMember(Name = "app_name")] public string AppName { get; set; }
@@ -170,6 +194,8 @@ namespace QuickLook.Plugin.AppLook
         [DataMember(Name = "native_libs")] public List<NativeLibInfo> NativeLibs { get; set; }
 
         [DataMember(Name = "permissions")] public List<string> Permissions { get; set; }
+        [DataMember(Name = "permission_details")] public List<PermissionInfo> PermissionDetails { get; set; }
+        [DataMember(Name = "size_breakdown")] public List<SizeSegment> SizeBreakdown { get; set; }
         [DataMember(Name = "features_required")] public List<string> FeaturesRequired { get; set; }
         [DataMember(Name = "features_optional")] public List<string> FeaturesOptional { get; set; }
         [DataMember(Name = "launch_activity")] public string LaunchActivity { get; set; }

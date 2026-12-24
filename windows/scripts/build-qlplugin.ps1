@@ -20,16 +20,21 @@ New-Item -ItemType Directory -Force -Path $NativeDir | Out-Null
 New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
 
 function Build-RustDll([string]$TargetTriple, [string]$ArchName) {
-    Write-Host "==> 编译 Rust applook-core ($TargetTriple)" -ForegroundColor Cyan
+    Write-Host "==> 编译 Rust applook-core & applook-win-thumb ($TargetTriple)" -ForegroundColor Cyan
     Push-Location $RootDir
     try {
-        cargo build --release -p applook-core --target $TargetTriple
+        cargo build --release -p applook-core -p applook-win-thumb --target $TargetTriple
         if ($LASTEXITCODE -ne 0) { throw "cargo build ($TargetTriple) 失败，退出码: $LASTEXITCODE" }
         $dllSrc = Join-Path $RootDir "target\$TargetTriple\release\applook_core.dll"
         if (-not (Test-Path $dllSrc)) { throw "未找到生成的 DLL: $dllSrc" }
         $archOut = Join-Path $NativeDir $ArchName
         New-Item -ItemType Directory -Force -Path $archOut | Out-Null
         Copy-Item $dllSrc (Join-Path $archOut "applook_core.dll") -Force
+
+        $thumbSrc = Join-Path $RootDir "target\$TargetTriple\release\applook_thumb.dll"
+        if (Test-Path $thumbSrc) {
+            Copy-Item $thumbSrc (Join-Path $DistDir "applook_thumb_$ArchName.dll") -Force
+        }
     } finally {
         Pop-Location
     }
@@ -76,5 +81,19 @@ if (-not (Test-Path $ZipPath)) { throw "打包失败，未生成 $ZipPath" }
 Move-Item $ZipPath $PluginPath -Force
 Remove-Item $StageDir -Recurse -Force
 
-Write-Host "==> 打包完成: $PluginPath" -ForegroundColor Green
+# 打包 Windows Explorer / RustyFiles 缩略图 COM 扩展包（含免管理员 HKCU 注册脚本）
+$ThumbStage = Join-Path $DistDir "thumb-stage"
+if (Test-Path $ThumbStage) { Remove-Item $ThumbStage -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $ThumbStage | Out-Null
+foreach ($a in @("x64", "arm64")) {
+    $tdll = Join-Path $DistDir "applook_thumb_$a.dll"
+    if (Test-Path $tdll) { Move-Item $tdll (Join-Path $ThumbStage "applook_thumb_$a.dll") -Force }
+}
+Copy-Item (Join-Path $RootDir "scripts\register-windows-thumbnails.ps1") $ThumbStage -Force
+$ThumbZip = Join-Path $DistDir "AppLook-Windows-Thumbnails.zip"
+if (Test-Path $ThumbZip) { Remove-Item $ThumbZip -Force }
+Compress-Archive -Path "$ThumbStage\*" -DestinationPath $ThumbZip -Force
+Remove-Item $ThumbStage -Recurse -Force
+
+Write-Host "==> 打包完成: $PluginPath & $ThumbZip" -ForegroundColor Green
 Write-Host "安装方法: 运行 QuickLook 后选中该 .qlplugin 文件按空格键点击 Install。"

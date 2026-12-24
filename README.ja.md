@@ -25,7 +25,7 @@
 
 <p align="center">
   <b>モバイル・デスクトップ向けアプリパッケージの <kbd>Space</kbd> クイックプレビュー＆アイコンサムネイル拡張。</b><br>
-  単一のピュア Rust コアで <b>macOS</b> と <b>Windows</b> の両方に対応。<br>
+  単一のピュア Rust コアで <b>14 言語対応</b>・<b>macOS</b> と <b>Windows</b> の両方に対応。<br>
   <a href="https://github.com/gelenmedya/rustyfiles">RustyFiles</a>、macOS Finder、Windows エクスプローラーでそのまま動作します。
 </p>
 
@@ -33,53 +33,55 @@
   <a href="https://github.com/lx8s8/applook/actions"><img alt="CI Build" src="https://img.shields.io/github/actions/workflow/status/lx8s8/applook/build.yml?label=build&labelColor=232326"></a>
   <img alt="macOS 13+ Apple Silicon & Intel" src="https://img.shields.io/badge/macOS_13%2B-Apple_Silicon_%7C_Intel-3d3d44?labelColor=232326">
   <img alt="Windows x64 & ARM64" src="https://img.shields.io/badge/Windows-x64_%7C_ARM64-3d3d44?labelColor=232326">
+  <img alt="Pure Rust Core" src="https://img.shields.io/badge/Core-Pure_Rust-ff6a1a?labelColor=232326">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-3d3d44?labelColor=232326"></a>
 </p>
 
 ---
 
-## 対応フォーマット
+## 対応フォーマット（21+）
 
 | プラットフォーム | 拡張子 | 解析内容 |
 | :--- | :--- | :--- |
-| **Android** | `.apk`, `.apk.1`, `.aab`, `.apkm`, `.apks`, `.xapk` | アプリ名・パッケージ ID、バージョン、min/target/compile SDK、ABI、権限、機能、Launcher Activity とコンポーネント数、`debuggable` 警告、署名方式 (`v1`/`v2`/`v3`/`v3.1`) と X.509 証明書 (SHA-256)、AAB Protobuf マニフェスト・動的モジュール、スプリット APK 一覧、アイコン |
-| **Apple** | `.ipa`, `.tipa`, `.xcarchive`, `.appex`, `.mobileprovision`, `.provisionprofile` | アプリ名・Bundle ID、バージョン、最小 OS、SDK、対応デバイス、拡張ポイント、**iOS 独自 CgBI PNG アイコンの自動デコード**、`embedded.mobileprovision`（タイプ・チーム・有効期限・端末・開発者証明書）、Entitlements、ATS、`iTunesMetadata.plist`、アーカイブメモ、対応言語 |
-| **HarmonyOS** | `.hap`, `.hap.1` | Stage (`module.json`)・FA (`config.json`) バンドル名、バージョン、API レベル、モジュール種別、権限、ABI、アイコン |
-| **Windows / パッケージ** | `.msix`, `.appx`, `.msixbundle`, `.appxbundle`, `.nupkg`, `.snupkg` | パッケージ名、発行元、バージョン、アーキテクチャ、対象 OS、Capabilities、ロゴアイコン、説明 |
+| **Android** | `.apk`, `.apk.1`, `.aab`, `.apkm`, `.apks`, `.xapk`, `.aar` | アプリ名・パッケージ ID、バージョン、SDK、**容量内訳バー**、ABI タブ切替 `.so`＆**Android 15+ 16KB ページアラインメント**、**オフライン LibChecker-Rules 3,000+（クリックで詳細モーダル表示）**、コンポーネント＆`exported`、**権限リスク分類＆オフライン検索**、**APK Signing Block (`v1`/`v2`/`v3`/`v3.1`) X.509 証明書と SHA-256/SHA-1/MD5 コピー**、**Adaptive Icon 合成＆`<vector>` SVG ラスタライズ**、AAR (`classes.jar`/`proguard.txt`/`R.txt`/`prefab`) |
+| **Apple** | `.ipa`, `.tipa`, `.xcarchive`, `.appex`, `.mobileprovision`, `.provisionprofile`, `.pkg` | アプリ名・Bundle ID、バージョン、容量内訳、**Mach-O 静的診断（アーキテクチャ・FairPlay 暗号化・PIE・Swift/ObjC・依存 dylib）**、`Frameworks`/`PlugIns`/`Watch`、**iOS 17+ `PrivacyInfo.xcprivacy`**、権限リスク分類、**CgBI PNG＆`Assets.car` (BOM/LZFSE) アイコン抽出**、プロビジョニング＆証明書、**macOS XAR `.pkg`（`Distribution`/`PackageInfo`/インストールスクリプト監査・署名証明書）** |
+| **HarmonyOS** | `.hap`, `.hap.1`, `.hsp`, `.app` | Stage/FA メタデータ、**バイナリ `resources.index` (RestoolV2) による実アプリ名解決**、`.app` バンドル＆`.hsp` 共有モジュール、権限・ELF `.so`・アイコン |
+| **Linux / iOS Tweak** | `.deb` | ピュア Rust `ar` + `tar` (`gz`/`xz`/`zst`)：`control` メタデータ、依存関係＆スクリプト警告、**iOS 脱獄 Tweak 検出（MobileSubstrate / Rootless `/var/jb`、`.dylib`＆`.plist` フィルタ）** |
+| **Windows / パッケージ** | `.msix`, `.appx`, `.msixbundle`, `.appxbundle`, `.nupkg`, `.snupkg` | パッケージ名、発行元、バージョン、アーキテクチャ、対象 OS、Capabilities、容量内訳、ロゴアイコン |
+
+## v0.3.0 主な機能
+
+- **2パッケージ Diff 比較モード**：2 つのファイルをドラッグ＆ドロップ（または **Diff…** / `applook-cli --diff old new`）でサイズ増減、署名証明書変更警告、権限・SDK・`.so`・`exported` の差分を一目で確認。
+- **高速アクション**：証明書指紋・ファイル SHA-256 のワンクリックコピー、`.png` アイコン / `.md` 監査レポート / `.json` エクスポート、macOS ウィンドウでのワンクリック **ADB インストール**。
+- **Windows エクスプローラー / RustyFiles サムネイル拡張**：管理者権限不要の HKCU COM 拡張（`applook_thumb.dll`）でフォーマットバッジ付き角丸アプリアイコンを表示。
 
 ---
 
-## ビルドとインストール
+## ワンラインインストール
 
-### macOS（RustyFiles macOS 版 &amp; Finder 対応）
-
-前提ツール：Rust (`cargo`)、Xcode、`xcodegen`（`brew install xcodegen`）。
+### macOS（RustyFiles macOS 版 &amp; Finder）
 
 ```bash
-./macos/scripts/build.sh
-cp -R macos/build/AppLook.app /Applications/AppLook.app
-open /Applications/AppLook.app
+curl -fsSL https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-macos.sh | bash
 ```
 
-**システム設定 › 一般 › ログイン項目と機能拡張 › クイックルック** で **`AppLook Preview`** と **`AppLook Thumbnail`** を有効化してください（キャッシュ更新：`qlmanage -r && qlmanage -r cache`）。
+または [GitHub Releases](https://github.com/lx8s8/applook/releases) から **`AppLook-macOS-universal.dmg`** をダウンロードし、**`Install & Enable Quick Look.command`** をダブルクリックしてください（ソースビルド：`./macos/scripts/build.sh --install`）。
 
-### Windows（RustyFiles Windows 版 &amp; エクスプローラー対応）
-
-前提ツール：Rust (`cargo`)、.NET SDK (8.0+)。
+### Windows（RustyFiles Windows 版 &amp; エクスプローラー）
 
 ```powershell
-.\windows\scripts\build-qlplugin.ps1 -Arch x64
+irm https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-windows.ps1 | iex
 ```
 
-1. [QL-Win/QuickLook](https://github.com/QL-Win/QuickLook) を起動した状態で `windows\dist\QuickLook.Plugin.AppLook.qlplugin` を選択し、<kbd>Space</kbd> を押して **Install** をクリックして再起動します。
-2. **RustyFiles** の **Settings › DirectLook › Space opens QuickLook** を有効にしてください。
+`QuickLook.Plugin.AppLook.qlplugin` の導入と Windows サムネイル拡張（HKCU）の登録を自動で行います。**RustyFiles** の **Settings › DirectLook › Space opens QuickLook** を有効にしてください。
 
 ---
 
 ## CLI デバッグ＆テスト
 
 ```bash
-cargo run -p applook-cli -- /path/to/app.apk --json --html /tmp/preview.html
+cargo run -p applook-cli -- /path/to/app.apk --json --html /tmp/preview.html --md /tmp/report.md --icon /tmp/icon.png
+cargo run -p applook-cli -- --diff /path/to/old.apk /path/to/new.apk --html /tmp/diff.html
 cargo test --workspace
 ```
 

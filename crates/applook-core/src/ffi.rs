@@ -82,6 +82,72 @@ pub unsafe extern "C" fn applook_extract_icon_png(
     }
 }
 
+/// 解析应用包并按指定语言生成 Markdown 审计报告（需调用 `applook_free_string` 释放）
+#[no_mangle]
+pub unsafe extern "C" fn applook_render_markdown_with_lang(
+    path_utf8: *const c_char,
+    lang_utf8: *const c_char,
+) -> *mut c_char {
+    let Some(path) = cstr_to_str(path_utf8) else {
+        return ptr::null_mut();
+    };
+    let lang = cstr_to_str(lang_utf8);
+    let result = std::panic::catch_unwind(|| {
+        crate::render_markdown_for_path_with_lang(Path::new(path), lang).ok()
+    });
+    match result {
+        Ok(Some(md)) => string_to_c(md),
+        _ => ptr::null_mut(),
+    }
+}
+
+/// 对比两个应用包并返回 UTF-8 JSON 字符串（需调用 `applook_free_string` 释放）
+#[no_mangle]
+pub unsafe extern "C" fn applook_diff_json(
+    old_path_utf8: *const c_char,
+    new_path_utf8: *const c_char,
+) -> *mut c_char {
+    let (Some(old_p), Some(new_p)) = (cstr_to_str(old_path_utf8), cstr_to_str(new_path_utf8)) else {
+        return ptr::null_mut();
+    };
+    let result = std::panic::catch_unwind(|| {
+        let d = crate::diff_paths(Path::new(old_p), Path::new(new_p)).ok()?;
+        serde_json::to_string(&d).ok()
+    });
+    match result {
+        Ok(Some(json)) => string_to_c(json),
+        _ => ptr::null_mut(),
+    }
+}
+
+/// 对比两个应用包并渲染为本地化 HTML 视图（需调用 `applook_free_string` 释放）
+#[no_mangle]
+pub unsafe extern "C" fn applook_diff_html_with_lang(
+    old_path_utf8: *const c_char,
+    new_path_utf8: *const c_char,
+    custom_css_utf8: *const c_char,
+    lang_utf8: *const c_char,
+) -> *mut c_char {
+    let (Some(old_p), Some(new_p)) = (cstr_to_str(old_path_utf8), cstr_to_str(new_path_utf8)) else {
+        return ptr::null_mut();
+    };
+    let custom_css = cstr_to_str(custom_css_utf8);
+    let lang = cstr_to_str(lang_utf8);
+    let result = std::panic::catch_unwind(|| {
+        crate::render_diff_html_for_paths_with_lang(
+            Path::new(old_p),
+            Path::new(new_p),
+            custom_css,
+            lang,
+        )
+        .ok()
+    });
+    match result {
+        Ok(Some(html)) => string_to_c(html),
+        _ => ptr::null_mut(),
+    }
+}
+
 /// 判断路径是否属于支持的应用包类型（1 支持，0 不支持）
 #[no_mangle]
 pub unsafe extern "C" fn applook_is_supported_path(path_utf8: *const c_char) -> i32 {

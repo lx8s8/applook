@@ -18,7 +18,8 @@ param(
     [string]$Version = "latest",
     [string]$Repo = "lx8s8/applook",
     [string]$File = "",
-    [switch]$SkipQuickLookCheck
+    [switch]$SkipQuickLookCheck,
+    [switch]$SkipThumbnails
 )
 
 $ErrorActionPreference = "Stop"
@@ -109,6 +110,28 @@ try {
     Expand-Archive -Path $zipCopy -DestinationPath $targetDir -Force
 
     Say "✓ 插件已安装至: $targetDir" "✓ Plugin installed to: $targetDir"
+
+    # 可选自动安装并注册 Windows Explorer / RustyFiles 缩略图扩展（免管理员 HKCU 注册）
+    if (-not $SkipThumbnails) {
+        try {
+            $thumbUrl = if ($Version -eq "latest") {
+                "https://github.com/$Repo/releases/latest/download/AppLook-Windows-Thumbnails.zip"
+            } else {
+                "https://github.com/$Repo/releases/download/$Version/AppLook-Windows-Thumbnails.zip"
+            }
+            $thumbZip = Join-Path $tmpDir "AppLook-Windows-Thumbnails.zip"
+            $thumbDir = Join-Path $tmpDir "thumbs"
+            Say "==> 正在下载并注册 Windows 缩略图扩展..." "==> Downloading and registering Windows thumbnail extension..."
+            Invoke-WebRequest -Uri $thumbUrl -OutFile $thumbZip -UseBasicParsing
+            Expand-Archive -Path $thumbZip -DestinationPath $thumbDir -Force
+            $regScript = Join-Path $thumbDir "register-windows-thumbnails.ps1"
+            if (Test-Path $regScript) {
+                & $regScript
+            }
+        } catch {
+            Say "⚠ 缩略图扩展注册跳过（不影响空格预览）：$($_.Exception.Message)" "⚠ Thumbnail extension skipped (Spacebar preview still works): $($_.Exception.Message)"
+        }
+    }
 
     if ($restartPath -and (Test-Path $restartPath)) {
         Say "==> 正在重启 QuickLook..." "==> Restarting QuickLook..."

@@ -108,14 +108,16 @@ fn build_cert_info(cert: &X509Certificate<'_>, der: &[u8]) -> CertificateInfo {
         None => (None, Some(ExpireStatus::Unknown)),
     };
 
-    let mut hasher = Sha256::new();
-    hasher.update(der);
-    let digest = hasher.finalize();
-    let sha256 = digest
-        .iter()
-        .map(|b| format!("{b:02X}"))
-        .collect::<Vec<_>>()
-        .join(":");
+    let hex_colon = |bytes: &[u8]| {
+        bytes
+            .iter()
+            .map(|b| format!("{b:02X}"))
+            .collect::<Vec<_>>()
+            .join(":")
+    };
+    let sha256 = hex_colon(Sha256::digest(der).as_slice());
+    let sha1 = hex_colon(sha1::Sha1::digest(der).as_slice());
+    let md5 = hex_colon(md5::Md5::digest(der).as_slice());
 
     CertificateInfo {
         subject,
@@ -126,6 +128,9 @@ fn build_cert_info(cert: &X509Certificate<'_>, der: &[u8]) -> CertificateInfo {
         not_after,
         expire_status,
         sha256: Some(sha256),
+        sha1: Some(sha1),
+        md5: Some(md5),
+        scheme: None,
     }
 }
 

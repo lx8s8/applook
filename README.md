@@ -39,9 +39,9 @@
 
 <table align="center">
   <tr>
-    <td align="center" width="25%"><h3>16+</h3>Package formats<br><sub>APK, AAB, IPA, HAP, MSIX…</sub></td>
-    <td align="center" width="25%"><h3>0 deps</h3>No external tools<br><sub>No aapt, bundletool, or OpenSSL</sub></td>
-    <td align="center" width="25%"><h3>macOS 15+</h3>Modern <code>.appex</code><br><sub>Data-based QLPreview &amp; Thumbnail</sub></td>
+    <td align="center" width="25%"><h3>21+</h3>Package formats<br><sub>APK, AAB, IPA, HAP, AAR, DEB, PKG…</sub></td>
+    <td align="center" width="25%"><h3>0 deps</h3>Pure Rust engine<br><sub>Offline LibChecker-Rules · 14 locales</sub></td>
+    <td align="center" width="25%"><h3>macOS &amp; Win</h3>Preview + Thumbnails<br><sub>App badges · Diff mode · ADB install</sub></td>
     <td align="center" width="25%"><h3>RustyFiles</h3>Ready out of the box<br><sub>macOS Quick Look &amp; Win QuickLook</sub></td>
   </tr>
 </table>
@@ -52,10 +52,18 @@
 
 | Platform | Extensions | Extracted Details |
 | :--- | :--- | :--- |
-| **Android** | `.apk`, `.apk.1`, `.aab`, `.apkm`, `.apks`, `.xapk` | App name &amp; package ID, version/code, min/target/compile SDK, ABIs &amp; Pure 64-bit status, **LibChecker-style native `.so` inspection with Android 15+ 16 KB page-size alignment**, built-in SDK/Framework/Packer detection (Flutter, React Native, Unity, Kotlin, Compose, MMKV, 360/Legu/AliGuard/Bangcle…), full component breakdown (`exported` flags), MultiDex count, AGP version, permissions/features, signing schemes (`v1`/`v2`/`v3`/`v3.1`) &amp; X.509 fingerprints (SHA-256), AAB Protobuf manifest/modules, icons |
-| **Apple** | `.ipa`, `.tipa`, `.xcarchive`, `.appex`, `.mobileprovision`, `.provisionprofile` | App name &amp; Bundle ID, version/build, min OS &amp; SDK, device families, **Mach-O static checksec (architectures, FairPlay encryption / decrypted status, PIE, Swift/ObjC, linked dylibs)**, embedded `Frameworks`/`PlugIns`/`Watch`, **iOS 17+ `PrivacyInfo.xcprivacy` audit**, URL Schemes &amp; background modes, **automatic iOS CgBI PNG decoding**, `embedded.mobileprovision` (type, team, UUID, expiration, devices, developer X.509 certificates), Entitlements, ATS, `iTunesMetadata.plist`, Archive Notes, locales |
-| **HarmonyOS** | `.hap`, `.hap.1` | Stage (`module.json`) &amp; FA (`config.json`) bundle name, version, API level, module type, device types, permissions, native ABIs, icon |
-| **Windows &amp; Packages** | `.msix`, `.appx`, `.msixbundle`, `.appxbundle`, `.nupkg`, `.snupkg` | Package/app name, publisher, version, architectures, target OS versions, capabilities, logo icon, description &amp; metadata |
+| **Android** | `.apk`, `.apk.1`, `.aab`, `.apkm`, `.apks`, `.xapk`, `.aar` | App name &amp; package ID, version/code, min/target/compile SDK, **package size breakdown bar**, ABIs &amp; Pure 64-bit status, **LibChecker-style ABI-tabbed native `.so` inspection with Android 15+ 16 KB page-size alignment**, **3,000+ embedded offline LibChecker-Rules with clickable bilingual detail modals**, full component breakdown (`exported` flags), **risk-tiered permissions &amp; offline live search**, MultiDex count, AGP version, **APK Signing Block (`v1`/`v2`/`v3`/`v3.1`) X.509 certificates with SHA-256 / SHA-1 / MD5 copy buttons**, **Adaptive Icon compositing &amp; `<vector>` XML rasterization**, AAR `classes.jar`/`proguard.txt`/`R.txt`/`prefab` |
+| **Apple** | `.ipa`, `.tipa`, `.xcarchive`, `.appex`, `.mobileprovision`, `.provisionprofile`, `.pkg` | App name &amp; Bundle ID, version/build, min OS &amp; SDK, **package size breakdown**, **Mach-O static checksec (architectures, FairPlay encryption / decrypted status, PIE, Swift/ObjC, linked dylibs)**, embedded `Frameworks`/`PlugIns`/`Watch`, **iOS 17+ `PrivacyInfo.xcprivacy` audit**, risk-tiered `NS*UsageDescription` permissions, **CgBI PNG decoding &amp; `Assets.car` (BOM/LZFSE) AppIcon extraction**, `embedded.mobileprovision` &amp; X.509 certs, Entitlements, ATS, `iTunesMetadata.plist`, **macOS flat XAR `.pkg` Distribution / `PackageInfo` / install-script audit &amp; signing certs** |
+| **HarmonyOS** | `.hap`, `.hap.1`, `.hsp`, `.app` | Stage (`module.json`) &amp; FA (`config.json`) bundle name, **real localized app name via binary `resources.index` (RestoolV2)**, `.app` bundle &amp; `.hsp` shared module inspection, API level, device types, risk-tiered permissions, native ELF `.so` &amp; icon |
+| **Linux / iOS Tweak** | `.deb` | Pure-Rust `ar` + `tar` (`gz`/`xz`/`zst`) parser: Debian `control` metadata, dependencies, maintainer-script warning, **iOS Jailbreak Tweak detection (`MobileSubstrate` &amp; Rootless `/var/jb`, `.dylib` Mach-O &amp; filter `.plist` targets)** |
+| **Windows &amp; Packages** | `.msix`, `.appx`, `.msixbundle`, `.appxbundle`, `.nupkg`, `.snupkg` | Package/app name, publisher, version, architectures, target OS versions, capabilities, size breakdown, logo icon, description &amp; metadata |
+
+## Highlights in v0.3.0
+
+- **Two-Package Diff Mode**: Drop two packages onto AppLook (or click **Diff…** / run `applook-cli --diff old new`) to compare size delta, version, signing certificate changes, added/removed permissions, SDKs, `.so` libs, and `exported` components.
+- **Quick Productivity Actions**: One-click copy for signing `SHA-256` / `SHA-1` / `MD5` &amp; file `SHA-256`; export high-res `.png` icon, structured `.md` audit report, or `.json`; one-click **`ADB Install`** in the macOS window when `adb` is detected.
+- **Windows File Explorer / RustyFiles Thumbnails**: Zero-admin per-user HKCU COM `IThumbnailProvider` (`applook_thumb.dll`) showing rounded app icons with format badges directly in Windows folders.
+- **14 Built-in UI Languages**: Automatic system locale detection across preview HTML, macOS host app, and Windows WPF plugin.
 
 ---
 
@@ -64,15 +72,12 @@
 ```text
 applook/
 ├── crates/
-│   ├── applook-core/          # Pure Rust parsers (AXML, ARSC, AAB Protobuf, Plist, CgBI PNG, X.509) + HTML renderer + C FFI
-│   └── applook-cli/           # CLI inspector (summary, JSON, HTML preview export, icon extraction)
-├── macos/                     # macOS host app + modern Quick Look .appex (QLPreview + QLThumbnail)
-│   ├── project.yml            # XcodeGen specification
-│   └── scripts/build.sh       # One-command build for AppLook.app
+│   ├── applook-core/          # Pure Rust parsers (AXML, ARSC, AAB Protobuf, Vector/SVG, Assets.car, XAR, DEB, APK SigBlock, X.509, RestoolV2) + Diff + HTML/MD renderer + C FFI
+│   ├── applook-cli/           # CLI inspector (summary, JSON, HTML, Markdown report, PNG icon, --diff)
+│   └── applook-win-thumb/     # Pure Rust Windows Shell IThumbnailProvider COM DLL (rounded icon + format badge)
+├── macos/                     # macOS host app (Diff, Export, ADB Install) + modern .appex (QLPreview + QLThumbnail)
 ├── windows/                   # Native WPF plugin (.qlplugin) for QL-Win/QuickLook & RustyFiles
-│   ├── QuickLook.Plugin.AppLook/
-│   └── scripts/build-qlplugin.ps1
-└── .github/workflows/build.yml # Cross-platform CI (macOS Universal + Windows x64/ARM64)
+└── .github/workflows/         # Cross-platform CI release + weekly automated LibChecker-Rules sync PRs
 ```
 
 ---
@@ -129,7 +134,7 @@ RustyFiles for Windows natively integrates with [QL-Win/QuickLook](https://githu
 irm https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-windows.ps1 | iex
 ```
 
-> Automatically checks/installs `QL-Win/QuickLook` (via `winget` if missing), downloads the latest `QuickLook.Plugin.AppLook.qlplugin`, installs it into the QuickLook plugins directory, and restarts QuickLook.
+> Automatically checks/installs `QL-Win/QuickLook` (via `winget` if missing), downloads the latest `QuickLook.Plugin.AppLook.qlplugin`, registers the **per-user HKCU Windows Explorer / RustyFiles Thumbnail Extension** (`applook_thumb.dll`, no admin required; pass `-SkipThumbnails` to opt out), and restarts QuickLook.
 
 #### Option 2: Manual `.qlplugin` or Build from Source
 
@@ -149,10 +154,13 @@ irm https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-windows
 # Inspect any supported package
 cargo run -p applook-cli -- /path/to/app.apk
 
-# Export JSON, HTML preview, and normalized PNG icon
-cargo run -p applook-cli -- /path/to/app.aab --json --html /tmp/preview.html --icon /tmp/icon.png
+# Export JSON, HTML preview, Markdown audit report, and normalized PNG icon
+cargo run -p applook-cli -- /path/to/app.aab --json --html /tmp/preview.html --md /tmp/report.md --icon /tmp/icon.png
 
-# Run full integration tests (binary APK, Protobuf AAB, APKM, CgBI IPA, HAP, MSIX, NUPKG, C FFI)
+# Compare two versions of a package (Diff mode)
+cargo run -p applook-cli -- --diff /path/to/old.apk /path/to/new.apk --html /tmp/diff.html
+
+# Run full integration tests
 cargo test --workspace
 ```
 

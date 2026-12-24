@@ -11,7 +11,12 @@ use super::android_arsc::{extract_locales, lookup_resource_values};
 use super::android_axml::{parse_axml, AxmlEvent};
 use super::android_elf::inspect_elf_header;
 use super::android_proto::{lookup_proto_resources, parse_proto_xml_node, ProtoXmlElement};
-use super::certs::extract_pkcs7_certificates;
+use super::android_vector::{
+    composite_adaptive_icon, parse_hex_color, rasterize_svg_to_png, tree_from_axml,
+    tree_from_proto, vector_xml_to_svg, IconLayer, VecXmlNode,
+};
+use super::apk_sigblock::{parse_signing_block, read_signing_block};
+use super::certs::{extract_pkcs7_certificates, parse_der_certificate};
 use super::rules::{
     match_android_component, match_android_native_lib, match_well_known_feature,
     rules_version_label,
@@ -25,7 +30,7 @@ use crate::model::{
 /// 解析标准 APK（及 `.apk.1`）
 pub fn inspect_apk<R: Read + Seek>(
     zip: &mut ZipArchive<R>,
-    raw_file_tail: Option<&[u8]>,
+    sig_block: Option<&[u8]>,
     info: &mut PackageInfo,
 ) {
     // 1. 解析二进制 AndroidManifest.xml（含四大组件明细、exported 与安全标志）
@@ -70,8 +75,9 @@ pub fn inspect_apk<R: Read + Seek>(
             info.supported_locales = locales;
         }
         for &id in &icon_refs {
-            if let Some(icon_bytes) = resolve_arsc_icon(zip, arsc_bytes, id, 0) {
+            if let Some((icon_bytes, icon_svg)) = resolve_arsc_icon(zip, arsc_bytes, id, 0) {
                 info.icon_png_bytes = Some(icon_bytes);
+                info.icon_svg = icon_svg;
                 break;
             }
         }
@@ -87,7 +93,7 @@ pub fn inspect_apk<R: Read + Seek>(
     }
 
     // 4. 探测签名方案与提取证书
-    detect_apk_signatures(zip, &entries, raw_file_tail, info);
+    detect_apk_signatures(zip, &entries, sig_block, info);
 }
 
 /// 解析 Android App Bundle (`.aab`)
@@ -166,7 +172,12 @@ pub fn inspect_aab<R: Read + Seek>(zip: &mut ZipArchive<R>, info: &mut PackageIn
             let name_pair = icon_ref_name
                 .as_ref()
                 .map(|(t, n)| (t.as_str(), n.as_str()));
-            info.icon_png_bytes = resolve_aab_icon(zip, &pb_res, icon_ref_id, name_pair, 0);
+            if let Some((icon_bytes, icon_svg)) =
+                resolve_aab_icon(zip, &pb_res, icon_ref_id, name_pair, 0)
+            {
+                info.icon_png_bytes = Some(icon_bytes);
+                info.icon_svg = icon_svg;
+            }
         }
     }
 
@@ -277,8 +288,7 @@ pub fn inspect_split_bundle<R: Read + Seek>(zip: &mut ZipArchive<R>, info: &mut 
 
     if let Some(apk_name) = primary_apk {
         if let Some(apk_bytes) = read_zip_entry(zip, &apk_name, MAX_EMBEDDED_APK_BYTES) {
-            let tail_start = apk_bytes.len().saturating_sub(256 * 1024);
-            let tail = &apk_bytes[tail_start..];
+            let sig_block = read_signing_block(&mut Cursor::new(&apk_bytes));
             if let Ok(mut inner_zip) = ZipArchive::new(Cursor::new(&apk_bytes)) {
                 let mut inner_info = PackageInfo::new(
                     PackageKind::Apk,
@@ -286,7 +296,7 @@ pub fn inspect_split_bundle<R: Read + Seek>(zip: &mut ZipArchive<R>, info: &mut 
                     apk_name,
                     apk_bytes.len() as u64,
                 );
-                inspect_apk(&mut inner_zip, Some(tail), &mut inner_info);
+                inspect_apk(&mut inner_zip, sig_block.as_deref(), &mut inner_info);
                 merge_inner_apk_info(info, inner_info);
             }
         } else {
@@ -391,7 +401,17 @@ fn analyze_android_native_libs<R: Read + Seek>(
     prefix: &str,
     info: &mut PackageInfo,
 ) {
-    let lib_prefix = format!("{prefix}lib/");
+    analyze_android_native_libs_at(zip, entries, &format!("{prefix}lib/"), info);
+}
+
+/// 按任意原生库根目录（APK/AAB 为 `lib/`，AAR 为 `jni/`）扫描 `.so`
+pub(crate) fn analyze_android_native_libs_at<R: Read + Seek>(
+    zip: &mut ZipArchive<R>,
+    entries: &[String],
+    lib_prefix: &str,
+    info: &mut PackageInfo,
+) {
+    let lib_prefix = lib_prefix.to_string();
     let mut abis = BTreeSet::new();
     let mut libs = Vec::new();
     let mut total_64bit = 0usize;
@@ -1087,12 +1107,101 @@ fn pick_best_arsc_string(arsc: &[u8], id: u32) -> Option<String> {
         .map(|(_, s)| s)
 }
 
+fn resolve_arsc_color(arsc: &[u8], raw: &str, depth: u8) -> Option<u32> {
+    if depth > 3 {
+        return None;
+    }
+    if let Some(hex) = raw.trim().strip_prefix('#') {
+        return parse_hex_color(hex);
+    }
+    let id = parse_res_id(raw)?;
+    for v in lookup_resource_values(arsc, id) {
+        if (0x1c..=0x1f).contains(&v.value_type) {
+            return Some(v.value_data);
+        }
+        if v.value_type == 0x01 || v.value_type == 0x07 {
+            if let Some(c) = resolve_arsc_color(arsc, &format!("@0x{:08x}", v.value_data), depth + 1)
+            {
+                return Some(c);
+            }
+        }
+    }
+    None
+}
+
+fn resolve_arsc_layer<R: Read + Seek>(
+    zip: &mut ZipArchive<R>,
+    arsc: &[u8],
+    raw: &str,
+    depth: u8,
+) -> Option<IconLayer> {
+    if depth > 3 {
+        return None;
+    }
+    if let Some(hex) = raw.trim().strip_prefix('#') {
+        return parse_hex_color(hex).map(IconLayer::Color);
+    }
+    let id = parse_res_id(raw)?;
+    let vals = lookup_resource_values(arsc, id);
+
+    // 优先尝试纯色资源值
+    if let Some(v) = vals.iter().find(|v| (0x1c..=0x1f).contains(&v.value_type)) {
+        return Some(IconLayer::Color(v.value_data));
+    }
+
+    let mut files: Vec<(u16, String)> = vals
+        .iter()
+        .filter_map(|v| Some((v.density, v.string.clone()?)))
+        .filter(|(_, p)| p.starts_with("res/"))
+        .collect();
+    files.sort_by_key(|(density, path)| {
+        let is_xml = path.ends_with(".xml");
+        let eff_density = if *density >= 0xFFFE { 0 } else { *density };
+        (is_xml, std::cmp::Reverse(eff_density))
+    });
+
+    for (_, path) in files {
+        let Some(bytes) = read_zip_entry(zip, &path, 8 << 20) else {
+            continue;
+        };
+        if is_supported_raster(&bytes) {
+            return Some(IconLayer::Raster(bytes));
+        }
+        if path.ends_with(".xml") {
+            if let Some(events) = parse_axml(&bytes) {
+                if let Some(tree) = tree_from_axml(&events) {
+                    let color_cb = |s: &str| resolve_arsc_color(arsc, s, 0);
+                    if let Some(svg) = vector_xml_to_svg(&tree, &color_cb) {
+                        return Some(IconLayer::Svg(svg));
+                    }
+                    if let Some(inner_ref) = find_attr_in_tree(&tree, "drawable") {
+                        if let Some(layer) = resolve_arsc_layer(zip, arsc, &inner_ref, depth + 1) {
+                            return Some(layer);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    for v in vals {
+        if v.value_type == 0x01 || v.value_type == 0x07 {
+            if let Some(layer) =
+                resolve_arsc_layer(zip, arsc, &format!("@0x{:08x}", v.value_data), depth + 1)
+            {
+                return Some(layer);
+            }
+        }
+    }
+    None
+}
+
 fn resolve_arsc_icon<R: Read + Seek>(
     zip: &mut ZipArchive<R>,
     arsc: &[u8],
     id: u32,
     depth: u8,
-) -> Option<Vec<u8>> {
+) -> Option<(Vec<u8>, Option<String>)> {
     if depth > 2 {
         return None;
     }
@@ -1113,20 +1222,28 @@ fn resolve_arsc_icon<R: Read + Seek>(
             continue;
         };
         if is_supported_raster(&bytes) {
-            return Some(bytes);
+            return Some((bytes, None));
         }
         if path.ends_with(".xml") {
             if let Some(events) = parse_axml(&bytes) {
-                for ev in events {
-                    if let AxmlEvent::StartElement { name, attrs } = ev {
-                        if name == "foreground" {
-                            if let Some(fg_ref) = attrs.get("drawable").and_then(|s| parse_res_id(s))
-                            {
-                                if let Some(icon) = resolve_arsc_icon(zip, arsc, fg_ref, depth + 1)
-                                {
-                                    return Some(icon);
-                                }
-                            }
+                if let Some(tree) = tree_from_axml(&events) {
+                    if tree.name == "adaptive-icon" {
+                        let bg_ref = find_child_drawable(&tree, "background");
+                        let fg_ref = find_child_drawable(&tree, "foreground");
+                        let bg = bg_ref
+                            .as_deref()
+                            .and_then(|r| resolve_arsc_layer(zip, arsc, r, depth + 1));
+                        let fg = fg_ref
+                            .as_deref()
+                            .and_then(|r| resolve_arsc_layer(zip, arsc, r, depth + 1));
+                        if let Some(res) = composite_adaptive_icon(bg, fg) {
+                            return Some(res);
+                        }
+                    }
+                    let color_cb = |s: &str| resolve_arsc_color(arsc, s, 0);
+                    if let Some(svg) = vector_xml_to_svg(&tree, &color_cb) {
+                        if let Some(png) = rasterize_svg_to_png(&svg, 256) {
+                            return Some((png, Some(svg)));
                         }
                     }
                 }
@@ -1136,14 +1253,120 @@ fn resolve_arsc_icon<R: Read + Seek>(
     None
 }
 
-/// 递归解析 AAB 图标资源（优先高密度 PNG/WebP；支持引用别名与 Protobuf Adaptive Icon XML 追踪 foreground）
+fn resolve_proto_color(pb_res: &[u8], raw: &str, depth: u8) -> Option<u32> {
+    if depth > 3 {
+        return None;
+    }
+    if let Some(hex) = raw.trim().strip_prefix('#') {
+        return parse_hex_color(hex);
+    }
+    let tid = parse_res_id(raw);
+    let tname = parse_res_name(raw);
+    let pair = tname.as_ref().map(|(t, n)| (t.as_str(), n.as_str()));
+    if tid.is_none() && pair.is_none() {
+        return None;
+    }
+    for v in lookup_proto_resources(pb_res, tid, pair) {
+        if let Some(c) = v.color {
+            return Some(c);
+        }
+        if let Some(rid) = v.ref_id {
+            if let Some(c) = resolve_proto_color(pb_res, &format!("@0x{rid:08x}"), depth + 1) {
+                return Some(c);
+            }
+        }
+        if let Some(rname) = &v.ref_name {
+            if let Some(c) = resolve_proto_color(pb_res, &format!("@{rname}"), depth + 1) {
+                return Some(c);
+            }
+        }
+    }
+    None
+}
+
+fn resolve_aab_layer<R: Read + Seek>(
+    zip: &mut ZipArchive<R>,
+    pb_res: &[u8],
+    raw: &str,
+    depth: u8,
+) -> Option<IconLayer> {
+    if depth > 3 {
+        return None;
+    }
+    if let Some(hex) = raw.trim().strip_prefix('#') {
+        return parse_hex_color(hex).map(IconLayer::Color);
+    }
+    let tid = parse_res_id(raw);
+    let tname = parse_res_name(raw);
+    let pair = tname.as_ref().map(|(t, n)| (t.as_str(), n.as_str()));
+    if tid.is_none() && pair.is_none() {
+        return None;
+    }
+
+    let mut vals = lookup_proto_resources(pb_res, tid, pair);
+    if let Some(c) = vals.iter().find_map(|v| v.color) {
+        return Some(IconLayer::Color(c));
+    }
+
+    vals.sort_by_key(|v| {
+        let is_xml = v.file_path.as_deref().map_or(true, |p| p.ends_with(".xml"));
+        let eff_density = if v.density >= 0xFFFE { 0 } else { v.density };
+        (is_xml, std::cmp::Reverse(eff_density))
+    });
+
+    for v in &vals {
+        if let Some(rel) = &v.file_path {
+            let full = if rel.starts_with("base/") {
+                rel.clone()
+            } else {
+                format!("base/{rel}")
+            };
+            if let Some(bytes) = read_zip_entry(zip, &full, 8 << 20) {
+                if is_supported_raster(&bytes) {
+                    return Some(IconLayer::Raster(bytes));
+                }
+                if full.ends_with(".xml") {
+                    if let Some(root) = parse_proto_xml_node(&bytes) {
+                        let tree = tree_from_proto(&root);
+                        let color_cb = |s: &str| resolve_proto_color(pb_res, s, 0);
+                        if let Some(svg) = vector_xml_to_svg(&tree, &color_cb) {
+                            return Some(IconLayer::Svg(svg));
+                        }
+                        if let Some(inner_ref) = find_attr_in_tree(&tree, "drawable") {
+                            if let Some(layer) =
+                                resolve_aab_layer(zip, pb_res, &inner_ref, depth + 1)
+                            {
+                                return Some(layer);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(rid) = v.ref_id {
+            if let Some(layer) =
+                resolve_aab_layer(zip, pb_res, &format!("@0x{rid:08x}"), depth + 1)
+            {
+                return Some(layer);
+            }
+        }
+        if let Some(rn) = &v.ref_name {
+            if let Some(layer) = resolve_aab_layer(zip, pb_res, &format!("@{rn}"), depth + 1) {
+                return Some(layer);
+            }
+        }
+    }
+    None
+}
+
+/// 递归解析 AAB 图标资源（优先高密度 PNG/WebP；支持 Adaptive Icon 前景+背景合成与纯 Vector XML 光栅化）
 fn resolve_aab_icon<R: Read + Seek>(
     zip: &mut ZipArchive<R>,
     pb_res: &[u8],
     target_id: Option<u32>,
     target_name: Option<(&str, &str)>,
     depth: u8,
-) -> Option<Vec<u8>> {
+) -> Option<(Vec<u8>, Option<String>)> {
     if depth > 3 {
         return None;
     }
@@ -1158,7 +1381,6 @@ fn resolve_aab_icon<R: Read + Seek>(
     });
 
     for v in &vals {
-        // 1. 直接文件引用（PNG/WebP 或 Adaptive Icon Protobuf XML）
         if let Some(rel) = &v.file_path {
             let full = if rel.starts_with("base/") {
                 rel.clone()
@@ -1167,24 +1389,34 @@ fn resolve_aab_icon<R: Read + Seek>(
             };
             if let Some(bytes) = read_zip_entry(zip, &full, 8 << 20) {
                 if is_supported_raster(&bytes) {
-                    return Some(bytes);
+                    return Some((bytes, None));
                 }
                 if full.ends_with(".xml") {
-                    // 解析 AAB 里的 Protobuf Adaptive Icon XML (<adaptive-icon><foreground android:drawable="@..."/>)
                     if let Some(root) = parse_proto_xml_node(&bytes) {
-                        if let Some(fg_val) = find_proto_foreground_drawable(&root) {
-                            let fg_id = parse_res_id(&fg_val);
-                            let fg_name = parse_res_name(&fg_val);
-                            let fg_pair = fg_name.as_ref().map(|(t, n)| (t.as_str(), n.as_str()));
-                            if let Some(icon) = resolve_aab_icon(zip, pb_res, fg_id, fg_pair, depth + 1) {
-                                return Some(icon);
+                        let tree = tree_from_proto(&root);
+                        if tree.name == "adaptive-icon" {
+                            let bg_ref = find_child_drawable(&tree, "background");
+                            let fg_ref = find_child_drawable(&tree, "foreground");
+                            let bg = bg_ref
+                                .as_deref()
+                                .and_then(|r| resolve_aab_layer(zip, pb_res, r, depth + 1));
+                            let fg = fg_ref
+                                .as_deref()
+                                .and_then(|r| resolve_aab_layer(zip, pb_res, r, depth + 1));
+                            if let Some(res) = composite_adaptive_icon(bg, fg) {
+                                return Some(res);
+                            }
+                        }
+                        let color_cb = |s: &str| resolve_proto_color(pb_res, s, 0);
+                        if let Some(svg) = vector_xml_to_svg(&tree, &color_cb) {
+                            if let Some(png) = rasterize_svg_to_png(&svg, 256) {
+                                return Some((png, Some(svg)));
                             }
                         }
                     }
                 }
             }
         }
-        // 2. 资源别名引用（如 @drawable/app_icon -> @mipmap/ic_launcher）
         if v.ref_id.is_some() || v.ref_name.is_some() {
             let ref_pair = v
                 .ref_name
@@ -1198,15 +1430,27 @@ fn resolve_aab_icon<R: Read + Seek>(
     None
 }
 
-fn find_proto_foreground_drawable(elem: &ProtoXmlElement) -> Option<String> {
-    if elem.name == "foreground" {
-        if let Some(d) = elem.attrs.get("drawable") {
-            return Some(d.clone());
+fn find_child_drawable(root: &VecXmlNode, child_tag: &str) -> Option<String> {
+    for c in &root.children {
+        if c.name == child_tag {
+            if let Some(d) = c.attrs.get("drawable") {
+                return Some(d.clone());
+            }
+        }
+        if let Some(found) = find_child_drawable(c, child_tag) {
+            return Some(found);
         }
     }
-    for c in &elem.children {
-        if let Some(found) = find_proto_foreground_drawable(c) {
-            return Some(found);
+    None
+}
+
+fn find_attr_in_tree(node: &VecXmlNode, attr: &str) -> Option<String> {
+    if let Some(v) = node.attrs.get(attr) {
+        return Some(v.clone());
+    }
+    for c in &node.children {
+        if let Some(v) = find_attr_in_tree(c, attr) {
+            return Some(v);
         }
     }
     None
@@ -1286,9 +1530,10 @@ fn fallback_android_icon<R: Read + Seek>(
 fn detect_apk_signatures<R: Read + Seek>(
     zip: &mut ZipArchive<R>,
     entries: &[String],
-    raw_file_tail: Option<&[u8]>,
+    sig_block: Option<&[u8]>,
     info: &mut PackageInfo,
 ) {
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut has_v1 = false;
     for name in entries {
         let upper = name.to_ascii_uppercase();
@@ -1297,8 +1542,11 @@ fn detect_apk_signatures<R: Read + Seek>(
         {
             has_v1 = true;
             if let Some(bytes) = read_zip_entry(zip, name, 2 << 20) {
-                for cert in extract_pkcs7_certificates(&bytes) {
-                    info.certificates.push(cert);
+                for mut cert in extract_pkcs7_certificates(&bytes) {
+                    if seen.insert(cert.sha256.clone().unwrap_or_default()) {
+                        cert.scheme = Some("v1".to_string());
+                        info.certificates.push(cert);
+                    }
                 }
             }
         }
@@ -1307,41 +1555,30 @@ fn detect_apk_signatures<R: Read + Seek>(
         info.signature_schemes.push("v1 (JAR)".to_string());
     }
 
-    if let Some(tail) = raw_file_tail {
-        if let Some(magic_pos) = find_subsequence(tail, b"APK Sig Block 42") {
-            let scan_start = magic_pos.saturating_sub(64 * 1024);
-            let block = &tail[scan_start..magic_pos];
-            if find_subsequence(block, &0x7109_871au32.to_le_bytes()).is_some() {
-                info.signature_schemes.push("v2".to_string());
+    // v2 / v3 / v3.1：直接解析 APK Signing Block 取得方案与证书（无 v1 时也能得到指纹）
+    if let Some(block) = sig_block {
+        let parsed = parse_signing_block(block);
+        for scheme in &parsed.schemes {
+            let s = scheme.to_string();
+            if !info.signature_schemes.contains(&s) {
+                info.signature_schemes.push(s);
             }
-            if find_subsequence(block, &0xf053_68c0u32.to_le_bytes()).is_some() {
-                info.signature_schemes.push("v3".to_string());
-            }
-            if find_subsequence(block, &0x1b93_ad61u32.to_le_bytes()).is_some() {
-                info.signature_schemes.push("v3.1".to_string());
-            }
-            if info.signature_schemes.is_empty() || (has_v1 && info.signature_schemes.len() == 1) {
-                info.signature_schemes.push("v2/v3".to_string());
+        }
+        for (scheme, der) in parsed.certs {
+            if let Some(mut cert) = parse_der_certificate(&der) {
+                if seen.insert(cert.sha256.clone().unwrap_or_default()) {
+                    cert.scheme = Some(scheme.to_string());
+                    info.certificates.push(cert);
+                }
             }
         }
     }
 }
 
-/// 读取文件末尾用于探测 APK Signing Block（最大 512 KB）
-pub fn read_apk_tail_for_sig_block(path: &Path) -> Option<Vec<u8>> {
-    use std::fs::File;
-    use std::io::SeekFrom;
-    let mut f = File::open(path).ok()?;
-    let len = f.metadata().ok()?.len();
-    let read_len = len.min(512 * 1024);
-    f.seek(SeekFrom::End(-(read_len as i64))).ok()?;
-    let mut buf = vec![0u8; read_len as usize];
-    f.read_exact(&mut buf).ok()?;
-    Some(buf)
-}
-
-fn find_subsequence(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack.windows(needle.len()).position(|w| w == needle)
+/// 精确读取 APK Signing Block 原始字节（通过 EOCD 定位，不受文件尾部窗口限制）
+pub fn read_apk_signing_block(path: &Path) -> Option<Vec<u8>> {
+    let mut f = std::fs::File::open(path).ok()?;
+    read_signing_block(&mut f)
 }
 
 fn parse_res_id(s: &str) -> Option<u32> {

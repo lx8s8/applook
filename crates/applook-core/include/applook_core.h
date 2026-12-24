@@ -36,6 +36,26 @@ char *applook_render_html_with_lang(
 uint8_t *applook_extract_icon_png(const char *path_utf8, uint32_t max_size, size_t *out_len);
 
 /**
+ * 解析应用包并按指定语言生成 Markdown 审计报告（需调用 applook_free_string 释放）。
+ */
+char *applook_render_markdown_with_lang(const char *path_utf8, const char *lang_utf8);
+
+/**
+ * 对比两个应用包并返回 UTF-8 JSON 差异报告（需调用 applook_free_string 释放）。
+ */
+char *applook_diff_json(const char *old_path_utf8, const char *new_path_utf8);
+
+/**
+ * 对比两个应用包并渲染为本地化 HTML 对比视图（需调用 applook_free_string 释放）。
+ */
+char *applook_diff_html_with_lang(
+    const char *old_path_utf8,
+    const char *new_path_utf8,
+    const char *custom_css_utf8,
+    const char *lang_utf8
+);
+
+/**
  * 判断路径扩展名是否属于 AppLook 支持的包格式（返回 1 表示支持，0 表示不支持）。
  */
 int32_t applook_is_supported_path(const char *path_utf8);

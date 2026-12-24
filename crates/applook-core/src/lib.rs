@@ -1,5 +1,6 @@
 //! applook-core：跨平台应用包解析与 QuickLook 预览核心库
 
+pub mod diff;
 pub mod ffi;
 pub mod formats;
 pub mod i18n;
@@ -8,11 +9,12 @@ pub mod model;
 pub mod render;
 
 use std::fs::{self, File};
-use std::io::BufReader;
+use std::io::{BufReader, Read};
 use std::path::Path;
 
 use base64::Engine;
 use chrono::{DateTime, Local};
+use sha2::{Digest, Sha256};
 use zip::ZipArchive;
 
 use crate::formats::detect_kind;
@@ -45,10 +47,19 @@ pub fn inspect_path(path: &Path) -> Result<PackageInfo, String> {
         let dt: DateTime<Local> = DateTime::from(modified);
         info.modified_at = Some(dt.format("%Y-%m-%d %H:%M:%S").to_string());
     }
+    if meta.is_file() {
+        info.file_sha256 = compute_file_sha256(path);
+    }
 
     match kind {
         PackageKind::MobileProvision => {
             formats::apple::inspect_mobileprovision_file(path, &mut info);
+        }
+        PackageKind::Deb => {
+            formats::deb::inspect_deb_file(path, &mut info);
+        }
+        PackageKind::Pkg => {
+            formats::pkg_xar::inspect_pkg_file(path, &mut info);
         }
         PackageKind::XcArchive | PackageKind::AppEx if meta.is_dir() => {
             formats::apple::inspect_apple_dir(path, &mut info);
@@ -63,8 +74,8 @@ pub fn inspect_path(path: &Path) -> Result<PackageInfo, String> {
 
             match kind {
                 PackageKind::Apk => {
-                    let tail = formats::android::read_apk_tail_for_sig_block(path);
-                    formats::android::inspect_apk(&mut zip, tail.as_deref(), &mut info);
+                    let sig_block = formats::android::read_apk_signing_block(path);
+                    formats::android::inspect_apk(&mut zip, sig_block.as_deref(), &mut info);
                 }
                 PackageKind::Aab => {
                     formats::android::inspect_aab(&mut zip, &mut info);
@@ -72,14 +83,20 @@ pub fn inspect_path(path: &Path) -> Result<PackageInfo, String> {
                 PackageKind::Apkm | PackageKind::Apks | PackageKind::Xapk => {
                     formats::android::inspect_split_bundle(&mut zip, &mut info);
                 }
+                PackageKind::Aar => {
+                    formats::aar::inspect_aar(&mut zip, &mut info);
+                }
                 PackageKind::Ipa
                 | PackageKind::Tipa
                 | PackageKind::XcArchive
                 | PackageKind::AppEx => {
                     formats::apple::inspect_apple_zip(&mut zip, &mut info);
                 }
-                PackageKind::Hap => {
+                PackageKind::Hap | PackageKind::Hsp => {
                     formats::harmony::inspect_hap(&mut zip, &mut info);
+                }
+                PackageKind::HarmonyApp => {
+                    formats::harmony::inspect_harmony_app(&mut zip, &mut info);
                 }
                 PackageKind::Msix | PackageKind::Appx => {
                     formats::windows_pkg::inspect_msix(&mut zip, &mut info);
@@ -90,9 +107,15 @@ pub fn inspect_path(path: &Path) -> Result<PackageInfo, String> {
                 PackageKind::Nupkg => {
                     formats::windows_pkg::inspect_nupkg(&mut zip, &mut info);
                 }
-                PackageKind::MobileProvision => unreachable!(),
+                PackageKind::MobileProvision | PackageKind::Deb | PackageKind::Pkg => unreachable!(),
             }
+            info.size_breakdown = formats::breakdown::compute_size_breakdown(&mut zip, kind);
         }
+    }
+
+    // 统一对所有平台权限进行离线风险分级（High / Medium / Normal）
+    if !info.permissions.is_empty() {
+        info.permission_details = formats::permissions::classify_permissions(&info.permissions);
     }
 
     // 统一将图标（包括 iOS CgBI PNG / WebP / 超大图）归一化为标准 PNG（最大 256px）
@@ -122,6 +145,32 @@ pub fn render_html_for_path_with_lang(
     Ok(render::render_package_html_localized(&info, custom_css, resolved))
 }
 
+/// 解析应用包并生成结构化 Markdown 审计报告
+pub fn render_markdown_for_path_with_lang(path: &Path, lang: Option<&str>) -> Result<String, String> {
+    let info = inspect_path(path)?;
+    let resolved = i18n::Lang::resolve(lang);
+    Ok(diff::render_package_markdown(&info, resolved))
+}
+
+/// 对比两个应用包并返回结构化 PackageDiff
+pub fn diff_paths(old_path: &Path, new_path: &Path) -> Result<diff::PackageDiff, String> {
+    let old = inspect_path(old_path)?;
+    let new = inspect_path(new_path)?;
+    Ok(diff::diff_packages(&old, &new))
+}
+
+/// 对比两个应用包并直接渲染为本地化 HTML 对比视图
+pub fn render_diff_html_for_paths_with_lang(
+    old_path: &Path,
+    new_path: &Path,
+    custom_css: Option<&str>,
+    lang: Option<&str>,
+) -> Result<String, String> {
+    let d = diff_paths(old_path, new_path)?;
+    let resolved = i18n::Lang::resolve(lang);
+    Ok(diff::render_diff_html(&d, custom_css, resolved))
+}
+
 /// 提取归一化后的标准 PNG 图标字节（供 macOS ThumbnailProvider 与 Windows 图标预览使用）
 pub fn extract_icon_png(path: &Path, max_size: u32) -> Result<Option<Vec<u8>>, String> {
     let info = inspect_path(path)?;
@@ -133,6 +182,22 @@ pub fn extract_icon_png(path: &Path, max_size: u32) -> Result<Option<Vec<u8>>, S
     } else {
         Ok(Some(png))
     }
+}
+
+/// 流式计算文件 SHA-256 哈希（64 KB 缓冲，避免整包读入内存）
+fn compute_file_sha256(path: &Path) -> Option<String> {
+    let mut f = File::open(path).ok()?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = f.read(&mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    let digest = hasher.finalize();
+    Some(digest.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 /// 递归计算目录包（.xcarchive / .appex）总大小，设置深度限制防止符号链接死循环

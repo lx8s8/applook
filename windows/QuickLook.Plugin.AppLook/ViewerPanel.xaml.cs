@@ -97,6 +97,12 @@ namespace QuickLook.Plugin.AppLook
                 RootStack.Children.Add(warnBorder);
             }
 
+            // 2.5 包体积构成可视化条
+            if (info.SizeBreakdown?.Count > 0)
+            {
+                RootStack.Children.Add(BuildSizeBreakdownCard(info, s.PreferZhDesc));
+            }
+
             // 3. 识别框架 / SDK / 加固特征（LibChecker 风格可点击芯片，点击弹出离线库详情）
             if (info.DetectedRules?.Count > 0)
             {
@@ -196,6 +202,9 @@ namespace QuickLook.Plugin.AppLook
                 };
 
                 var bodyStack = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+                var libFilterBox = CreateFilterBox(s.PreferZhDesc ? "搜索原生库名称或 SDK…" : "Filter native libraries...");
+                bodyStack.Children.Add(libFilterBox);
+                var allLibRows = new List<FrameworkElement>();
                 var tabBarBorder = new Border
                 {
                     Background = _pillBrush,
@@ -247,7 +256,12 @@ namespace QuickLook.Plugin.AppLook
                     foreach (var l in libs.Take(150))
                     {
                         var align = string.IsNullOrWhiteSpace(l.AlignmentNote) ? "" : $"  ({l.AlignmentNote})";
-                        var row = new WrapPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 0, 2) };
+                        var row = new WrapPanel
+                        {
+                            VerticalAlignment = VerticalAlignment.Center,
+                            Margin = new Thickness(0, 1, 0, 2),
+                            Tag = $"{l.Name} {l.RuleLabel ?? ""} {l.FormatInfo ?? ""} {l.AlignmentNote ?? ""}".ToLowerInvariant()
+                        };
                         row.Children.Add(new TextBox
                         {
                             Text = $"• {l.Name}  ·  {l.SizeHuman}{align}",
@@ -264,6 +278,7 @@ namespace QuickLook.Plugin.AppLook
                         {
                             row.Children.Add(BuildRuleInlineTag(l.RuleLabel, l.RuleId, l.Name));
                         }
+                        allLibRows.Add(row);
                         panelStack.Children.Add(row);
                     }
                     panels.Add(panelStack);
@@ -332,6 +347,7 @@ namespace QuickLook.Plugin.AppLook
                     panelHost.Child = panels[0];
                 }
 
+                libFilterBox.TextChanged += (_, __) => ApplyTagFilter(libFilterBox.Text, allLibRows);
                 bodyStack.Children.Add(tabBarBorder);
                 bodyStack.Children.Add(panelHost);
                 outerExp.Content = bodyStack;
@@ -373,10 +389,18 @@ namespace QuickLook.Plugin.AppLook
                         Foreground = _textBrush
                     };
                     var compStack = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+                    var compFilterBox = CreateFilterBox(s.PreferZhDesc ? "搜索组件类名或 SDK…" : "Filter components...");
+                    var compItemsPanel = new StackPanel();
+                    var compRows = new List<FrameworkElement>();
                     foreach (var c in info.Components)
                     {
                         var expTxt = c.Exported == true ? " [exported]" : "";
-                        var row = new WrapPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 0, 2) };
+                        var row = new WrapPanel
+                        {
+                            VerticalAlignment = VerticalAlignment.Center,
+                            Margin = new Thickness(0, 1, 0, 2),
+                            Tag = $"{c.Kind} {c.Name} {c.RuleLabel ?? ""} {expTxt}".ToLowerInvariant()
+                        };
                         row.Children.Add(new TextBox
                         {
                             Text = $"• [{c.Kind}] {c.Name}{expTxt}",
@@ -393,8 +417,12 @@ namespace QuickLook.Plugin.AppLook
                         {
                             row.Children.Add(BuildRuleInlineTag(c.RuleLabel, c.RuleId, c.Name));
                         }
-                        compStack.Children.Add(row);
+                        compRows.Add(row);
+                        compItemsPanel.Children.Add(row);
                     }
+                    compFilterBox.TextChanged += (_, __) => ApplyTagFilter(compFilterBox.Text, compRows);
+                    compStack.Children.Add(compFilterBox);
+                    compStack.Children.Add(compItemsPanel);
                     compExp.Content = compStack;
                     compCard.Child = compExp;
                     RootStack.Children.Add(compCard);
@@ -471,10 +499,13 @@ namespace QuickLook.Plugin.AppLook
                 var rows = new List<KeyValueItem>();
                 foreach (var c in info.Certificates)
                 {
-                    rows.Add(new() { Key = s.CertSubject, Value = c.Subject });
+                    var subj = string.IsNullOrWhiteSpace(c.Scheme) ? c.Subject : $"{c.Subject} [{c.Scheme}]";
+                    rows.Add(new() { Key = s.CertSubject, Value = subj });
                     if (!string.IsNullOrWhiteSpace(c.Issuer)) rows.Add(new() { Key = s.CertIssuer, Value = c.Issuer });
                     if (!string.IsNullOrWhiteSpace(c.NotAfter)) rows.Add(new() { Key = s.CertValidity, Value = $"{c.NotBefore} → {c.NotAfter}" });
                     if (!string.IsNullOrWhiteSpace(c.Sha256)) rows.Add(new() { Key = "SHA-256", Value = c.Sha256 });
+                    if (!string.IsNullOrWhiteSpace(c.Sha1)) rows.Add(new() { Key = "SHA-1", Value = c.Sha1 });
+                    if (!string.IsNullOrWhiteSpace(c.Md5)) rows.Add(new() { Key = "MD5", Value = c.Md5 });
                 }
                 AddKvSection($"{s.CertificatesTitle} ({info.Certificates.Count})", rows, expanded: true);
             }
@@ -491,7 +522,7 @@ namespace QuickLook.Plugin.AppLook
             if (info.FeaturesOptional?.Count > 0)
                 AddListSection($"{s.FeaturesOptional} ({info.FeaturesOptional.Count})", info.FeaturesOptional, expanded: false);
             if (info.Permissions?.Count > 0)
-                AddListSection($"{s.PermissionsTitle} ({info.Permissions.Count})", info.Permissions, expanded: info.Permissions.Count <= 10);
+                AddPermissionsSection(info, s);
 
             // 12. 文件基础信息
             var fileRows = new List<KeyValueItem>
@@ -500,6 +531,8 @@ namespace QuickLook.Plugin.AppLook
                 new() { Key = s.FileName, Value = info.FileName },
                 new() { Key = s.FileSize, Value = $"{info.FileSizeHuman} ({info.FileSize:N0} bytes)" }
             };
+            if (!string.IsNullOrWhiteSpace(info.FileSha256))
+                fileRows.Add(new() { Key = "SHA-256", Value = info.FileSha256 });
             if (!string.IsNullOrWhiteSpace(info.ModifiedAt))
                 fileRows.Add(new() { Key = s.ModifiedAt, Value = info.ModifiedAt });
             if (info.SupportedLocales?.Count > 0)
@@ -729,9 +762,42 @@ namespace QuickLook.Plugin.AppLook
                     TextWrapping = TextWrapping.Wrap
                 };
                 Grid.SetRow(k, i); Grid.SetColumn(k, 0);
-                Grid.SetRow(v, i); Grid.SetColumn(v, 1);
                 grid.Children.Add(k);
-                grid.Children.Add(v);
+
+                var rowKey = rows[i].Key ?? "";
+                var rowVal = rows[i].Value ?? "";
+                if (rowKey.IndexOf("SHA", StringComparison.OrdinalIgnoreCase) >= 0
+                    || string.Equals(rowKey, "MD5", StringComparison.OrdinalIgnoreCase))
+                {
+                    var cell = new DockPanel();
+                    var cpBtn = new Button
+                    {
+                        Content = "📋",
+                        FontSize = 11,
+                        Padding = new Thickness(5, 1, 5, 1),
+                        Margin = new Thickness(6, 1, 0, 1),
+                        Background = _pillBrush,
+                        Foreground = _textBrush,
+                        BorderBrush = _borderBrush,
+                        Cursor = Cursors.Hand,
+                        VerticalAlignment = VerticalAlignment.Top,
+                        ToolTip = "Copy"
+                    };
+                    cpBtn.Click += (_, __) =>
+                    {
+                        try { Clipboard.SetText(rowVal); } catch { }
+                    };
+                    DockPanel.SetDock(cpBtn, Dock.Right);
+                    cell.Children.Add(cpBtn);
+                    cell.Children.Add(v);
+                    Grid.SetRow(cell, i); Grid.SetColumn(cell, 1);
+                    grid.Children.Add(cell);
+                }
+                else
+                {
+                    Grid.SetRow(v, i); Grid.SetColumn(v, 1);
+                    grid.Children.Add(v);
+                }
             }
 
             exp.Content = grid;
@@ -768,6 +834,254 @@ namespace QuickLook.Plugin.AppLook
             card.Child = exp;
             RootStack.Children.Add(card);
         }
+
+        private Border BuildSizeBreakdownCard(PackageInfo info, bool preferZh)
+        {
+            var card = CreateCard();
+            var sp = new StackPanel();
+            var head = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            head.Children.Add(new TextBlock
+            {
+                Text = (preferZh ? "包体积构成" : "PACKAGE SIZE BREAKDOWN").ToUpperInvariant(),
+                FontSize = 11.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = _mutedBrush
+            });
+            var totalLbl = new TextBlock
+            {
+                Text = info.FileSizeHuman,
+                FontSize = 11.5,
+                Foreground = _mutedBrush,
+                HorizontalAlignment = HorizontalAlignment.Right
+            };
+            DockPanel.SetDock(totalLbl, Dock.Right);
+            head.Children.Add(totalLbl);
+            sp.Children.Add(head);
+
+            // 比例色条
+            var barGrid = new Grid { Height = 10 };
+            int colIdx = 0;
+            foreach (var seg in info.SizeBreakdown)
+            {
+                if (seg.Percent < 0.2f) continue;
+                barGrid.ColumnDefinitions.Add(new ColumnDefinition
+                {
+                    Width = new GridLength(Math.Max(0.2, seg.Percent), GridUnitType.Star)
+                });
+                var rect = new Border
+                {
+                    Background = BrushFromHex(SegmentColor(seg.Key)),
+                    Margin = new Thickness(colIdx == 0 ? 0 : 1, 0, 0, 0),
+                    ToolTip = $"{seg.Label}: {seg.BytesHuman} ({seg.Percent:F1}%)"
+                };
+                Grid.SetColumn(rect, colIdx++);
+                barGrid.Children.Add(rect);
+            }
+            var barBorder = new Border
+            {
+                CornerRadius = new CornerRadius(5),
+                ClipToBounds = true,
+                BorderBrush = _borderBrush,
+                BorderThickness = new Thickness(1),
+                Child = barGrid
+            };
+            sp.Children.Add(barBorder);
+
+            var legend = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+            foreach (var seg in info.SizeBreakdown)
+            {
+                var item = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Margin = new Thickness(0, 0, 12, 4),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                item.Children.Add(new Border
+                {
+                    Width = 8,
+                    Height = 8,
+                    CornerRadius = new CornerRadius(4),
+                    Background = BrushFromHex(SegmentColor(seg.Key)),
+                    Margin = new Thickness(0, 0, 5, 0),
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                item.Children.Add(new TextBlock
+                {
+                    Text = $"{seg.Label} ",
+                    FontSize = 11.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = _textBrush
+                });
+                item.Children.Add(new TextBlock
+                {
+                    Text = $"{seg.BytesHuman} ({seg.Percent:F1}%)",
+                    FontSize = 11,
+                    FontFamily = new FontFamily("Consolas"),
+                    Foreground = _mutedBrush
+                });
+                legend.Children.Add(item);
+            }
+            sp.Children.Add(legend);
+            card.Child = sp;
+            return card;
+        }
+
+        private void AddPermissionsSection(PackageInfo info, UiStrings ui)
+        {
+            var details = info.PermissionDetails;
+            var highCnt = details?.Count(p => string.Equals(p.Risk, "high", StringComparison.OrdinalIgnoreCase)) ?? 0;
+            var medCnt = details?.Count(p => string.Equals(p.Risk, "medium", StringComparison.OrdinalIgnoreCase)) ?? 0;
+
+            var headerPanel = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+            headerPanel.Children.Add(new TextBlock
+            {
+                Text = $"{ui.PermissionsTitle} ({info.Permissions.Count})".ToUpperInvariant(),
+                FontSize = 11.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = _mutedBrush,
+                Margin = new Thickness(0, 0, 8, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            if (highCnt > 0)
+                headerPanel.Children.Add(BuildBadge(ui.PreferZhDesc ? $"高危 {highCnt}" : $"High {highCnt}", "#DC2626"));
+            if (medCnt > 0)
+                headerPanel.Children.Add(BuildBadge(ui.PreferZhDesc ? $"中危 {medCnt}" : $"Med {medCnt}", "#D97706"));
+
+            var card = CreateCard();
+            var exp = new Expander
+            {
+                Header = headerPanel,
+                IsExpanded = info.Permissions.Count <= 12 || highCnt > 0,
+                Foreground = _textBrush
+            };
+
+            var body = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+            var filterBox = CreateFilterBox(ui.PreferZhDesc ? "搜索权限名称或说明…" : "Filter permissions...");
+            body.Children.Add(filterBox);
+
+            var listPanel = new StackPanel();
+            var rows = new List<FrameworkElement>();
+
+            if (details?.Count > 0)
+            {
+                foreach (var perm in details)
+                {
+                    var isHigh = string.Equals(perm.Risk, "high", StringComparison.OrdinalIgnoreCase);
+                    var isMed = string.Equals(perm.Risk, "medium", StringComparison.OrdinalIgnoreCase);
+                    var desc = ui.PreferZhDesc ? (perm.DescZh ?? perm.DescEn) : (perm.DescEn ?? perm.DescZh);
+                    var itemBorder = new Border
+                    {
+                        Background = _pillBrush,
+                        BorderBrush = isHigh ? _expiredBrush : (isMed ? _expiringBrush : _borderBrush),
+                        BorderThickness = new Thickness(isHigh || isMed ? 3 : 1, 1, 1, 1),
+                        CornerRadius = new CornerRadius(6),
+                        Padding = new Thickness(8, 5, 8, 5),
+                        Margin = new Thickness(0, 0, 0, 5),
+                        Tag = $"{perm.Name} {desc ?? ""} {perm.Risk}".ToLowerInvariant()
+                    };
+                    var inner = new StackPanel();
+                    var line = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+                    if (isHigh) line.Children.Add(BuildBadge(ui.PreferZhDesc ? "高危" : "HIGH", "#DC2626"));
+                    else if (isMed) line.Children.Add(BuildBadge(ui.PreferZhDesc ? "中危" : "MED", "#D97706"));
+                    line.Children.Add(new TextBox
+                    {
+                        Text = perm.Name,
+                        IsReadOnly = true,
+                        Background = Brushes.Transparent,
+                        BorderThickness = new Thickness(0),
+                        Foreground = _textBrush,
+                        FontFamily = new FontFamily("Consolas"),
+                        FontSize = 11.5,
+                        TextWrapping = TextWrapping.Wrap
+                    });
+                    inner.Children.Add(line);
+                    if (!string.IsNullOrWhiteSpace(desc))
+                    {
+                        inner.Children.Add(new TextBlock
+                        {
+                            Text = desc,
+                            FontSize = 11.5,
+                            Foreground = _mutedBrush,
+                            Margin = new Thickness(0, 2, 0, 0),
+                            TextWrapping = TextWrapping.Wrap
+                        });
+                    }
+                    itemBorder.Child = inner;
+                    rows.Add(itemBorder);
+                    listPanel.Children.Add(itemBorder);
+                }
+            }
+            else
+            {
+                foreach (var pName in info.Permissions)
+                {
+                    var tb = new TextBox
+                    {
+                        Text = "• " + pName,
+                        IsReadOnly = true,
+                        Background = Brushes.Transparent,
+                        BorderThickness = new Thickness(0),
+                        Foreground = _textBrush,
+                        FontFamily = new FontFamily("Consolas"),
+                        FontSize = 11.5,
+                        Margin = new Thickness(0, 1, 0, 1),
+                        TextWrapping = TextWrapping.Wrap,
+                        Tag = pName.ToLowerInvariant()
+                    };
+                    rows.Add(tb);
+                    listPanel.Children.Add(tb);
+                }
+            }
+
+            filterBox.TextChanged += (_, __) => ApplyTagFilter(filterBox.Text, rows);
+            body.Children.Add(listPanel);
+            exp.Content = body;
+            card.Child = exp;
+            RootStack.Children.Add(card);
+        }
+
+        private TextBox CreateFilterBox(string placeholder)
+        {
+            var tb = new TextBox
+            {
+                Background = _pillBrush,
+                Foreground = _textBrush,
+                BorderBrush = _borderBrush,
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(8, 4, 8, 4),
+                Margin = new Thickness(0, 0, 0, 8),
+                FontSize = 12,
+                ToolTip = placeholder
+            };
+            return tb;
+        }
+
+        private static void ApplyTagFilter(string query, List<FrameworkElement> rows)
+        {
+            var q = (query ?? "").Trim().ToLowerInvariant();
+            foreach (var r in rows)
+            {
+                var tag = r.Tag as string ?? "";
+                r.Visibility = string.IsNullOrEmpty(q) || tag.Contains(q)
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+            }
+        }
+
+        private static string SegmentColor(string key) => key switch
+        {
+            "dex" => "#3B82F6",
+            "native" => "#F59E0B",
+            "resources" => "#10B981",
+            "assets" => "#8B5CF6",
+            "frameworks" => "#6366F1",
+            "plugins" => "#EC4899",
+            "binary" => "#EF4444",
+            "mapping" => "#14B8A6",
+            "splits" => "#0EA5E9",
+            "localization" => "#A855F7",
+            _ => "#64748B"
+        };
 
         private Border CreateCard() => new Border
         {

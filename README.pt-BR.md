@@ -24,56 +24,64 @@
 <h1 align="center">AppLook</h1>
 
 <p align="center">
-  <b>Pré-visualização instantânea com <kbd>Espaço</kbd> e miniaturas de ícones para pacotes de aplicativos móveis e desktop.</b><br>
-  Um núcleo puro em Rust para extensões nativas do Quick Look no <b>macOS</b> e <b>Windows</b>.<br>
-  Funciona perfeitamente com <a href="https://github.com/gelenmedya/rustyfiles">RustyFiles</a>, macOS Finder e Explorador de Arquivos do Windows.
+  <b>Pré-visualização instantânea com <kbd>Espaço</kbd> e miniaturas de ícones para pacotes móveis e desktop.</b><br>
+  Um núcleo em Rust puro com <b>14 idiomas integrados</b> para <b>macOS</b> e <b>Windows</b>.<br>
+  Funciona perfeitamente com <a href="https://github.com/gelenmedya/rustyfiles">RustyFiles</a>, macOS Finder e Explorador do Windows.
+</p>
+
+<p align="center">
+  <a href="https://github.com/lx8s8/applook/actions"><img alt="CI Build" src="https://img.shields.io/github/actions/workflow/status/lx8s8/applook/build.yml?label=build&labelColor=232326"></a>
+  <img alt="macOS 13+ Apple Silicon & Intel" src="https://img.shields.io/badge/macOS_13%2B-Apple_Silicon_%7C_Intel-3d3d44?labelColor=232326">
+  <img alt="Windows x64 & ARM64" src="https://img.shields.io/badge/Windows-x64_%7C_ARM64-3d3d44?labelColor=232326">
+  <img alt="Pure Rust Core" src="https://img.shields.io/badge/Core-Pure_Rust-ff6a1a?labelColor=232326">
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-3d3d44?labelColor=232326"></a>
 </p>
 
 ---
 
-## Formatos suportados
+## Formatos suportados (21+)
 
-| Plataforma | Extensões | Dados extraídos |
+| Plataforma | Extensões | Detalhes extraídos |
 | :--- | :--- | :--- |
-| **Android** | `.apk`, `.apk.1`, `.aab`, `.apkm`, `.apks`, `.xapk` | Nome, ID do pacote, versão/código, min/target/compile SDK, ABIs, permissões, recursos, Launcher Activity e contagem de componentes, alerta `debuggable`, assinaturas (`v1`/`v2`/`v3`/`v3.1`) e certificados X.509 (SHA-256), manifesto Protobuf AAB e módulos dinâmicos, APKs divididos e ícones |
-| **Apple** | `.ipa`, `.tipa`, `.xcarchive`, `.appex`, `.mobileprovision`, `.provisionprofile` | Nome, Bundle ID, versão/build, OS mínimo, SDK, dispositivos, extensão, **decodificação automática de PNG CgBI do iOS**, `embedded.mobileprovision` (tipo, equipe, UUID, expiração, dispositivos, certificados), Entitlements, ATS, `iTunesMetadata.plist`, notas de arquivo e idiomas |
-| **HarmonyOS** | `.hap`, `.hap.1` | Stage (`module.json`) e FA (`config.json`), nome, versão, API, tipo de módulo, permissões, ABIs e ícone |
-| **Windows e pacotes** | `.msix`, `.appx`, `.msixbundle`, `.appxbundle`, `.nupkg`, `.snupkg` | Nome, editor, versão, arquiteturas, versões do OS, capacidades, logo e descrição |
+| **Android** | `.apk`, `.apk.1`, `.aab`, `.apkm`, `.apks`, `.xapk`, `.aar` | Nome, ID do pacote, versão, SDK, **barra de composição de tamanho**, abas por ABI para `.so` + **alinhamento 16 KB (Android 15+)**, **3.000+ regras offline do LibChecker com modais clicáveis**, componentes &amp; `exported`, **permissões por nível de risco e busca offline**, **APK Signing Block (`v1`/`v2`/`v3`/`v3.1`) com cópia de SHA-256/SHA-1/MD5**, **Adaptive Icon e rasterização de `<vector>`**, AAR (`classes.jar`/`proguard.txt`/`R.txt`/`prefab`) |
+| **Apple** | `.ipa`, `.tipa`, `.xcarchive`, `.appex`, `.mobileprovision`, `.provisionprofile`, `.pkg` | Nome, Bundle ID, versão, composição de tamanho, **análise Mach-O (arquiteturas, FairPlay, PIE, Swift/ObjC, dylibs)**, `Frameworks`/`PlugIns`/`Watch`, **iOS 17+ `PrivacyInfo.xcprivacy`**, **CgBI PNG e extração `Assets.car` (BOM/LZFSE)**, perfis &amp; certificados, **`.pkg` XAR macOS (`Distribution`/`PackageInfo`/auditoria de scripts e assinatura)** |
+| **HarmonyOS** | `.hap`, `.hap.1`, `.hsp`, `.app` | Metadados Stage/FA, **nome real via `resources.index` binário (RestoolV2)**, pacotes `.app` e `.hsp`, permissões, ELF `.so` e ícone |
+| **Linux / iOS Tweak** | `.deb` | Parser puro em Rust `ar` + `tar` (`gz`/`xz`/`zst`): metadados `control`, dependências, alerta de scripts, **detecção de tweaks iOS (`MobileSubstrate` e Rootless `/var/jb`, `.dylib` e filtros `.plist`)** |
+| **Windows e Pacotes** | `.msix`, `.appx`, `.msixbundle`, `.appxbundle`, `.nupkg`, `.snupkg` | Nome, editor, versão, arquiteturas, capacidades, composição de tamanho e logotipo |
+
+## Destaques da v0.3.0
+
+- **Modo Diff (comparar dois pacotes)**: Arraste dois arquivos para a janela (ou **Diff…** / `applook-cli --diff old new`) para comparar tamanho, assinatura, permissões, SDKs, `.so` e componentes `exported`.
+- **Ações rápidas**: Cópia em um clique de SHA-256/SHA-1/MD5; exportação de ícone `.png`, relatório `.md` ou `.json`; **ADB Install** em um clique no macOS.
+- **Miniaturas no Windows Explorer / RustyFiles**: Extensão COM HKCU sem administrador (`applook_thumb.dll`) com ícones arredondados e selo de formato.
 
 ---
 
-## Compilação e instalação
+## Instalação em uma linha
 
-### macOS (RustyFiles macOS e Finder)
-
-Pré-requisitos: Rust (`cargo`), Xcode e `xcodegen` (`brew install xcodegen`).
+### macOS (RustyFiles e Finder)
 
 ```bash
-./macos/scripts/build.sh
-cp -R macos/build/AppLook.app /Applications/AppLook.app
-open /Applications/AppLook.app
+curl -fsSL https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-macos.sh | bash
 ```
 
-Ative **AppLook Preview** e **AppLook Thumbnail** em **Ajustes do Sistema › Geral › Itens de Início e Extensões › Visualização Rápida**.
+Ou baixe **`AppLook-macOS-universal.dmg`** em [GitHub Releases](https://github.com/lx8s8/applook/releases) e dê duplo clique em **`Install & Enable Quick Look.command`** (build local: `./macos/scripts/build.sh --install`).
 
-### Windows (RustyFiles Windows e Explorador)
-
-Pré-requisitos: Rust (`cargo`) e .NET SDK (8.0+).
+### Windows (RustyFiles e Explorador)
 
 ```powershell
-.\windows\scripts\build-qlplugin.ps1 -Arch x64
+irm https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-windows.ps1 | iex
 ```
 
-1. Instale e execute o [QL-Win/QuickLook](https://github.com/QL-Win/QuickLook).
-2. Selecione `windows\dist\QuickLook.Plugin.AppLook.qlplugin`, pressione <kbd>Espaço</kbd>, clique em **Install** e reinicie o QuickLook.
-3. No **RustyFiles**, habilite **Settings › DirectLook › Space opens QuickLook**.
+Instala `QuickLook.Plugin.AppLook.qlplugin` e registra automaticamente a extensão de miniaturas do Windows (HKCU). No **RustyFiles**, ative **Settings › DirectLook › Space opens QuickLook**.
 
 ---
 
 ## CLI e testes
 
 ```bash
-cargo run -p applook-cli -- /path/to/app.apk --json --html /tmp/preview.html
+cargo run -p applook-cli -- /path/to/app.apk --json --html /tmp/preview.html --md /tmp/report.md --icon /tmp/icon.png
+cargo run -p applook-cli -- --diff /path/to/old.apk /path/to/new.apk --html /tmp/diff.html
 cargo test --workspace
 ```
 
