@@ -161,6 +161,129 @@ pub unsafe extern "C" fn applook_is_supported_path(path_utf8: *const c_char) -> 
     }
 }
 
+/// 快速识别包格式徽章（对 `.pkg` 会通过文件头魔数精确返回 `"PS5"` / `"PS4"` / `"PS3"` / `"PKG"`）
+#[no_mangle]
+pub unsafe extern "C" fn applook_detect_badge(path_utf8: *const c_char) -> *mut c_char {
+    let Some(path) = cstr_to_str(path_utf8) else {
+        return ptr::null_mut();
+    };
+    let result = std::panic::catch_unwind(|| {
+        let kind = crate::formats::detect_kind(Path::new(path))?;
+        Some(kind.badge().to_string())
+    });
+    match result {
+        Ok(Some(badge)) => string_to_c(badge),
+        _ => ptr::null_mut(),
+    }
+}
+
+/// 按模板生成应用包或游戏包的规范建议文件名（pattern_utf8 可传 NULL 使用默认格式）
+#[no_mangle]
+pub unsafe extern "C" fn applook_suggest_filename(
+    path_utf8: *const c_char,
+    pattern_utf8: *const c_char,
+) -> *mut c_char {
+    let Some(path) = cstr_to_str(path_utf8) else {
+        return ptr::null_mut();
+    };
+    let pattern = cstr_to_str(pattern_utf8);
+    let result = std::panic::catch_unwind(|| {
+        let info = crate::inspect_path(Path::new(path)).ok()?;
+        crate::rename::format_package_filename(&info, pattern)
+    });
+    match result {
+        Ok(Some(name)) => string_to_c(name),
+        _ => ptr::null_mut(),
+    }
+}
+
+/// 扫描目录并生成批量重命名计划 JSON：`{"items":[...],"error":null}`（需调用 `applook_free_string` 释放）
+#[no_mangle]
+pub unsafe extern "C" fn applook_plan_batch_rename_json(
+    dir_utf8: *const c_char,
+    recursive: i32,
+    pattern_utf8: *const c_char,
+) -> *mut c_char {
+    let Some(dir) = cstr_to_str(dir_utf8) else {
+        return ptr::null_mut();
+    };
+    let pattern = cstr_to_str(pattern_utf8);
+    let result = std::panic::catch_unwind(|| {
+        let payload = match crate::rename::plan_batch_rename(Path::new(dir), recursive != 0, pattern) {
+            Ok(items) => serde_json::json!({ "items": items, "error": serde_json::Value::Null }),
+            Err(err) => serde_json::json!({ "items": [], "error": err }),
+        };
+        serde_json::to_string(&payload).ok()
+    });
+    match result {
+        Ok(Some(json)) => string_to_c(json),
+        _ => ptr::null_mut(),
+    }
+}
+
+/// 执行批量重命名计划并可选写入回滚日志，返回 JSON：`{"applied":N,"log_path":"...","error":null}`
+#[no_mangle]
+pub unsafe extern "C" fn applook_apply_batch_rename_json(
+    plan_json_utf8: *const c_char,
+    log_dir_utf8: *const c_char,
+) -> *mut c_char {
+    let Some(plan_json) = cstr_to_str(plan_json_utf8) else {
+        return ptr::null_mut();
+    };
+    let log_dir = cstr_to_str(log_dir_utf8)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(Path::new);
+    let result = std::panic::catch_unwind(|| {
+        let payload = match serde_json::from_str::<Vec<crate::rename::RenamePlanItem>>(plan_json) {
+            Ok(items) => match crate::rename::apply_rename_plan(&items, log_dir) {
+                Ok((applied, log_path)) => serde_json::json!({
+                    "applied": applied,
+                    "log_path": log_path.map(|p| p.display().to_string()),
+                    "error": serde_json::Value::Null,
+                }),
+                Err(err) => serde_json::json!({
+                    "applied": 0,
+                    "log_path": serde_json::Value::Null,
+                    "error": err,
+                }),
+            },
+            Err(err) => serde_json::json!({
+                "applied": 0,
+                "log_path": serde_json::Value::Null,
+                "error": format!("计划 JSON 解析失败: {err}"),
+            }),
+        };
+        serde_json::to_string(&payload).ok()
+    });
+    match result {
+        Ok(Some(json)) => string_to_c(json),
+        _ => ptr::null_mut(),
+    }
+}
+
+/// 按回滚日志还原原始文件名（dry_run != 0 时仅预览），返回 JSON：`{"items":[...],"error":null}`
+#[no_mangle]
+pub unsafe extern "C" fn applook_revert_rename_log_json(
+    log_path_utf8: *const c_char,
+    dry_run: i32,
+) -> *mut c_char {
+    let Some(log_path) = cstr_to_str(log_path_utf8) else {
+        return ptr::null_mut();
+    };
+    let result = std::panic::catch_unwind(|| {
+        let payload = match crate::rename::revert_rename_log(Path::new(log_path), dry_run != 0) {
+            Ok(items) => serde_json::json!({ "items": items, "error": serde_json::Value::Null }),
+            Err(err) => serde_json::json!({ "items": [], "error": err }),
+        };
+        serde_json::to_string(&payload).ok()
+    });
+    match result {
+        Ok(Some(json)) => string_to_c(json),
+        _ => ptr::null_mut(),
+    }
+}
+
 /// 释放由 C API 返回的 UTF-8 字符串
 #[no_mangle]
 pub unsafe extern "C" fn applook_free_string(ptr: *mut c_char) {

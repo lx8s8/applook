@@ -15,6 +15,9 @@ pub fn render_package_html_localized(
     lang: Lang,
 ) -> String {
     let t: &Strings = lang.strings();
+    if let Some(game) = &info.game {
+        return crate::render_game::render_game_html(info, game, custom_css, lang);
+    }
     let mut html = String::with_capacity(28 * 1024);
 
     html.push_str("<!DOCTYPE html><html lang=\"");

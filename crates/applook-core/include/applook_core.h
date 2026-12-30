@@ -61,6 +61,43 @@ char *applook_diff_html_with_lang(
 int32_t applook_is_supported_path(const char *path_utf8);
 
 /**
+ * 结合文件头魔数识别包格式短徽章（如 "PS5" / "PS4" / "PS3" / "PKG" / "NSP" / "XCI" / "APK"）。
+ * 返回指针必须调用 applook_free_string 释放。
+ */
+char *applook_detect_badge(const char *path_utf8);
+
+/**
+ * 根据应用包或游戏包元数据生成建议规范文件名（pattern_utf8 可传 NULL）。
+ * 返回指针必须调用 applook_free_string 释放。
+ */
+char *applook_suggest_filename(const char *path_utf8, const char *pattern_utf8);
+
+/**
+ * 批量扫描目录内应用包/游戏包并生成重命名计划 JSON：{"items":[...],"error":null}。
+ * pattern_utf8 可传 NULL；返回指针必须调用 applook_free_string 释放。
+ */
+char *applook_plan_batch_rename_json(
+    const char *dir_utf8,
+    int32_t recursive,
+    const char *pattern_utf8
+);
+
+/**
+ * 执行批量重命名计划 JSON 并可选写入回滚日志，返回 {"applied":N,"log_path":"...","error":null}。
+ * log_dir_utf8 可传 NULL；返回指针必须调用 applook_free_string 释放。
+ */
+char *applook_apply_batch_rename_json(
+    const char *plan_json_utf8,
+    const char *log_dir_utf8
+);
+
+/**
+ * 按回滚日志还原批量重命名结果（dry_run != 0 时仅预览），返回 {"items":[...],"error":null}。
+ * 返回指针必须调用 applook_free_string 释放。
+ */
+char *applook_revert_rename_log_json(const char *log_path_utf8, int32_t dry_run);
+
+/**
  * 释放由 applook_inspect_json / applook_render_html 返回的字符串。
  */
 void applook_free_string(char *ptr);

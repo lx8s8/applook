@@ -11,9 +11,118 @@ fn main() {
         eprintln!(
             "Usage:\n  \
              applook-cli <file_path> [--json] [--html <out.html>] [--md <out.md>] [--icon <out.png>] [--lang <locale>]\n  \
-             applook-cli --diff <old_pkg> <new_pkg> [--json] [--html <out.html>] [--lang <locale>]"
+             applook-cli --diff <old_pkg> <new_pkg> [--json] [--html <out.html>] [--lang <locale>]\n  \
+             applook-cli --batch-rename <dir_or_file> [--recursive] [--pattern <tpl>] [--apply]\n  \
+             applook-cli --revert <applook_rename_*.log> [--apply]"
         );
         process::exit(1);
+    }
+
+    // 批量 / 单文件规范重命名模式（默认 Dry-run，传 --apply 执行并生成回滚日志）
+    if args[0] == "--batch-rename" || args[0] == "--rename" {
+        if args.len() < 2 {
+            eprintln!("Usage: applook-cli --batch-rename <dir_or_file> [--recursive] [--pattern <tpl>] [--apply]");
+            process::exit(2);
+        }
+        let target = Path::new(&args[1]);
+        let mut recursive = false;
+        let mut apply = false;
+        let mut pattern: Option<String> = None;
+        let mut i = 2;
+        while i < args.len() {
+            match args[i].as_str() {
+                "--recursive" | "-r" => recursive = true,
+                "--apply" => apply = true,
+                "--pattern" | "--name-pattern" if i + 1 < args.len() => {
+                    pattern = Some(args[i + 1].clone());
+                    i += 1;
+                }
+                other => {
+                    eprintln!("Unknown option: {other}");
+                    process::exit(2);
+                }
+            }
+            i += 1;
+        }
+        let plan = if target.is_dir() {
+            applook_core::rename::plan_batch_rename(target, recursive, pattern.as_deref())
+        } else {
+            applook_core::rename::plan_single_rename(target, pattern.as_deref()).map(|x| vec![x])
+        };
+        let plan = match plan {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("生成重命名计划失败: {e}");
+                process::exit(1);
+            }
+        };
+        for item in &plan {
+            let old_n = Path::new(&item.old_path)
+                .file_name()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| item.old_path.clone());
+            let new_n = Path::new(&item.new_path)
+                .file_name()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| item.new_path.clone());
+            if item.changed {
+                println!("[RENAME] {old_n}  ->  {new_n}");
+            } else {
+                println!("[SKIP]   {old_n} ({})", item.note.as_deref().unwrap_or("unchanged"));
+            }
+        }
+        if apply {
+            let log_dir = if target.is_dir() {
+                Some(target)
+            } else {
+                target.parent()
+            };
+            match applook_core::rename::apply_rename_plan(&plan, log_dir) {
+                Ok((cnt, log_p)) => {
+                    println!("已重命名 {cnt} 个文件。");
+                    if let Some(lp) = log_p {
+                        println!("回滚日志已保存: {}", lp.display());
+                    }
+                }
+                Err(e) => {
+                    eprintln!("重命名失败: {e}");
+                    process::exit(1);
+                }
+            }
+        } else {
+            println!("(Dry-run 预览模式，未修改文件；附加 --apply 以执行重命名)");
+        }
+        return;
+    }
+
+    // 回滚重命名日志模式
+    if args[0] == "--revert" {
+        if args.len() < 2 {
+            eprintln!("Usage: applook-cli --revert <applook_rename_*.log> [--apply]");
+            process::exit(2);
+        }
+        let log_path = Path::new(&args[1]);
+        let apply = args.iter().skip(2).any(|a| a == "--apply");
+        match applook_core::rename::revert_rename_log(log_path, !apply) {
+            Ok(items) => {
+                for it in &items {
+                    println!(
+                        "[{}] {} -> {}",
+                        if it.changed { "REVERT" } else { "SKIP" },
+                        it.old_path,
+                        it.new_path
+                    );
+                }
+                if !apply {
+                    println!("(Dry-run 预览模式；附加 --apply 执行还原)");
+                }
+            }
+            Err(e) => {
+                eprintln!("回滚失败: {e}");
+                process::exit(1);
+            }
+        }
+        return;
     }
 
     // 双包 Diff 模式
@@ -193,6 +302,27 @@ fn main() {
         }
         if !info.certificates.is_empty() {
             println!("证书数: {}", info.certificates.len());
+        }
+        if let Some(g) = &info.game {
+            println!("游戏平台: {} ({})", g.console, g.container.as_deref().unwrap_or("-"));
+            if let Some(tid) = &g.title_id {
+                println!("Title ID: {tid}");
+            }
+            if let Some(cid) = &g.content_id {
+                println!("Content ID: {cid}");
+            }
+            if let Some(reg) = &g.region {
+                println!("区服: {reg}");
+            }
+            if let Some(dist) = &g.distribution {
+                println!("签发/类型: {dist}");
+            }
+            if let Some(tr) = &g.trophies {
+                println!("奖杯: {} (P:{} G:{} S:{} B:{})", tr.total, tr.platinum, tr.gold, tr.silver, tr.bronze);
+            }
+            if let Some(sug) = &g.suggested_filename {
+                println!("建议规范命名: {sug}");
+            }
         }
     }
 }

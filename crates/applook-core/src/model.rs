@@ -27,6 +27,20 @@ pub enum PackageKind {
     Aar,
     Deb,
     Pkg,
+    Ps5Pkg,
+    Ps4Pkg,
+    Ps3Pkg,
+    Ps5Exfat,
+    Ps5Ffpfsc,
+    Ps5Folder,
+    Ps3Folder,
+    Ps3Iso,
+    Ps2Iso,
+    SwitchNsp,
+    SwitchXci,
+    WiiuFolder,
+    Xbox360Pkg,
+    Xbox360Iso,
 }
 
 impl PackageKind {
@@ -54,6 +68,20 @@ impl PackageKind {
             Self::Aar => "Android Library (AAR)",
             Self::Deb => "Debian / iOS Tweak Package (DEB)",
             Self::Pkg => "macOS Installer Package (PKG)",
+            Self::Ps5Pkg => "PlayStation 5 Package (PKG)",
+            Self::Ps4Pkg => "PlayStation 4 Package (PKG)",
+            Self::Ps3Pkg => "PlayStation 3 Package (PKG)",
+            Self::Ps5Exfat => "PlayStation 5 exFAT Game Image",
+            Self::Ps5Ffpfsc => "PlayStation 5 Compressed PFS Image (.ffpfsc)",
+            Self::Ps5Folder => "PlayStation 5 Extracted Game Folder",
+            Self::Ps3Folder => "PlayStation 3 Game Folder",
+            Self::Ps3Iso => "PlayStation 3 Disc Image (ISO)",
+            Self::Ps2Iso => "PlayStation 2 Disc Image (ISO)",
+            Self::SwitchNsp => "Nintendo Switch Package (NSP)",
+            Self::SwitchXci => "Nintendo Switch Gamecard (XCI)",
+            Self::WiiuFolder => "Nintendo Wii U NUS Folder",
+            Self::Xbox360Pkg => "Xbox 360 Package (STFS / XEX / GOD)",
+            Self::Xbox360Iso => "Xbox 360 Disc Image (XDVDFS ISO)",
         }
     }
 
@@ -68,6 +96,17 @@ impl PackageKind {
             Self::Aar => "Android",
             Self::Deb => "Apple",
             Self::Pkg => "Apple",
+            Self::Ps5Pkg
+            | Self::Ps4Pkg
+            | Self::Ps3Pkg
+            | Self::Ps5Exfat
+            | Self::Ps5Ffpfsc
+            | Self::Ps5Folder
+            | Self::Ps3Folder
+            | Self::Ps3Iso
+            | Self::Ps2Iso => "PlayStation",
+            Self::SwitchNsp | Self::SwitchXci | Self::WiiuFolder => "Switch",
+            Self::Xbox360Pkg | Self::Xbox360Iso => "Xbox",
             Self::Msix | Self::Appx | Self::MsixBundle | Self::AppxBundle => "Windows",
             Self::Nupkg => "Package",
         }
@@ -97,6 +136,20 @@ impl PackageKind {
             Self::Aar => "AAR",
             Self::Deb => "DEB",
             Self::Pkg => "PKG",
+            Self::Ps5Pkg => "PS5",
+            Self::Ps4Pkg => "PS4",
+            Self::Ps3Pkg => "PS3",
+            Self::Ps5Exfat => "EXFAT",
+            Self::Ps5Ffpfsc => "PFSC",
+            Self::Ps5Folder => "PS5",
+            Self::Ps3Folder => "PS3",
+            Self::Ps3Iso => "PS3",
+            Self::Ps2Iso => "PS2",
+            Self::SwitchNsp => "NSP",
+            Self::SwitchXci => "XCI",
+            Self::WiiuFolder => "WIIU",
+            Self::Xbox360Pkg => "X360",
+            Self::Xbox360Iso => "X360",
         }
     }
 }
@@ -294,6 +347,111 @@ pub struct PrivacyManifestInfo {
     pub collected_data_types: Vec<String>,
 }
 
+/// 游戏包内文件条目（供 Files Tab 目录树展示）
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct GameEntryInfo {
+    pub path: String,
+    pub size: u64,
+    pub size_human: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codec: Option<String>,
+}
+
+/// 游戏包内嵌媒体图片（icon0 / pic0 / pic1 等，供 Images Tab 画廊展示）
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct GameMediaImage {
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    pub png_base64: String,
+}
+
+/// PlayStation 奖杯条目（来自 trophy00.ucp 或 trophy00.trp）
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct TrophyItem {
+    pub id: String,
+    /// 等级：Platinum / Gold / Silver / Bronze
+    pub grade: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    pub hidden: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon_base64: Option<String>,
+}
+
+/// PlayStation 奖杯集合汇总
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct TrophySummary {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub np_comm_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
+    pub total: usize,
+    pub platinum: usize,
+    pub gold: usize,
+    pub silver: usize,
+    pub bronze: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<TrophyItem>,
+}
+
+/// 主机游戏包专属结构化元信息（参考 Loopayeh/pkg-viewer：PS3/PS4/PS5/Switch/Xbox360 统一模型）
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct GamePackageInfo {
+    pub console: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub concept_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region_short: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distribution: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_official: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub master_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required_firmware: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sdk_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drm_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pfs_image_summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_date: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language_count: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry_count: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background_png_base64: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub media_images: Vec<GameMediaImage>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<GameEntryInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trophies: Option<TrophySummary>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub raw_params: Vec<KeyValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggested_filename: Option<String>,
+}
+
 /// 跨平台统一的应用包解析结果模型
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PackageInfo {
@@ -388,6 +546,10 @@ pub struct PackageInfo {
     pub query_schemes: Vec<String>,
     pub background_modes: Vec<String>,
 
+    // 主机游戏包扩展模型（PS3/PS4/PS5/Switch/Xbox360）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game: Option<GamePackageInfo>,
+
     // 通用签名证书与扩展字段
     pub certificates: Vec<CertificateInfo>,
     pub extra_fields: Vec<KeyValue>,
@@ -461,6 +623,7 @@ impl PackageInfo {
             url_schemes: Vec::new(),
             query_schemes: Vec::new(),
             background_modes: Vec::new(),
+            game: None,
             certificates: Vec::new(),
             extra_fields: Vec::new(),
             warnings: Vec::new(),

@@ -1,4 +1,5 @@
 pub mod aar;
+pub mod aes128;
 pub mod android;
 pub mod android_arsc;
 pub mod android_axml;
@@ -12,6 +13,10 @@ pub mod apple_macho;
 pub mod breakdown;
 pub mod certs;
 pub mod deb;
+pub mod game_disc;
+pub mod game_ps;
+pub mod game_switch;
+pub mod game_xbox;
 pub mod harmony_index;
 pub mod harmony;
 pub mod permissions;
@@ -19,6 +24,7 @@ pub mod pkg_xar;
 pub mod rules;
 pub mod windows_pkg;
 
+use std::fs::File;
 use std::io::{Read, Seek};
 use std::path::Path;
 
@@ -32,10 +38,49 @@ pub const MAX_RESOURCE_BYTES: u64 = 64 << 20;
 /// 分包容器内嵌主 base.apk 的最大内存读取上限（128 MB）
 pub const MAX_EMBEDDED_APK_BYTES: u64 = 128 << 20;
 
-/// 根据路径扩展名识别应用包类型（兼容微信下载后缀 `.apk.1` / `.hap.1`）
+/// 根据路径扩展名 + 文件头魔数精准识别应用包、主机游戏包、光盘 ISO 与解包游戏目录
+/// - 兼容微信下载后缀 `.apk.1` / `.hap.1`
+/// - 对 `.pkg` 读文件头 16 字节精准区分 macOS XAR (`xar!`) 与 PS5 (`\x7fFIH`/`\x7fLIH`) / PS4 (`\x7fCNT`) / PS3 (`\x7fPKG`)
+/// - 对 `.iso` 仅当命中 PS2 / PS3 / Xbox 360 游戏盘魔数时识别，绝不劫持普通系统或数据 ISO
+/// - 对目录自动识别 `.xcarchive`/`.appex` 及 PS5 App / PS3 / Wii U NUS / Xbox 360 GOD 游戏目录
 pub fn detect_kind(path: &Path) -> Option<PackageKind> {
     let file_name = path.file_name()?.to_str()?;
-    detect_kind_by_name(file_name, path.is_file())
+    let is_file = path.is_file();
+    if path.is_dir() {
+        if let Some(base) = detect_kind_by_name(file_name, false) {
+            return Some(base);
+        }
+        return game_disc::detect_game_folder_kind(path);
+    }
+
+    let base = detect_kind_by_name(file_name, is_file);
+    match base {
+        Some(PackageKind::Pkg) => {
+            if let Ok(mut f) = File::open(path) {
+                let mut head = [0u8; 16];
+                let n = f.read(&mut head).unwrap_or(0);
+                return Some(game_ps::sniff_pkg_kind_from_head(&head[..n]));
+            }
+            Some(PackageKind::Pkg)
+        }
+        Some(other) => Some(other),
+        None => {
+            let lower = file_name.to_ascii_lowercase();
+            if lower.ends_with(".iso") {
+                return game_disc::detect_game_iso_kind(path);
+            }
+            if Path::new(file_name).extension().is_none() {
+                if let Ok(mut f) = File::open(path) {
+                    let mut head = [0u8; 16];
+                    let n = f.read(&mut head).unwrap_or(0);
+                    if n >= 4 && game_xbox::is_xbox360_magic(&head[..n]) {
+                        return Some(PackageKind::Xbox360Pkg);
+                    }
+                }
+            }
+            None
+        }
+    }
 }
 
 /// 仅根据文件名识别应用包类型（供 Windows IStream 等无路径流式场景使用）
@@ -71,6 +116,11 @@ pub fn detect_kind_by_name(file_name: &str, is_regular_file: bool) -> Option<Pac
         "aar" => Some(PackageKind::Aar),
         "deb" => Some(PackageKind::Deb),
         "pkg" if is_regular_file => Some(PackageKind::Pkg),
+        "nsp" if is_regular_file => Some(PackageKind::SwitchNsp),
+        "xci" if is_regular_file => Some(PackageKind::SwitchXci),
+        "exfat" if is_regular_file => Some(PackageKind::Ps5Exfat),
+        "ffpfsc" if is_regular_file => Some(PackageKind::Ps5Ffpfsc),
+        "xex" if is_regular_file => Some(PackageKind::Xbox360Pkg),
         // 鸿蒙 .app 为 ZIP 文件；macOS .app 为目录，不会命中
         "app" if is_regular_file => Some(PackageKind::HarmonyApp),
         _ => None,

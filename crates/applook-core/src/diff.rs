@@ -23,6 +23,14 @@ pub struct PackageSummary {
     pub file_size: u64,
     pub file_size_human: String,
     pub cert_sha256: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game_title_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game_distribution: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game_region: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game_trophy_count: Option<usize>,
 }
 
 /// 体积分段增量
@@ -84,6 +92,10 @@ fn summarize(info: &PackageInfo) -> PackageSummary {
             .iter()
             .filter_map(|c| c.sha256.clone())
             .collect(),
+        game_title_id: info.game.as_ref().and_then(|g| g.title_id.clone()),
+        game_distribution: info.game.as_ref().and_then(|g| g.distribution.clone()),
+        game_region: info.game.as_ref().and_then(|g| g.region.clone()),
+        game_trophy_count: info.game.as_ref().and_then(|g| g.trophies.as_ref().map(|t| t.total)),
     }
 }
 
@@ -330,6 +342,44 @@ pub fn render_diff_html(diff: &PackageDiff, custom_css: Option<&str>, lang: Lang
         diff.new.target_os.as_deref().unwrap_or("-"),
         diff.old.target_os != diff.new.target_os,
     );
+    if diff.old.game_title_id.is_some() || diff.new.game_title_id.is_some() {
+        push_cmp_row(
+            &mut h,
+            "Title ID",
+            diff.old.game_title_id.as_deref().unwrap_or("-"),
+            diff.new.game_title_id.as_deref().unwrap_or("-"),
+            diff.old.game_title_id != diff.new.game_title_id,
+        );
+    }
+    if diff.old.game_distribution.is_some() || diff.new.game_distribution.is_some() {
+        push_cmp_row(
+            &mut h,
+            if zh { "签发 / 类型" } else { "Distribution" },
+            diff.old.game_distribution.as_deref().unwrap_or("-"),
+            diff.new.game_distribution.as_deref().unwrap_or("-"),
+            diff.old.game_distribution != diff.new.game_distribution,
+        );
+    }
+    if diff.old.game_region.is_some() || diff.new.game_region.is_some() {
+        push_cmp_row(
+            &mut h,
+            if zh { "区服" } else { "Region" },
+            diff.old.game_region.as_deref().unwrap_or("-"),
+            diff.new.game_region.as_deref().unwrap_or("-"),
+            diff.old.game_region != diff.new.game_region,
+        );
+    }
+    if diff.old.game_trophy_count.is_some() || diff.new.game_trophy_count.is_some() {
+        let ot = diff.old.game_trophy_count.map(|c| c.to_string()).unwrap_or_else(|| "-".to_string());
+        let nt = diff.new.game_trophy_count.map(|c| c.to_string()).unwrap_or_else(|| "-".to_string());
+        push_cmp_row(
+            &mut h,
+            if zh { "奖杯数量" } else { "Trophies" },
+            &ot,
+            &nt,
+            ot != nt,
+        );
+    }
     h.push_str("</tbody></table></section>");
 
     // 签名/包名高危变更提示
@@ -560,6 +610,42 @@ pub fn render_package_markdown(info: &PackageInfo, lang: Lang) -> String {
     if !info.tech_tags.is_empty() {
         md.push_str(&format!("| Tags | {} |\n", info.tech_tags.join(", ")));
     }
+    if let Some(g) = &info.game {
+        md.push_str(&format!("| Console | {} ({}) |\n", g.console, g.container.as_deref().unwrap_or("-")));
+        if let Some(tid) = &g.title_id {
+            md.push_str(&format!("| Title ID | `{tid}` |\n"));
+        }
+        if let Some(cid) = &g.content_id {
+            md.push_str(&format!("| Content ID | `{cid}` |\n"));
+        }
+        if let Some(concept) = &g.concept_id {
+            md.push_str(&format!("| Concept ID | `{concept}` |\n"));
+        }
+        if let Some(mid) = &g.media_id {
+            md.push_str(&format!("| Media ID | `{mid}` |\n"));
+        }
+        if let Some(reg) = &g.region {
+            md.push_str(&format!("| Region | {reg} |\n"));
+        }
+        if let Some(cat) = &g.category {
+            md.push_str(&format!("| Category | {cat} |\n"));
+        }
+        if let Some(dist) = &g.distribution {
+            md.push_str(&format!("| Signature / Type | {dist} |\n"));
+        }
+        if let Some(fw) = &g.required_firmware {
+            md.push_str(&format!("| Min. System | {fw} |\n"));
+        }
+        if let Some(sdk) = &g.sdk_version {
+            md.push_str(&format!("| SDK | {sdk} |\n"));
+        }
+        if let Some(pfs) = &g.pfs_image_summary {
+            md.push_str(&format!("| PFS Image | {pfs} |\n"));
+        }
+        if let Some(sug) = &g.suggested_filename {
+            md.push_str(&format!("| Suggested Filename | `{sug}` |\n"));
+        }
+    }
     md.push('\n');
 
     if !info.warnings.is_empty() {
@@ -659,6 +745,55 @@ pub fn render_package_markdown(info: &PackageInfo, lang: Lang) -> String {
             }
         }
         md.push('\n');
+    }
+
+    if let Some(g) = &info.game {
+        if let Some(tr) = &g.trophies {
+            if tr.total > 0 {
+                md.push_str(&format!(
+                    "## {} ({} · 🏆{} 🥇{} 🥈{} 🥉{})\n\n",
+                    if zh { "奖杯列表" } else { "Trophies" },
+                    tr.total,
+                    tr.platinum,
+                    tr.gold,
+                    tr.silver,
+                    tr.bronze
+                ));
+                if let Some(np) = &tr.np_comm_id {
+                    md.push_str(&format!("- NP Communication ID: `{np}`\n\n"));
+                }
+                md.push_str("| ID | Grade | Name | Detail |\n|---|---|---|---|\n");
+                for item in tr.items.iter().take(100) {
+                    let hidden = if item.hidden { " (Hidden)" } else { "" };
+                    let det = item.detail.as_deref().unwrap_or("-").replace('|', "\\|");
+                    md.push_str(&format!(
+                        "| `{}` | {} | {}{} | {} |\n",
+                        item.id,
+                        item.grade,
+                        item.name.replace('|', "\\|"),
+                        hidden,
+                        det
+                    ));
+                }
+                md.push('\n');
+            }
+        }
+        if !g.files.is_empty() {
+            md.push_str(&format!(
+                "## {} ({})\n\n| Path | Type | Size |\n|---|---|---|\n",
+                if zh { "包内文件清单" } else { "Package Files" },
+                g.files.len()
+            ));
+            for f in g.files.iter().take(100) {
+                md.push_str(&format!(
+                    "| `{}` | {} | {} |\n",
+                    f.path,
+                    f.codec.as_deref().unwrap_or("-"),
+                    f.size_human
+                ));
+            }
+            md.push('\n');
+        }
     }
 
     md.push_str(&format!("---\n*Generated by AppLook v{}*\n", env!("CARGO_PKG_VERSION")));

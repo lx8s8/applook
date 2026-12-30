@@ -6,7 +6,9 @@ pub mod formats;
 pub mod i18n;
 pub mod icon;
 pub mod model;
+pub mod rename;
 pub mod render;
+pub mod render_game;
 
 use std::fs::{self, File};
 use std::io::{BufReader, Read};
@@ -20,6 +22,9 @@ use zip::ZipArchive;
 use crate::formats::detect_kind;
 use crate::icon::normalize_icon_to_png;
 use crate::model::{PackageInfo, PackageKind};
+
+/// 自动计算全文件 SHA-256 的体积上限（512 MB）：避免 5GB~100GB 游戏包触发 QuickLook 卡顿超时
+const AUTO_SHA256_MAX_BYTES: u64 = 512 << 20;
 
 /// 判断路径是否为 AppLook 支持的应用包格式
 pub fn is_supported_path(path: &Path) -> bool {
@@ -47,7 +52,7 @@ pub fn inspect_path(path: &Path) -> Result<PackageInfo, String> {
         let dt: DateTime<Local> = DateTime::from(modified);
         info.modified_at = Some(dt.format("%Y-%m-%d %H:%M:%S").to_string());
     }
-    if meta.is_file() {
+    if meta.is_file() && file_size <= AUTO_SHA256_MAX_BYTES {
         info.file_sha256 = compute_file_sha256(path);
     }
 
@@ -60,6 +65,48 @@ pub fn inspect_path(path: &Path) -> Result<PackageInfo, String> {
         }
         PackageKind::Pkg => {
             formats::pkg_xar::inspect_pkg_file(path, &mut info);
+        }
+        PackageKind::Ps5Pkg | PackageKind::Ps4Pkg => {
+            formats::game_ps::inspect_ps4_or_ps5_pkg(path, &mut info);
+        }
+        PackageKind::Ps3Pkg => {
+            formats::game_ps::inspect_ps3_pkg(path, &mut info);
+        }
+        PackageKind::Ps5Exfat => {
+            formats::game_ps::inspect_ps5_exfat(path, &mut info);
+        }
+        PackageKind::Ps5Ffpfsc => {
+            formats::game_disc::inspect_ps5_ffpfsc(path, &mut info);
+        }
+        PackageKind::Ps5Folder => {
+            formats::game_disc::inspect_ps5_folder(path, &mut info);
+        }
+        PackageKind::Ps3Folder => {
+            formats::game_disc::inspect_ps3_folder(path, &mut info);
+        }
+        PackageKind::Ps3Iso => {
+            formats::game_disc::inspect_ps3_iso(path, &mut info);
+        }
+        PackageKind::Ps2Iso => {
+            formats::game_disc::inspect_ps2_iso(path, &mut info);
+        }
+        PackageKind::SwitchNsp => {
+            formats::game_switch::inspect_switch_nsp(path, &mut info);
+        }
+        PackageKind::SwitchXci => {
+            formats::game_switch::inspect_switch_xci(path, &mut info);
+        }
+        PackageKind::WiiuFolder => {
+            formats::game_disc::inspect_wiiu_folder(path, &mut info);
+        }
+        PackageKind::Xbox360Pkg if meta.is_dir() => {
+            formats::game_disc::inspect_xbox360_god_folder(path, &mut info);
+        }
+        PackageKind::Xbox360Pkg => {
+            formats::game_xbox::inspect_xbox360_file(path, &mut info);
+        }
+        PackageKind::Xbox360Iso => {
+            formats::game_disc::inspect_xbox360_iso(path, &mut info);
         }
         PackageKind::XcArchive | PackageKind::AppEx if meta.is_dir() => {
             formats::apple::inspect_apple_dir(path, &mut info);
@@ -107,7 +154,23 @@ pub fn inspect_path(path: &Path) -> Result<PackageInfo, String> {
                 PackageKind::Nupkg => {
                     formats::windows_pkg::inspect_nupkg(&mut zip, &mut info);
                 }
-                PackageKind::MobileProvision | PackageKind::Deb | PackageKind::Pkg => unreachable!(),
+                PackageKind::MobileProvision
+                | PackageKind::Deb
+                | PackageKind::Pkg
+                | PackageKind::Ps5Pkg
+                | PackageKind::Ps4Pkg
+                | PackageKind::Ps3Pkg
+                | PackageKind::Ps5Exfat
+                | PackageKind::Ps5Ffpfsc
+                | PackageKind::Ps5Folder
+                | PackageKind::Ps3Folder
+                | PackageKind::Ps3Iso
+                | PackageKind::Ps2Iso
+                | PackageKind::SwitchNsp
+                | PackageKind::SwitchXci
+                | PackageKind::WiiuFolder
+                | PackageKind::Xbox360Pkg
+                | PackageKind::Xbox360Iso => unreachable!(),
             }
             info.size_breakdown = formats::breakdown::compute_size_breakdown(&mut zip, kind);
         }
@@ -175,6 +238,16 @@ pub fn render_diff_html_for_paths_with_lang(
 pub fn extract_icon_png(path: &Path, max_size: u32) -> Result<Option<Vec<u8>>, String> {
     let meta = fs::metadata(path).map_err(|e| format!("读取文件元数据失败: {e}"))?;
     if meta.is_file() {
+        let ext_lower = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .unwrap_or_default();
+        if ext_lower == "iso" {
+            return Ok(formats::game_disc::extract_game_iso_or_folder_icon(
+                path, max_size,
+            ));
+        }
         let file_name = path
             .file_name()
             .and_then(|n| n.to_str())
@@ -185,6 +258,11 @@ pub fn extract_icon_png(path: &Path, max_size: u32) -> Result<Option<Vec<u8>>, S
             {
                 return Ok(opt);
             }
+        }
+    }
+    if meta.is_dir() {
+        if let Some(ic) = formats::game_disc::extract_game_iso_or_folder_icon(path, max_size) {
+            return Ok(Some(ic));
         }
     }
     let info = inspect_path(path)?;
@@ -199,24 +277,63 @@ pub fn extract_icon_png(path: &Path, max_size: u32) -> Result<Option<Vec<u8>>, S
 }
 
 /// 直接从 `Read + Seek` 流（例如 Windows AppContainer 沙箱传入的 `IStream`）纯内存提取图标 PNG，
-/// 全程零磁盘临时文件、跳过全包 SHA-256 与体积分解，适配大体积包毫秒级出图。
+/// 全程零磁盘临时文件、跳过全包 SHA-256 与体积分解，适配大体积应用包与游戏包毫秒级出图。
 pub fn extract_icon_png_from_reader<R: Read + std::io::Seek>(
     file_name: &str,
-    reader: R,
+    mut reader: R,
     max_size: u32,
 ) -> Result<Option<Vec<u8>>, String> {
     let kind = formats::detect_kind_by_name(file_name, true)
         .ok_or_else(|| format!("不支持的文件格式: {file_name}"))?;
 
-    // DEB / PKG / MobileProvision 通常无内嵌 App 图标，直接返回 None 走格式徽章回退
+    // DEB / MobileProvision 无内嵌图标，直接返回 None 走格式徽章回退
+    if matches!(kind, PackageKind::Deb | PackageKind::MobileProvision) {
+        return Ok(None);
+    }
+
+    // PlayStation PKG / exFAT：通过魔数识别游戏包并提取 icon0.png（macOS XAR .pkg 自动返回 None）
     if matches!(
         kind,
-        PackageKind::Deb | PackageKind::Pkg | PackageKind::MobileProvision
+        PackageKind::Pkg
+            | PackageKind::Ps5Pkg
+            | PackageKind::Ps4Pkg
+            | PackageKind::Ps3Pkg
+            | PackageKind::Ps5Exfat
+    ) {
+        return Ok(formats::game_ps::extract_ps_icon_from_reader(reader, max_size));
+    }
+
+    if kind == PackageKind::Ps5Ffpfsc {
+        return Ok(formats::game_disc::extract_ffpfsc_icon_from_reader(
+            reader, max_size,
+        ));
+    }
+
+    if matches!(
+        kind,
+        PackageKind::Ps5Folder
+            | PackageKind::Ps3Folder
+            | PackageKind::Ps3Iso
+            | PackageKind::Ps2Iso
+            | PackageKind::WiiuFolder
+            | PackageKind::Xbox360Iso
     ) {
         return Ok(None);
     }
 
-    let mut zip = ZipArchive::new(reader).map_err(|e| format!("无法解析 ZIP 容器: {e}"))?;
+    if matches!(kind, PackageKind::SwitchNsp | PackageKind::SwitchXci) {
+        return Ok(formats::game_switch::extract_switch_icon_from_reader(
+            reader, file_name, max_size,
+        ));
+    }
+
+    if kind == PackageKind::Xbox360Pkg {
+        return Ok(formats::game_xbox::extract_xbox360_icon_from_reader(
+            reader, max_size,
+        ));
+    }
+
+    let mut zip = ZipArchive::new(&mut reader).map_err(|e| format!("无法解析 ZIP 容器: {e}"))?;
     let mut info = PackageInfo::new(kind, file_name.to_string(), file_name.to_string(), 0);
 
     match kind {
@@ -238,7 +355,23 @@ pub fn extract_icon_png_from_reader<R: Read + std::io::Seek>(
             formats::windows_pkg::inspect_msix_bundle(&mut zip, &mut info)
         }
         PackageKind::Nupkg => formats::windows_pkg::inspect_nupkg(&mut zip, &mut info),
-        PackageKind::Deb | PackageKind::Pkg | PackageKind::MobileProvision => unreachable!(),
+        PackageKind::Deb
+        | PackageKind::Pkg
+        | PackageKind::MobileProvision
+        | PackageKind::Ps5Pkg
+        | PackageKind::Ps4Pkg
+        | PackageKind::Ps3Pkg
+        | PackageKind::Ps5Exfat
+        | PackageKind::Ps5Ffpfsc
+        | PackageKind::Ps5Folder
+        | PackageKind::Ps3Folder
+        | PackageKind::Ps3Iso
+        | PackageKind::Ps2Iso
+        | PackageKind::SwitchNsp
+        | PackageKind::SwitchXci
+        | PackageKind::WiiuFolder
+        | PackageKind::Xbox360Pkg
+        | PackageKind::Xbox360Iso => unreachable!(),
     }
 
     let target_px = if max_size > 0 { max_size } else { 256 };
