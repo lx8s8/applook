@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <!-- Android 扩展分包与重命名变体 -->
+  <mime-type type="application/vnd.android.package-archive">
+    <glob pattern="*.apk"/>
+    <glob pattern="*.apk.1"/>
+  </mime-type>
+  <mime-type type="application/x-applook-aab">
+    <comment>Android App Bundle</comment>
+    <comment xml:lang="zh_CN">Android 应用包 (AAB)</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.aab"/>
+  </mime-type>
+  <mime-type type="application/x-applook-apkm">
+    <comment>Android Split APK Bundle (APKM)</comment>
+    <comment xml:lang="zh_CN">Android 分体安装包 (APKM)</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.apkm"/>
+  </mime-type>
+  <mime-type type="application/x-applook-apks">
+    <comment>Android Split APK Set (APKS)</comment>
+    <comment xml:lang="zh_CN">Android 分体安装包集合 (APKS)</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.apks"/>
+  </mime-type>
+  <mime-type type="application/x-applook-xapk">
+    <comment>Android XAPK Package</comment>
+    <comment xml:lang="zh_CN">Android XAPK 安装包</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.xapk"/>
+  </mime-type>
+  <mime-type type="application/x-applook-aar">
+    <comment>Android Archive Library (AAR)</comment>
+    <comment xml:lang="zh_CN">Android 组件库归档 (AAR)</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.aar"/>
+  </mime-type>
+
+  <!-- Apple iOS / macOS 包与描述文件 -->
+  <mime-type type="application/x-ios-app">
+    <comment>iOS Application Package (IPA / TIPA)</comment>
+    <comment xml:lang="zh_CN">iOS 应用安装包 (IPA / TIPA)</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.ipa"/>
+    <glob pattern="*.tipa"/>
+  </mime-type>
+  <mime-type type="application/x-applook-xcarchive">
+    <comment>Xcode Archive Package</comment>
+    <comment xml:lang="zh_CN">Xcode 归档包 (xcarchive)</comment>
+    <glob pattern="*.xcarchive"/>
+  </mime-type>
+  <mime-type type="application/x-applook-appex">
+    <comment>Apple App Extension Bundle</comment>
+    <comment xml:lang="zh_CN">Apple 应用扩展包 (appex)</comment>
+    <glob pattern="*.appex"/>
+  </mime-type>
+  <mime-type type="application/x-apple-mobileprovision">
+    <comment>Apple Provisioning Profile</comment>
+    <comment xml:lang="zh_CN">Apple 描述文件</comment>
+    <glob pattern="*.mobileprovision"/>
+    <glob pattern="*.provisionprofile"/>
+  </mime-type>
+
+  <!-- HarmonyOS 鸿蒙应用包 -->
+  <mime-type type="application/x-harmony-hap">
+    <comment>HarmonyOS Ability Package (HAP)</comment>
+    <comment xml:lang="zh_CN">鸿蒙应用安装包 (HAP)</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.hap"/>
+    <glob pattern="*.hap.1"/>
+  </mime-type>
+  <mime-type type="application/x-harmony-hsp">
+    <comment>HarmonyOS Shared Package (HSP)</comment>
+    <comment xml:lang="zh_CN">鸿蒙动态共享包 (HSP)</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.hsp"/>
+  </mime-type>
+
+  <!-- Windows 应用包与 NuGet 包 -->
+  <mime-type type="application/msix">
+    <comment>Windows MSIX Package</comment>
+    <comment xml:lang="zh_CN">Windows MSIX 安装包</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.msix"/>
+    <glob pattern="*.msixbundle"/>
+  </mime-type>
+  <mime-type type="application/appx">
+    <comment>Windows AppX Package</comment>
+    <comment xml:lang="zh_CN">Windows AppX 安装包</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.appx"/>
+    <glob pattern="*.appxbundle"/>
+  </mime-type>
+  <mime-type type="application/x-nuget-package">
+    <comment>NuGet Package</comment>
+    <comment xml:lang="zh_CN">NuGet 组件包</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.nupkg"/>
+    <glob pattern="*.snupkg"/>
+  </mime-type>
+
+  <!-- 主机游戏包（PlayStation / Switch / Xbox 360） -->
+  <mime-type type="application/x-playstation-pkg">
+    <comment>PlayStation Game Package (PS3 / PS4 / PS5)</comment>
+    <comment xml:lang="zh_CN">PlayStation 游戏安装包 (PS3 / PS4 / PS5)</comment>
+    <magic priority="70">
+      <match type="string" offset="0" value="\x7fFIH"/>
+      <match type="string" offset="0" value="\x7fLIH"/>
+      <match type="string" offset="0" value="\x7fCNT"/>
+      <match type="string" offset="0" value="\x7fPKG"/>
+    </magic>
+    <glob pattern="*.pkg" weight="40"/>
+  </mime-type>
+  <mime-type type="application/x-playstation-exfat">
+    <comment>PlayStation 5 exFAT Package</comment>
+    <comment xml:lang="zh_CN">PS5 exFAT 游戏镜像包</comment>
+    <glob pattern="*.exfat"/>
+  </mime-type>
+  <mime-type type="application/x-playstation-ffpfsc">
+    <comment>PlayStation 5 FFPFSC Compressed Game Package</comment>
+    <comment xml:lang="zh_CN">PS5 FFPFSC 压缩游戏镜像包</comment>
+    <magic priority="70">
+      <match type="string" offset="0" value="FFPFSC"/>
+    </magic>
+    <glob pattern="*.ffpfsc"/>
+  </mime-type>
+  <mime-type type="application/x-nintendo-switch-nsp">
+    <comment>Nintendo Switch NSP Package</comment>
+    <comment xml:lang="zh_CN">Nintendo Switch NSP 游戏包</comment>
+    <magic priority="65">
+      <match type="string" offset="0" value="PFS0"/>
+    </magic>
+    <glob pattern="*.nsp"/>
+  </mime-type>
+  <mime-type type="application/x-nintendo-switch-xci">
+    <comment>Nintendo Switch XCI Cartridge Image</comment>
+    <comment xml:lang="zh_CN">Nintendo Switch XCI 卡带镜像</comment>
+    <magic priority="65">
+      <match type="string" offset="256" value="HEAD"/>
+    </magic>
+    <glob pattern="*.xci"/>
+  </mime-type>
+  <mime-type type="application/x-xbox360-xex">
+    <comment>Xbox 360 Executable (XEX)</comment>
+    <comment xml:lang="zh_CN">Xbox 360 可执行文件 (XEX)</comment>
+    <magic priority="65">
+      <match type="string" offset="0" value="XEX2"/>
+      <match type="string" offset="0" value="XEX1"/>
+    </magic>
+    <glob pattern="*.xex"/>
+  </mime-type>
+  <mime-type type="application/x-xbox360-stfs">
+    <comment>Xbox 360 STFS Container (CON / LIVE / PIRS)</comment>
+    <comment xml:lang="zh_CN">Xbox 360 STFS 游戏容器包</comment>
+    <magic priority="60">
+      <match type="string" offset="0" value="CON "/>
+      <match type="string" offset="0" value="LIVE"/>
+      <match type="string" offset="0" value="PIRS"/>
+    </magic>
+  </mime-type>
+</mime-info>

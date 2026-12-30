@@ -1,0 +1,4 @@
+[Thumbnailer Entry]
+TryExec=@BIN_DIR@/applook-thumbnailer
+Exec=@BIN_DIR@/applook-thumbnailer %i %o %s
+MimeType=application/vnd.android.package-archive;application/x-applook-aab;application/x-applook-apkm;application/x-applook-apks;application/x-applook-xapk;application/x-applook-aar;application/x-ios-app;application/x-applook-xcarchive;application/x-applook-appex;application/x-apple-mobileprovision;application/x-harmony-hap;application/x-harmony-hsp;application/vnd.debian.binary-package;application/x-xar;application/msix;application/appx;application/x-nuget-package;application/x-playstation-pkg;application/x-playstation-exfat;application/x-playstation-ffpfsc;application/x-nintendo-switch-nsp;application/x-nintendo-switch-xci;application/x-xbox360-xex;application/x-xbox360-stfs;application/x-cd-image;application/x-iso9660-image;

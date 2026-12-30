@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Service
+MimeType=application/vnd.android.package-archive;application/x-applook-aab;application/x-applook-apkm;application/x-applook-apks;application/x-applook-xapk;application/x-applook-aar;application/x-ios-app;application/x-applook-xcarchive;application/x-applook-appex;application/x-apple-mobileprovision;application/x-harmony-hap;application/x-harmony-hsp;application/vnd.debian.binary-package;application/x-xar;application/msix;application/appx;application/x-nuget-package;application/x-playstation-pkg;application/x-playstation-exfat;application/x-playstation-ffpfsc;application/x-nintendo-switch-nsp;application/x-nintendo-switch-xci;application/x-xbox360-xex;application/x-xbox360-stfs;application/x-cd-image;application/x-iso9660-image;inode/directory;
+Actions=Preview;ExportMarkdown;
+X-KDE-Submenu=AppLook
+X-KDE-Submenu[zh_CN]=AppLook 预览与分析
+
+[Desktop Action Preview]
+Name=Preview / Compare with AppLook
+Name[zh_CN]=使用 AppLook 预览（双选自动 Diff）
+Icon=applook
+Exec=@BIN_DIR@/applook-linux %F
+
+[Desktop Action ExportMarkdown]
+Name=Export Markdown Report
+Name[zh_CN]=导出 Markdown 审计报告
+Icon=applook
+Exec=@BIN_DIR@/applook-cli %f --md "%f.applook.md"
