@@ -49,7 +49,7 @@
 | **HarmonyOS** | `.hap`, `.hap.1`, `.hsp`, `.app` | Stage/FA मेटाडेटा, **`resources.index` (RestoolV2) से वास्तविक ऐप नाम**, `.app`/`.hsp`, अनुमतियाँ, ELF `.so` व आइकन |
 | **Linux / iOS Tweak** | `.deb` | शुद्ध Rust `ar`+`tar` (`gz`/`xz`/`zst`) पार्सर, `control`, **iOS Jailbreak Tweak पहचान (`MobileSubstrate` व Rootless `/var/jb`)** |
 | **Windows / पैकेज** | `.msix`, `.appx`, `.msixbundle`, `.appxbundle`, `.nupkg`, `.snupkg` | नाम, प्रकाशक, संस्करण, आर्किटेक्चर, लक्ष्य OS, Capabilities और लोगो |
-| **कंसोल गेम** | `.pkg` (PS3/PS4/PS5), `.exfat`, `.ffpfsc`, `.nsp`, `.xci`, `.xex`, STFS (`CON`/`LIVE`/`PIRS`), गेम `.iso` (PS2/PS3/Xbox 360), एक्सट्रैक्टेड फ़ोल्डर (PS5 / PS3 / Wii U NUS / Xbox 360 GOD) | **`.pkg` और `.iso` की मैजिक-बाइट पहचान** (सामान्य OS ISO प्रभावित नहीं), **दो-कॉलम कवर + 5 टैब (Info / Files / Images / Trophies / Details)**, PS4/PS5 ट्रॉफी डिक्रिप्शन (ESFM), Switch `prod.keys`, 1200×630 शेयर कार्ड और बैच रीनेम |
+| **कंसोल गेम** | `.pkg` (PS3/PS4/PS5), `.exfat`, `.ffpfsc`, `.nsp`, `.xci`, `.xex`, STFS (`CON`/`LIVE`/`PIRS`), गेम `.iso` (PS2/PS3/Xbox 360), एक्सट्रैक्टेड फ़ोल्डर (PS5 / PS3 / Wii U NUS / Xbox 360 GOD) | **macOS और PlayStation `.pkg` की स्वचालित पहचान** (सामान्य OS ISO प्रभावित नहीं), **दो-कॉलम कवर + 5 टैब (Info / Files / Images / Trophies / Details)**, PS4/PS5 ट्रॉफी और आइकन, Switch `prod.keys`, शेयर कार्ड PNG और बैच रीनेम |
 
 ## v0.4.0 मुख्य विशेषताएँ
 

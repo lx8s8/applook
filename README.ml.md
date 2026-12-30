@@ -49,7 +49,7 @@
 | **HarmonyOS** | `.hap`, `.hap.1`, `.hsp`, `.app` | Stage/FA മെറ്റാഡാറ്റ, **`resources.index` (RestoolV2) വഴി യഥാർത്ഥ ആപ്പ് പേര്**, `.app`/`.hsp`, അനുമതികൾ, ELF `.so`, ഐക്കൺ |
 | **Linux / iOS Tweak** | `.deb` | പ്യുവർ Rust `ar`+`tar` (`gz`/`xz`/`zst`) പാർസർ, `control`, **iOS Jailbreak Tweak കണ്ടെത്തൽ (`MobileSubstrate` &amp; Rootless `/var/jb`)** |
 | **Windows / പാക്കേജുകൾ** | `.msix`, `.appx`, `.msixbundle`, `.appxbundle`, `.nupkg`, `.snupkg` | പേര്, പ്രസാധകൻ, പതിപ്പ്, ആർക്കിടെക്ചർ, Capabilities, വലിപ്പ വിഭജനം, ലോഗോ |
-| **കൺസോൾ ഗെയിമുകൾ** | `.pkg` (PS3/PS4/PS5), `.exfat`, `.ffpfsc`, `.nsp`, `.xci`, `.xex`, STFS (`CON`/`LIVE`/`PIRS`), ഗെയിം `.iso` (PS2/PS3/Xbox 360), ഫോൾഡറുകൾ (PS5 / PS3 / Wii U NUS / Xbox 360 GOD) | **മാജിക്-ബൈറ്റ് `.pkg` / `.iso` വേർതിരിവ്** (സാധാരണ OS ISO ബാധിക്കില്ല), **2-കോളം കവർ + 5 ടാബുകൾ (Info / Files / Images / Trophies / Details)**, PS4/PS5 ട്രോഫി ഡീക്രിപ്ഷൻ, Switch `prod.keys`, 1200×630 ഷെയർ കാർഡ് &amp; ബാച്ച് റീനെയിം |
+| **കൺസോൾ ഗെയിമുകൾ** | `.pkg` (PS3/PS4/PS5), `.exfat`, `.ffpfsc`, `.nsp`, `.xci`, `.xex`, STFS (`CON`/`LIVE`/`PIRS`), ഗെയിം `.iso` (PS2/PS3/Xbox 360), ഫോൾഡറുകൾ (PS5 / PS3 / Wii U NUS / Xbox 360 GOD) | **macOS / PlayStation `.pkg` യാന്ത്രിക വേർതിരിവ്** (സാധാരണ OS ISO ബാധിക്കില്ല), **2-കോളം കവർ + 5 ടാബുകൾ (Info / Files / Images / Trophies / Details)**, PS4/PS5 ട്രോഫികളും ഐക്കണുകളും, Switch `prod.keys`, ഷെയർ കാർഡ് PNG &amp; ബാച്ച് റീനെയിം |
 
 ## v0.4.0 പ്രധാന സവിശേഷതകൾ
 

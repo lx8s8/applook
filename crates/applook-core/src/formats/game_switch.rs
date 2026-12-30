@@ -36,7 +36,7 @@ pub fn inspect_switch_nsp(path: &Path, info: &mut PackageInfo) {
         return;
     };
     let Some(mut entries) = parse_pfs0_entries(&mut file, 0, info.file_size) else {
-        info.warnings.push("无效的 Switch NSP (PFS0) 容器头".to_string());
+        info.warnings.push("无效的 Switch NSP 文件格式".to_string());
         return;
     };
 
@@ -151,7 +151,7 @@ pub fn inspect_switch_nsp(path: &Path, info: &mut PackageInfo) {
     } else if !cnmt_found {
         info.extra_fields.push(KeyValue {
             key: "Keys".to_string(),
-            value: "未检测到用户自备 prod.keys（仅展示未加密容器结构与文件名信息）".to_string(),
+            value: "未检测到 prod.keys，仅显示基础文件信息".to_string(),
         });
     }
 
@@ -185,7 +185,7 @@ pub fn inspect_switch_xci(path: &Path, info: &mut PackageInfo) {
     };
     let mut head = [0u8; 0x200];
     if file.read_exact(&mut head).is_err() || &head[0x100..0x104] != XCI_MAGIC {
-        info.warnings.push("无效的 Switch XCI 卡带镜像（0x100 缺少 HEAD 魔数）".to_string());
+        info.warnings.push("无效的 Switch XCI 镜像文件".to_string());
         return;
     }
 

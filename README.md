@@ -40,10 +40,10 @@
 
 <table align="center">
   <tr>
-    <td align="center" width="25%"><h3>30+</h3>Package &amp; game formats<br><sub>APK, IPA, HAP, PKG, NSP, XCI, ISO…</sub></td>
-    <td align="center" width="25%"><h3>0 deps</h3>Pure Rust engine<br><sub>Offline LibChecker-Rules · 14 locales</sub></td>
-    <td align="center" width="25%"><h3>mac / Win / Linux</h3>Preview + Thumbnails<br><sub>Game cards · Batch rename · Diff</sub></td>
-    <td align="center" width="25%"><h3>RustyFiles</h3>Ready out of the box<br><sub>Finder · Explorer · Nautilus · Dolphin</sub></td>
+    <td align="center" width="25%"><h3>30+</h3>Supported formats<br><sub>APK, IPA, HAP, PKG, NSP, XCI, ISO…</sub></td>
+    <td align="center" width="25%"><h3>Offline</h3>Self-contained Rust core<br><sub>Built-in SDK rules · 14 locales</sub></td>
+    <td align="center" width="25%"><h3>Cross-Platform</h3>macOS / Win / Linux<br><sub>Game cards · Batch rename · Diff</sub></td>
+    <td align="center" width="25%"><h3>Seamless</h3>Works out of the box<br><sub>RustyFiles · Finder · Explorer · Nautilus</sub></td>
   </tr>
 </table>
 
@@ -53,21 +53,21 @@
 
 | Platform | Extensions | Extracted Details |
 | :--- | :--- | :--- |
-| **Android** | `.apk`, `.apk.1`, `.aab`, `.apkm`, `.apks`, `.xapk`, `.aar` | App name &amp; package ID, version/code, min/target/compile SDK, **package size breakdown bar**, ABIs &amp; Pure 64-bit status, **LibChecker-style ABI-tabbed native `.so` inspection with Android 15+ 16 KB page-size alignment**, **3,000+ embedded offline LibChecker-Rules with clickable bilingual detail modals**, full component breakdown (`exported` flags), **risk-tiered permissions &amp; offline live search**, MultiDex count, AGP version, **APK Signing Block (`v1`/`v2`/`v3`/`v3.1`) X.509 certificates with SHA-256 / SHA-1 / MD5 copy buttons**, **Adaptive Icon compositing &amp; `<vector>` XML rasterization**, AAR `classes.jar`/`proguard.txt`/`R.txt`/`prefab` |
-| **Apple** | `.ipa`, `.tipa`, `.xcarchive`, `.appex`, `.mobileprovision`, `.provisionprofile`, `.pkg` | App name &amp; Bundle ID, version/build, min OS &amp; SDK, **package size breakdown**, **Mach-O static checksec (architectures, FairPlay encryption / decrypted status, PIE, Swift/ObjC, linked dylibs)**, embedded `Frameworks`/`PlugIns`/`Watch`, **iOS 17+ `PrivacyInfo.xcprivacy` audit**, risk-tiered `NS*UsageDescription` permissions, **CgBI PNG decoding &amp; `Assets.car` (BOM/LZFSE) AppIcon extraction**, `embedded.mobileprovision` &amp; X.509 certs, Entitlements, ATS, `iTunesMetadata.plist`, **macOS flat XAR `.pkg` Distribution / `PackageInfo` / install-script audit &amp; signing certs** |
-| **HarmonyOS** | `.hap`, `.hap.1`, `.hsp`, `.app` | Stage (`module.json`) &amp; FA (`config.json`) bundle name, **real localized app name via binary `resources.index` (RestoolV2)**, `.app` bundle &amp; `.hsp` shared module inspection, API level, device types, risk-tiered permissions, native ELF `.so` &amp; icon |
-| **Linux / iOS Tweak** | `.deb` | Pure-Rust `ar` + `tar` (`gz`/`xz`/`zst`) parser: Debian `control` metadata, dependencies, maintainer-script warning, **iOS Jailbreak Tweak detection (`MobileSubstrate` &amp; Rootless `/var/jb`, `.dylib` Mach-O &amp; filter `.plist` targets)** |
-| **Windows &amp; Packages** | `.msix`, `.appx`, `.msixbundle`, `.appxbundle`, `.nupkg`, `.snupkg` | Package/app name, publisher, version, architectures, target OS versions, capabilities, size breakdown, logo icon, description &amp; metadata |
-| **Console Games** | `.pkg` (PS3/PS4/PS5), `.exfat`, `.ffpfsc`, `.nsp`, `.xci`, `.xex`, STFS (`CON`/`LIVE`/`PIRS`), game `.iso` (PS2/PS3/Xbox 360), extracted folders (PS5 App / PS3 / Wii U NUS / Xbox 360 GOD) | **Magic-byte `.pkg` disambiguation** (`xar!` macOS vs `\x7fFIH`/`\x7fLIH`/`\x7fCNT`/`\x7fPKG` PlayStation), **two-column ambient cover + 5-tab game workbench (Info / Files / Images / Trophies / Details)**, PS4/PS5 `trophy00.ucp` &amp; `trophy00.trp` (AES-128 ESFM decryption + PNG icon carving), PS5 `.ffpfsc` on-demand zlib/zstd block streaming, Switch `.nsp`/`.xci` (`*.cnmt.xml` &amp; binary `*.cnmt.nca`/Control NCA via user-supplied `prod.keys`), offline 1200×630 share card PNG export, clean batch rename + revert logs |
+| **Android** | `.apk`, `.apk.1`, `.aab`, `.apkm`, `.apks`, `.xapk`, `.aar` | App info, version &amp; SDKs, **size breakdown bar**, ABIs &amp; 64-bit check, **native `.so` view by ABI with Android 15+ 16 KB alignment check**, **3,000+ built-in offline SDK/framework rules (click for details)**, components &amp; `exported` flags, **risk-tiered permissions &amp; search**, MultiDex, AGP version, **signing certs (`v1`–`v3.1`) with one-click hash copy**, **Adaptive &amp; vector icon rendering**, AAR inspection |
+| **Apple** | `.ipa`, `.tipa`, `.xcarchive`, `.appex`, `.mobileprovision`, `.provisionprofile`, `.pkg` | App info, Bundle ID, version &amp; OS targets, **size breakdown**, **binary analysis (architectures, encryption status, PIE, Swift/ObjC, linked dylibs)**, embedded extensions &amp; Watch apps, **iOS privacy manifest (`PrivacyInfo`)**, risk-tiered permissions, **HD icon extraction (`CgBI` &amp; `Assets.car`)**, provisioning profiles &amp; certs, Entitlements, ATS, **macOS `.pkg` components, install-script notices &amp; certs** |
+| **HarmonyOS** | `.hap`, `.hap.1`, `.hsp`, `.app` | Stage / FA metadata, **localized app name lookup**, `.app` &amp; `.hsp` modules, API level, device types, risk-tiered permissions, native `.so` &amp; icon |
+| **Linux / iOS Tweak** | `.deb` | Package metadata, dependencies &amp; install-script notices; **iOS Jailbreak tweak detection (injection targets &amp; dylib info)** |
+| **Windows &amp; Packages** | `.msix`, `.appx`, `.msixbundle`, `.appxbundle`, `.nupkg`, `.snupkg` | Package/app name, publisher, version, architectures, target OS, capabilities, size breakdown &amp; icon |
+| **Console Games** | `.pkg` (PS3/PS4/PS5), `.exfat`, `.ffpfsc`, `.nsp`, `.xci`, `.xex`, STFS (`CON`/`LIVE`/`PIRS`), game `.iso` (PS2/PS3/Xbox 360), extracted folders (PS5 / PS3 / Wii U NUS / Xbox 360 GOD) | **Auto-distinguishes macOS vs PlayStation `.pkg` (leaves standard OS `.iso` untouched)**, **two-column cover view (Info / Files / Images / Trophies / Details)**, PS4/PS5 trophy list &amp; icon extraction, PS5 `.ffpfsc` compressed images, Switch `.nsp`/`.xci` (supports user-supplied `prod.keys` for covers &amp; titles), offline share card PNG export, batch rename &amp; undo |
 
 ## Highlights in v0.4.0
 
-- **Console Game Inspector &amp; Dedicated Layout**: Full pure-Rust inspection for PS5/PS4/PS3/PS2, Nintendo Switch, Wii U NUS, and Xbox 360 packages, disc images, and extracted folders—complete with ambient cover art, trophy decryption, image galleries, offline 1200×630 share cards, and automatic `.pkg` / `.iso` magic disambiguation.
-- **Full Linux Support (Zero GTK/WebKit Dependencies)**: Single pure-Rust `applook-linux` binary providing freedesktop file-manager thumbnails (Nautilus, Dolphin, Thunar, Nemo, RustyFiles) and a zero-flicker loopback preview workbench with sibling `←`/`→` switching, Diff, rename/undo, and export—plus a rootless one-line installer for `x86_64` and `arm64`.
-- **Batch Clean Rename &amp; Revert Logs**: Rename single files or entire folders using customizable templates (`{title} [{tid}] [v{version}]`) in the macOS **Batch Rename Folder** GUI, Linux workbench, or CLI (`--batch-rename` / `--revert`), with automatic JSONL rollback logs.
-- **Built-in Auto-Updater (macOS &amp; Windows)**: Throttled background GitHub Releases check with release notes, SHA-256 verification against `SHA256SUMS.txt`, and one-click download/install/relaunch.
-- **Cross-Platform Visual Polish**: Eliminated macOS preview-switch white flashes and bottom whitespace with dual-WebView offscreen swapping and `100vh` layout; fixed Windows high-DPI beveled corner artifacts on Android ABI tabs, SDK chips, and buttons.
-- **Standalone Apps, Diff &amp; 14 Locales**: Standalone macOS &amp; Windows (`AppLook.exe`) desktop apps with two-package Diff, one-click `ADB Install`, PNG/Markdown/JSON export, and 14 built-in UI languages. See [CHANGELOG.md](CHANGELOG.md) for full release history.
+- **Console Game Inspector**: Offline inspection for PS5/PS4/PS3/PS2, Nintendo Switch, Wii U, and Xbox 360 packages, disc images, and folders—with cover art, trophies, image galleries, share card export, and automatic `.pkg` / `.iso` detection (standard OS `.iso` files remain untouched).
+- **Full Linux Support**: Single standalone `applook-linux` binary (no extra GUI toolkit required) providing file-manager thumbnails (Nautilus, Dolphin, Thunar, Nemo, RustyFiles) and a lightweight local preview window with `←`/`→` switching, Diff, rename/undo, and export—plus a rootless one-line installer for `x86_64` and `arm64`.
+- **Batch Rename &amp; Undo**: Rename single files or folders with customizable templates (`{title} [{tid}] [v{version}]`) in the macOS **Batch Rename** window, Linux preview, or CLI (`--batch-rename` / `--revert`), with automatic rollback logs.
+- **Built-in Updater (macOS &amp; Windows)**: Periodic GitHub Releases check with release notes, integrity verification, and one-click update &amp; relaunch.
+- **Visual Polish**: Eliminated white flashes and bottom whitespace when switching previews on macOS; fixed rounded-corner rendering on Windows high-DPI displays.
+- **Standalone Apps, Diff &amp; 14 Locales**: Standalone macOS &amp; Windows (`AppLook.exe`) apps with two-package Diff, one-click `ADB Install`, PNG/Markdown/JSON export, and 14 built-in languages. See [CHANGELOG.md](CHANGELOG.md) for full release history.
 
 ---
 
@@ -76,14 +76,14 @@
 ```text
 applook/
 ├── crates/
-│   ├── applook-core/          # Pure Rust parsers (AXML, ARSC, AAB Protobuf, Vector/SVG, Assets.car, XAR, DEB, APK SigBlock, X.509, RestoolV2, console games) + Diff + shared thumbnail renderer + HTML/MD renderer + C FFI
-│   ├── applook-cli/           # CLI inspector (summary, JSON, HTML, Markdown report, PNG icon, --diff, --batch-rename)
-│   ├── applook-linux/         # Pure Rust Linux freedesktop thumbnailer + zero-dependency loopback preview workbench
-│   └── applook-win-thumb/     # Pure Rust Windows Shell IThumbnailProvider COM DLL (rounded icon + format badge)
-├── linux/                     # freedesktop MIME definitions, .thumbnailer, .desktop launcher, KDE Dolphin ServiceMenu
-├── macos/                     # macOS host app (Diff, Export, ADB Install, Batch Rename) + modern .appex (QLPreview + QLThumbnail)
-├── windows/                   # Standalone Windows desktop app (AppLook.exe: Diff, Export, ADB, Diagnostics) + QL-Win/QuickLook plugin (.qlplugin)
-└── .github/workflows/         # Cross-platform CI release (macOS / Windows / Linux) + weekly LibChecker-Rules sync PRs
+│   ├── applook-core/          # Pure Rust core engine (mobile / desktop / console game parsers) + Diff + thumbnail renderer + HTML/MD export + C FFI
+│   ├── applook-cli/           # CLI tool (summary, JSON, HTML, Markdown report, icon export, --diff, --batch-rename)
+│   ├── applook-linux/         # Linux file-manager thumbnailer + lightweight local preview window
+│   └── applook-win-thumb/     # Windows Explorer thumbnail extension (rounded icon + format badge)
+├── linux/                     # Linux MIME definitions, thumbnailer config, desktop entry, KDE Dolphin menu
+├── macos/                     # macOS host app + Quick Look preview & thumbnail extensions
+├── windows/                   # Standalone Windows app (AppLook.exe) + QL-Win/QuickLook plugin (.qlplugin)
+└── .github/workflows/         # Cross-platform CI builds (macOS / Windows / Linux) + periodic ruleset sync
 ```
 
 ---
@@ -150,13 +150,13 @@ irm https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-windows
    ```
 2. Ensure [QL-Win/QuickLook](https://github.com/QL-Win/QuickLook) is installed and running as a **standard (non-admin)** user.
 3. Select `QuickLook.Plugin.AppLook.qlplugin`, press <kbd>Space</kbd>, click **Install**, and restart QuickLook.
-4. In **RustyFiles**, enable **Settings › DirectLook › Space opens QuickLook** (or open **AppLook › Windows Integration…** for live diagnostics and one-click setup).
+4. In **RustyFiles**, enable **Settings › DirectLook › Space opens QuickLook** (or open **AppLook › Integration…** for live status and one-click setup).
 
 ---
 
 ### Linux (GNOME / KDE / XFCE / Cinnamon / RustyFiles)
 
-AppLook for Linux ships as a single zero-C-dependency pure-Rust binary (`applook-linux`) that acts as both a standard **freedesktop Thumbnailer** (`applook-thumbnailer`) and a standalone local loopback **Preview Workbench** (sibling `←`/`→` navigation, two-package Diff, clean rename &amp; undo, PNG/Markdown/JSON export, and GitHub release check).
+AppLook for Linux ships as a single standalone Rust binary (`applook-linux`, no extra desktop toolkit required) that acts as both a **file-manager thumbnailer** (`applook-thumbnailer`) and a lightweight **local preview window** (`←`/`→` folder browsing, two-package Diff, rename &amp; undo, PNG/Markdown/JSON export, and update checks).
 
 #### Option 1: One-Line Rootless Install (Recommended, `x86_64` &amp; `arm64`)
 
@@ -164,7 +164,7 @@ AppLook for Linux ships as a single zero-C-dependency pure-Rust binary (`applook
 curl -fsSL https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-linux.sh | bash
 ```
 
-> Installs cleanly to `~/.local/bin` and `~/.local/share` (no `sudo` required): registers shared MIME definitions (including magic bytes for PlayStation `.pkg`, `.ffpfsc`, Switch `.nsp`/`.xci`, and Xbox 360 STFS), the freedesktop `.thumbnailer`, desktop "Open With" entry, and KDE Dolphin right-click ServiceMenu. Non-game `.iso` files automatically fall back to your system icon.
+> Installs cleanly to `~/.local/bin` and `~/.local/share` (no `sudo` required): registers file type detection (including PlayStation, Switch, and Xbox 360 formats; non-game `.iso` files automatically fall back to your system icon), file-manager thumbnails, "Open With" launcher, and KDE Dolphin right-click menu.
 
 #### Option 2: Build from Source or Uninstall
 

@@ -43,7 +43,7 @@ enum FileAssociationManager {
         AssociableFormat(ext: "nsp", group: "Console Games", title: ".nsp (Nintendo Switch 安装包)", fallbackUTIs: ["com.applook.game.nsp"], isMobileDefault: false),
         AssociableFormat(ext: "xci", group: "Console Games", title: ".xci (Nintendo Switch 卡带镜像)", fallbackUTIs: ["com.applook.game.xci"], isMobileDefault: false),
         AssociableFormat(ext: "exfat", group: "Console Games", title: ".exfat (PS5 exFAT 游戏镜像)", fallbackUTIs: ["com.applook.game.exfat"], isMobileDefault: false),
-        AssociableFormat(ext: "ffpfsc", group: "Console Games", title: ".ffpfsc (PS5 压缩 PFS 镜像)", fallbackUTIs: ["com.applook.game.ffpfsc"], isMobileDefault: false),
+        AssociableFormat(ext: "ffpfsc", group: "Console Games", title: ".ffpfsc (PS5 压缩游戏镜像)", fallbackUTIs: ["com.applook.game.ffpfsc"], isMobileDefault: false),
         AssociableFormat(ext: "xex", group: "Console Games", title: ".xex (Xbox 360 可执行文件)", fallbackUTIs: ["com.applook.game.xex"], isMobileDefault: false),
 
         // Windows & Packages
@@ -321,7 +321,8 @@ final class FileAssociationWindowController: NSWindowController {
 
     @objc private func applyChanges() {
         let targets = checkboxes.map { ($0.format, $0.button.state == .on) }
-        summaryLabel.stringValue = "正在更新系统默认打开方式…"
+        let isZh = L10n.current == .zhHans || L10n.current == .zhHant
+        summaryLabel.stringValue = isZh ? "正在更新文件关联…" : "Updating file associations…"
 
         Task { @MainActor in
             var errors: [String] = []

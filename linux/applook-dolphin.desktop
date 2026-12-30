@@ -7,12 +7,12 @@ X-KDE-Submenu[zh_CN]=AppLook 预览与分析
 
 [Desktop Action Preview]
 Name=Preview / Compare with AppLook
-Name[zh_CN]=使用 AppLook 预览（双选自动 Diff）
+Name[zh_CN]=使用 AppLook 预览 / 对比
 Icon=applook
 Exec=@BIN_DIR@/applook-linux %F
 
 [Desktop Action ExportMarkdown]
 Name=Export Markdown Report
-Name[zh_CN]=导出 Markdown 审计报告
+Name[zh_CN]=导出 Markdown 报告
 Icon=applook
 Exec=@BIN_DIR@/applook-cli %f --md "%f.applook.md"

@@ -189,7 +189,7 @@ namespace QuickLook.Plugin.AppLook
                     string shaText = null;
                     if (shaAsset != null && !string.IsNullOrWhiteSpace(shaAsset.BrowserDownloadUrl))
                     {
-                        onStatus(isZh ? "正在获取 SHA256SUMS.txt 校验清单…" : "Fetching SHA256SUMS.txt…");
+                        onStatus(isZh ? "正在获取校验信息…" : "Fetching checksums…");
                         try { shaText = DownloadString(shaAsset.BrowserDownloadUrl); } catch { }
                     }
 
@@ -200,12 +200,12 @@ namespace QuickLook.Plugin.AppLook
                     var expectedPluginSha = ExtractExpectedSha256(shaText, pluginAsset.Name);
                     if (!string.IsNullOrEmpty(expectedPluginSha))
                     {
-                        onStatus(isZh ? "正在校验插件 SHA-256 指纹…" : "Verifying plugin SHA-256…");
+                        onStatus(isZh ? "正在校验安装包完整性…" : "Verifying checksum…");
                         var actual = ComputeSha256(pluginPath);
                         if (!string.Equals(actual, expectedPluginSha, StringComparison.OrdinalIgnoreCase))
                             throw new InvalidOperationException(isZh
-                                ? "插件安装包 SHA-256 校验失败，已中止更新。"
-                                : "Plugin SHA-256 verification failed. Update aborted.");
+                                ? "安装包完整性校验失败，已中止更新。"
+                                : "Checksum verification failed. Update aborted.");
                     }
 
                     string thumbPath = null;
@@ -467,8 +467,8 @@ Remove-Item -Path '{Esc(tmpDir)}' -Recurse -Force
             var status = new TextBlock
             {
                 Text = zh
-                    ? "点击更新将自动下载 .qlplugin、校验 SHA-256 并重启 QuickLook 完成升级。"
-                    : "Downloads .qlplugin, verifies SHA-256, and restarts QuickLook automatically.",
+                    ? "将自动下载新版本、校验完整性并重启 QuickLook。"
+                    : "Downloads the update, verifies integrity, and restarts QuickLook automatically.",
                 FontSize = 11.5,
                 Foreground = muted,
                 TextWrapping = TextWrapping.Wrap,

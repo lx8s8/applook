@@ -509,7 +509,7 @@ pub fn render_game_html(
     html.push_str(accent_hex);
     html.push_str(";\"></span><span>");
     html.push_str(&escape_html(&build_status_bar_text(info, game)));
-    html.push_str("</span><span class=\"gp-brand\">AppLook Game Inspector</span></footer>");
+    html.push_str("</span><a class=\"gp-brand\" href=\"https://github.com/lx8s8/applook\" target=\"_blank\" rel=\"noopener\">AppLook</a></footer>");
 
     html.push_str("</section></div>"); // end gp-main-pane & gp-shell
 
@@ -1026,7 +1026,8 @@ body {
   display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--muted);
 }
 .gp-dot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; }
-.gp-brand { margin-left: auto; opacity: 0.75; font-weight: 600; }
+.gp-brand { margin-left: auto; opacity: 0.75; font-weight: 600; color: inherit; text-decoration: none; }
+.gp-brand:hover { opacity: 1; text-decoration: underline; }
 
 /* Lightbox 弹窗 */
 .gp-lightbox {

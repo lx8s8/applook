@@ -44,20 +44,20 @@
 
 | 生態系 | 支援副檔名 | 解析與顯示內容 |
 | :--- | :--- | :--- |
-| **Android** | `.apk`, `.apk.1`, `.aab`, `.apkm`, `.apks`, `.xapk`, `.aar` | 應用名稱、套件 ID、版本號、min/target/compile SDK、**封包體積構成條**、架構 Tab 切換 `.so` 與 **Android 15+ 16KB 頁對齊**、**離線內建 3,000+ LibChecker-Rules（點擊檢視中英庫詳情）**、四大元件與 `exported`、**風險分級權限與離線即時搜尋**、**APK Signing Block (`v1`/`v2`/`v3`/`v3.1`) 憑證與 SHA-256/SHA-1/MD5 一鍵複製**、**Adaptive Icon 合成與 `<vector>` 向量點陣化**、AAR (`classes.jar`/`proguard.txt`/`R.txt`/`prefab`) |
-| **Apple** | `.ipa`, `.tipa`, `.xcarchive`, `.appex`, `.mobileprovision`, `.provisionprofile`, `.pkg` | 應用名稱、Bundle ID、版本、體積構成、**Mach-O 安全體檢（架構切片、FairPlay 加密/砸殼、PIE、Swift/ObjC、連結庫）**、內嵌 `Frameworks`/`PlugIns`/`Watch`、**iOS 17+ `PrivacyInfo.xcprivacy`**、風險分級權限、**CgBI PNG 與 `Assets.car` (BOM/LZFSE) 圖示提取**、描述檔與憑證、**macOS XAR `.pkg`（`Distribution`/`PackageInfo`/安裝腳本審計與簽章憑證）** |
-| **HarmonyOS** | `.hap`, `.hap.1`, `.hsp`, `.app` | Stage/FA 套件資訊、**透過二進位 `resources.index` (RestoolV2) 解析真實應用名稱**、`.app` 整包與 `.hsp` 共享包、權限分級、ELF `.so` 與圖示 |
-| **Linux / 越獄外掛** | `.deb` | 純 Rust `ar` + `tar` (`gz`/`xz`/`zst`)：`control` 中繼資料、相依套件與腳本警示、**iOS 越獄 Tweak 辨識（MobileSubstrate &amp; Rootless `/var/jb`、`.dylib` 與 `.plist` 注入目標）** |
-| **Windows / 套件** | `.msix`, `.appx`, `.msixbundle`, `.appxbundle`, `.nupkg`, `.snupkg` | 套件名稱、發佈者、版本、架構、目標系統、Capabilities、體積構成與 Logo 圖示 |
-| **主機遊戲包** | `.pkg` (PS3/PS4/PS5), `.exfat`, `.ffpfsc`, `.nsp`, `.xci`, `.xex`, STFS (`CON`/`LIVE`/`PIRS`), 遊戲 `.iso` (PS2/PS3/Xbox 360), 解包目錄 (PS5 / PS3 / Wii U NUS / Xbox 360 GOD) | **檔案頭魔數精準區分 `.pkg` 與 `.iso`**（不干擾一般系統光碟映像）、**雙欄氛圍封面 + 5 分頁工作台（概覽 / 檔案 / 圖集 / 獎盃 / 原始參數）**、PS4/PS5 獎盃 ESFM 解密與圖示還原、PS5 `.ffpfsc` 區塊串流、Switch `.nsp`/`.xci`（支援自備 `prod.keys` 解密二進位 `.cnmt.nca`）、離線 1200×630 分享卡片 PNG 匯出與規範重新命名 |
+| **Android** | `.apk`, `.apk.1`, `.aab`, `.apkm`, `.apks`, `.xapk`, `.aar` | 應用名稱、套件 ID、版本與 SDK、**體積構成條**、原生函式庫 (`.so`) 分類與 **Android 15+ 16KB 頁對齊**、**內建 3,000+ 離線 SDK/框架規則（點擊看詳情）**、四大元件與 `exported`、**權限風險分級與搜尋**、**簽章憑證 (`v1`–`v3.1`) 與雜湊一鍵複製**、**自適應與向量圖示算繪**、AAR 結構分析 |
+| **Apple** | `.ipa`, `.tipa`, `.xcarchive`, `.appex`, `.mobileprovision`, `.provisionprofile`, `.pkg` | 應用名稱、Bundle ID、版本、體積構成、**可執行檔分析（架構、加密狀態、PIE、Swift/ObjC、動態庫）**、內嵌擴充與 Watch 應用、**iOS 隱私權清單 (`PrivacyInfo`)**、權限分級、**高清圖示擷取（CgBI 與 `Assets.car`）**、描述檔與憑證、**macOS `.pkg` 元件、安裝腳本提示與憑證** |
+| **HarmonyOS** | `.hap`, `.hap.1`, `.hsp`, `.app` | Stage/FA 套件資訊、**自動解析真實應用名稱**、`.app` 整包與 `.hsp` 共享包、權限分級、原生函式庫與圖示 |
+| **Linux / 越獄外掛** | `.deb` | 套件資訊、相依套件與腳本警示；**自動辨識 iOS 越獄外掛（注入目標與動態庫資訊）** |
+| **Windows / 套件** | `.msix`, `.appx`, `.msixbundle`, `.appxbundle`, `.nupkg`, `.snupkg` | 套件名稱、發佈者、版本、架構、目標系統、權限能力、體積構成與圖示 |
+| **主機遊戲包** | `.pkg` (PS3/PS4/PS5), `.exfat`, `.ffpfsc`, `.nsp`, `.xci`, `.xex`, STFS (`CON`/`LIVE`/`PIRS`), 遊戲 `.iso` (PS2/PS3/Xbox 360), 解包目錄 (PS5 / PS3 / Wii U NUS / Xbox 360 GOD) | **自動區分 macOS 與 PlayStation `.pkg`（不干擾一般系統 `.iso`）**、**雙欄封面檢視（概覽 / 檔案 / 圖集 / 獎盃 / 參數）**、PS4/PS5 獎盃與圖示解析、支援 PS5 壓縮映像 (`.ffpfsc`)、Switch `.nsp`/`.xci`（可匯入自備 `prod.keys` 解析封面與標題）、匯出分享圖、批次重命名與復原 |
 
 ## v0.4.0 核心亮點
 
-- **主機遊戲全格式深度預覽**：純 Rust 離線支援 PS5/PS4/PS3/PS2、Nintendo Switch、Wii U NUS 與 Xbox 360，內建雙欄氛圍封面、獎盃解密、圖集畫廊與分享卡片匯出。
-- **Linux 全端支援（零 GTK/WebKit 相依）**：單一純 Rust 二進位 `applook-linux`，同時提供 freedesktop 縮圖器（Nautilus / Dolphin / Thunar / Nemo / RustyFiles）與本機迴圈零白閃預覽工作台（方向鍵切換、Diff、重命名/復原與匯出）。
-- **批次規範重命名與一鍵還原**：支援自訂模板（`{title} [{tid}] [v{version}]`）與自動 JSONL 回滾日誌。
-- **內建自動檢查與下載更新（macOS &amp; Windows）**：自動檢測 GitHub Releases、驗證 `SHA256SUMS.txt` 並一鍵下載安裝重啟。
-- **雙包對比與全端視覺打磨**：macOS 雙 WebView 離屏切換消除白閃與底部留白；修復 Windows 高 DPI 圓角截斷瑕疵；支援 Diff、匯出 PNG/Markdown/JSON 與 ADB 安裝。詳見 [CHANGELOG.md](CHANGELOG.md)。
+- **主機遊戲全格式預覽**：離線支援 PS5/PS4/PS3/PS2、Nintendo Switch、Wii U 與 Xbox 360，提供雙欄封面、獎盃與圖集檢視及分享圖匯出。
+- **Linux 完整支援**：單一獨立執行檔 `applook-linux`（免安裝額外桌面函式庫），同時提供檔案管理員縮圖（Nautilus / Dolphin / Thunar / Nemo / RustyFiles）與輕量預覽視窗（方向鍵切換、對比、重命名/復原與匯出）。
+- **批次重命名與一鍵還原**：支援自訂範本（`{title} [{tid}] [v{version}]`）並自動記錄日誌，隨時復原。
+- **自動檢查更新（macOS &amp; Windows）**：定期檢查 GitHub Releases 新版、驗證檔案完整性並一鍵更新重啟。
+- **視覺打磨與雙包對比**：消除 macOS 切換預覽時的閃白與底部留白；修復 Windows 高分屏圓角顯示異常；支援雙包對比、匯出 PNG/Markdown/JSON 與 ADB 安裝。詳見 [CHANGELOG.md](CHANGELOG.md)。
 
 ---
 

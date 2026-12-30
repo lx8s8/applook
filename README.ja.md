@@ -49,12 +49,12 @@
 | **HarmonyOS** | `.hap`, `.hap.1`, `.hsp`, `.app` | Stage/FA メタデータ、**バイナリ `resources.index` (RestoolV2) による実アプリ名解決**、`.app` バンドル＆`.hsp` 共有モジュール、権限・ELF `.so`・アイコン |
 | **Linux / iOS Tweak** | `.deb` | ピュア Rust `ar` + `tar` (`gz`/`xz`/`zst`)：`control` メタデータ、依存関係＆スクリプト警告、**iOS 脱獄 Tweak 検出（MobileSubstrate / Rootless `/var/jb`、`.dylib`＆`.plist` フィルタ）** |
 | **Windows / パッケージ** | `.msix`, `.appx`, `.msixbundle`, `.appxbundle`, `.nupkg`, `.snupkg` | パッケージ名、発行元、バージョン、アーキテクチャ、対象 OS、Capabilities、容量内訳、ロゴアイコン |
-| **コンソールゲーム** | `.pkg` (PS3/PS4/PS5), `.exfat`, `.ffpfsc`, `.nsp`, `.xci`, `.xex`, STFS (`CON`/`LIVE`/`PIRS`), ゲーム `.iso` (PS2/PS3/Xbox 360), 展開フォルダ (PS5 / PS3 / Wii U NUS / Xbox 360 GOD) | **マジックバイトによる `.pkg`/`.iso` 自動判別**（通常 OS ISO には干渉せず）、**2 カラムカバー＋5 タブ専用画面（Info / Files / Images / Trophies / Details）**、PS4/PS5 トロフィー ESFM 復号＆アイコン復元、PS5 `.ffpfsc` ブロック読込、Switch `.nsp`/`.xci`（`prod.keys` による `.cnmt.nca` 解析対応）、1200×630 共有カード PNG 出力＆一括リネーム |
+| **コンソールゲーム** | `.pkg` (PS3/PS4/PS5), `.exfat`, `.ffpfsc`, `.nsp`, `.xci`, `.xex`, STFS (`CON`/`LIVE`/`PIRS`), ゲーム `.iso` (PS2/PS3/Xbox 360), 展開フォルダ (PS5 / PS3 / Wii U NUS / Xbox 360 GOD) | **macOS と PlayStation の `.pkg` を自動判別**（通常 OS の `.iso` には干渉せず）、**2 カラムカバー＋5 タブ画面（概要 / ファイル / 画像 / トロフィー / 詳細）**、PS4/PS5 トロフィーとアイコン解析、PS5 圧縮イメージ (`.ffpfsc`)、Switch `.nsp`/`.xci`（`prod.keys` 対応）、共有カード PNG 出力＆一括リネーム |
 
 ## v0.4.0 主な機能
 
-- **コンソールゲーム完全対応**：PS5/PS4/PS3/PS2・Switch・Wii U NUS・Xbox 360 をピュア Rust でオフライン解析し、カバーアート、トロフィー復号、ギャラリー、共有カード出力を提供。
-- **Linux フルサポート（GTK/WebKit 依存ゼロ）**：単一バイナリ `applook-linux` で freedesktop サムネイル生成（Nautilus / Dolphin / Thunar / Nemo / RustyFiles）とローカルループバック・プレビューワークベンチを提供。
+- **コンソールゲーム完全対応**：PS5/PS4/PS3/PS2・Switch・Wii U・Xbox 360 をオフライン解析し、カバーアート、トロフィー、ギャラリー、共有カード出力を提供。
+- **Linux フルサポート**：単一バイナリ `applook-linux`（追加 GUI 依存なし）でファイルマネージャーのサムネイル（Nautilus / Dolphin / Thunar / Nemo / RustyFiles）と軽量ローカルプレビューウィンドウを提供。
 - **一括クリーンリネーム＆ロールバックログ**：テンプレート指定（`{title} [{tid}] [v{version}]`）と JSONL 復元ログに対応。
 - **自動アップデート機能（macOS &amp; Windows）**：GitHub Releases チェック、`SHA256SUMS.txt` 検証、ワンクリック更新＆再起動。
 - **クロスプラットフォーム品質向上**：macOS の切替時ホワイトフラッシュ・下部余白を完全解消、Windows 高 DPI 環境の角丸崩れを修正。詳細は [CHANGELOG.md](CHANGELOG.md) を参照。

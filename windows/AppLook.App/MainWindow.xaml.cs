@@ -62,6 +62,7 @@ namespace AppLook.App
             BtnAdb.Content = s.BtnAdbInstall;
             BtnAssoc.Content = s.BtnFileAssoc;
             BtnIntegration.Content = s.BtnIntegration;
+            BtnAbout.Content = s.BtnAbout;
             StatusText.Text = s.StatusIdle;
             DropOverlayText.Text = s.DropHintOverlay;
             FallbackTitle.Text = s.WebViewMissingTitle;
@@ -104,6 +105,7 @@ namespace AppLook.App
             BtnAdb.Style = btnStyle;
             BtnAssoc.Style = btnStyle;
             BtnIntegration.Style = btnStyle;
+            BtnAbout.Style = btnStyle;
             BtnDownloadWebView.Style = primaryStyle;
         }
 
@@ -742,6 +744,127 @@ body {{ font-family:'Segoe UI','Microsoft YaHei UI',sans-serif; padding:28px; ba
         private void OnIntegrationClick(object sender, RoutedEventArgs e)
         {
             var dlg = new IntegrationWindow(_isDark) { Owner = this };
+            dlg.ShowDialog();
+        }
+
+        private void OnAboutClick(object sender, RoutedEventArgs e)
+        {
+            ShowAboutWindow();
+        }
+
+        private void ShowAboutWindow()
+        {
+            const string repoUrl = "https://github.com/lx8s8/applook";
+            var s = L10n.Current;
+            var verObj = typeof(MainWindow).Assembly.GetName().Version;
+            var ver = verObj != null ? $"{verObj.Major}.{verObj.Minor}.{verObj.Build}" : "0.4.0";
+
+            var bg = ThemeHelper.BrushFromHex(_isDark ? "#1C1D21" : "#F4F5F7");
+            var cardBg = ThemeHelper.BrushFromHex(_isDark ? "#26282E" : "#FFFFFF");
+            var border = ThemeHelper.BrushFromHex(_isDark ? "#383B44" : "#E2E5EA");
+            var text = ThemeHelper.BrushFromHex(_isDark ? "#EEF0F4" : "#181A1F");
+            var muted = ThemeHelper.BrushFromHex(_isDark ? "#9DA4B2" : "#606774");
+            var btnBg = ThemeHelper.BrushFromHex(_isDark ? "#2F323A" : "#F3F4F6");
+            var btnHover = ThemeHelper.BrushFromHex(_isDark ? "#3B3F4A" : "#E5E7EB");
+            var accent = ThemeHelper.BrushFromHex("#2563EB");
+
+            var dlg = new Window
+            {
+                Title = s.AboutTitle,
+                Width = 360,
+                SizeToContent = SizeToContent.Height,
+                ResizeMode = ResizeMode.NoResize,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Owner = this,
+                Background = bg,
+                Foreground = text,
+                FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI")
+            };
+            ThemeHelper.ApplyTitleBarTheme(dlg, _isDark);
+
+            var btnStyle = CreateRoundedButtonStyle(btnBg, btnHover, border, text);
+            var primaryStyle = CreateRoundedButtonStyle(accent, ThemeHelper.BrushFromHex("#1D4ED8"), accent, Brushes.White);
+
+            var card = new Border
+            {
+                Background = cardBg,
+                BorderBrush = border,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(22, 20, 22, 18),
+                Margin = new Thickness(16)
+            };
+
+            var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+            stack.Children.Add(new TextBlock
+            {
+                Text = "AppLook",
+                FontSize = 18,
+                FontWeight = FontWeights.Bold,
+                Foreground = text,
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+            stack.Children.Add(new TextBlock
+            {
+                Text = $"v{ver} · MIT License",
+                FontSize = 12,
+                Foreground = muted,
+                Margin = new Thickness(0, 4, 0, 8),
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+            stack.Children.Add(new TextBlock
+            {
+                Text = s.AboutSubtitle,
+                FontSize = 12.5,
+                Foreground = muted,
+                TextWrapping = TextWrapping.Wrap,
+                TextAlignment = TextAlignment.Center,
+                Margin = new Thickness(0, 0, 0, 10)
+            });
+
+            var linkBtn = new Button
+            {
+                Content = "github.com/lx8s8/applook",
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Foreground = ThemeHelper.BrushFromHex(_isDark ? "#60A5FA" : "#2563EB"),
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 12,
+                Cursor = Cursors.Hand,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 0, 0, 14)
+            };
+            linkBtn.Click += (_, _) => ThemeHelper.OpenExternalUrl(repoUrl);
+            stack.Children.Add(linkBtn);
+
+            var btnRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+            var ghBtn = new Button
+            {
+                Content = s.AboutOpenGitHub,
+                Style = primaryStyle,
+                Padding = new Thickness(14, 6, 14, 6),
+                Margin = new Thickness(0, 0, 8, 0),
+                IsDefault = true,
+                Cursor = Cursors.Hand
+            };
+            ghBtn.Click += (_, _) => ThemeHelper.OpenExternalUrl(repoUrl);
+
+            var closeBtn = new Button
+            {
+                Content = s.AssocClose,
+                Style = btnStyle,
+                Padding = new Thickness(14, 6, 14, 6),
+                IsCancel = true,
+                Cursor = Cursors.Hand
+            };
+            closeBtn.Click += (_, _) => dlg.Close();
+
+            btnRow.Children.Add(ghBtn);
+            btnRow.Children.Add(closeBtn);
+            stack.Children.Add(btnRow);
+
+            card.Child = stack;
+            dlg.Content = card;
             dlg.ShowDialog();
         }
 

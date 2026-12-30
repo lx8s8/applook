@@ -49,12 +49,12 @@
 | **HarmonyOS** | `.hap`, `.hap.1`, `.hsp`, `.app` | Stage/FA-Metadaten, **echte App-Namen aus binärer `resources.index` (RestoolV2)**, `.app`/`.hsp`, Berechtigungen, ELF `.so` &amp; Icon |
 | **Linux / iOS Tweak** | `.deb` | Reiner Rust `ar`+`tar`-Parser (`gz`/`xz`/`zst`), `control`-Metadaten, **iOS-Jailbreak-Tweak-Erkennung (`MobileSubstrate` &amp; Rootless `/var/jb`)** |
 | **Windows / Pakete** | `.msix`, `.appx`, `.msixbundle`, `.appxbundle`, `.nupkg`, `.snupkg` | Paketname, Herausgeber, Version, Architekturen, Ziel-OS, Capabilities, Größenaufschlüsselung &amp; Logo |
-| **Konsolenspiele** | `.pkg` (PS3/PS4/PS5), `.exfat`, `.ffpfsc`, `.nsp`, `.xci`, `.xex`, STFS (`CON`/`LIVE`/`PIRS`), Spiel-`.iso` (PS2/PS3/Xbox 360), entpackte Ordner (PS5 / PS3 / Wii U NUS / Xbox 360 GOD) | **Magic-Byte-Erkennung für `.pkg` &amp; `.iso`** (normale OS-ISOs bleiben unberührt), **Zweispalten-Cover + 5-Tab-Ansicht (Info / Files / Images / Trophies / Details)**, PS4/PS5-Trophäenentschlüsselung (ESFM), Switch `.nsp`/`.xci` (inkl. `prod.keys`), Offline-1200×630-Share-Cards &amp; Stapel-Umbenennung |
+| **Konsolenspiele** | `.pkg` (PS3/PS4/PS5), `.exfat`, `.ffpfsc`, `.nsp`, `.xci`, `.xex`, STFS (`CON`/`LIVE`/`PIRS`), Spiel-`.iso` (PS2/PS3/Xbox 360), entpackte Ordner (PS5 / PS3 / Wii U NUS / Xbox 360 GOD) | **Automatische Unterscheidung von macOS- &amp; PlayStation-`.pkg`** (normale OS-ISOs bleiben unberührt), **Zweispalten-Cover + 5 Tabs (Info / Dateien / Bilder / Trophäen / Details)**, PS4/PS5-Trophäen &amp; Icons, Switch `.nsp`/`.xci` (inkl. `prod.keys`), Share-Card-PNG &amp; Stapel-Umbenennung |
 
 ## Highlights in v0.4.0
 
-- **Konsolenspiel-Inspektor**: Vollständige Offline-Analyse für PS5/PS4/PS3/PS2, Nintendo Switch, Wii U NUS und Xbox 360 inkl. Trophäen, Bildergalerie und Share-Card-Export.
-- **Vollständige Linux-Unterstützung (ohne GTK/WebKit)**: Einzelne Rust-Binärdatei `applook-linux` als freedesktop-Thumbnailer (Nautilus / Dolphin / Thunar / Nemo / RustyFiles) und flimmerfreie Loopback-Vorschau-Workbench.
+- **Konsolenspiel-Inspektor**: Vollständige Offline-Analyse für PS5/PS4/PS3/PS2, Nintendo Switch, Wii U und Xbox 360 inkl. Trophäen, Bildergalerie und Share-Card-Export.
+- **Vollständige Linux-Unterstützung**: Einzelne Rust-Binärdatei `applook-linux` (ohne zusätzliche GUI-Abhängigkeiten) als Dateimanager-Thumbnailer (Nautilus / Dolphin / Thunar / Nemo / RustyFiles) und leichtgewichtiges lokales Vorschaufenster.
 - **Stapel-Umbenennung &amp; Rückgängig-Protokoll**: Frei konfigurierbare Vorlagen (`{title} [{tid}] [v{version}]`) mit automatischen JSONL-Rollback-Logs.
 - **Integrierter Auto-Updater (macOS &amp; Windows)**: GitHub-Releases-Prüfung mit `SHA256SUMS.txt`-Verifikation und Ein-Klick-Update.
 - **Visueller Feinschliff &amp; Diff**: Flimmerfreier macOS-Dual-WebView-Wechsel, behobene Windows-HiDPI-Ecken sowie 2-Paket-Diff und Export (PNG/MD/JSON). Vollständiges Protokoll in [CHANGELOG.md](CHANGELOG.md).

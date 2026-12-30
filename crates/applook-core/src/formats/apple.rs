@@ -263,14 +263,14 @@ fn apply_macho_analysis(macho: crate::model::MachoAnalysis, info: &mut PackageIn
             info.push_tech_tag("PIE ✓");
         } else {
             info.warnings
-                .push("Mach-O 主二进制未启用 PIE (ASLR 保护缺失)".to_string());
+                .push("主程序未启用 PIE 安全保护".to_string());
         }
     }
     if let Some(enc) = macho.encrypted {
         if enc {
             info.push_tech_tag("FairPlay Encrypted");
         } else {
-            info.push_tech_tag("Decrypted (已砸壳)");
+            info.push_tech_tag("Decrypted");
         }
     }
     if info.min_os.is_none() {

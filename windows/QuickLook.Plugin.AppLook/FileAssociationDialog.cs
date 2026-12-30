@@ -51,7 +51,7 @@ namespace QuickLook.Plugin.AppLook
             new() { Ext = ".nsp", Group = "Console Games", Label = ".nsp (Nintendo Switch 安装包)", MobileDefault = false },
             new() { Ext = ".xci", Group = "Console Games", Label = ".xci (Nintendo Switch 卡带镜像)", MobileDefault = false },
             new() { Ext = ".exfat", Group = "Console Games", Label = ".exfat (PS5 exFAT 游戏镜像)", MobileDefault = false },
-            new() { Ext = ".ffpfsc", Group = "Console Games", Label = ".ffpfsc (PS5 压缩 PFS 镜像)", MobileDefault = false },
+            new() { Ext = ".ffpfsc", Group = "Console Games", Label = ".ffpfsc (PS5 压缩游戏镜像)", MobileDefault = false },
             new() { Ext = ".xex", Group = "Console Games", Label = ".xex (Xbox 360 可执行文件)", MobileDefault = false },
             new() { Ext = ".msix", Group = "Windows / 包", Label = ".msix (Windows 应用包)", MobileDefault = false },
             new() { Ext = ".appx", Group = "Windows / 包", Label = ".appx (Windows 应用包)", MobileDefault = false },

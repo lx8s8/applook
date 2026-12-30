@@ -34,6 +34,7 @@ namespace QuickLook.Plugin.AppLook
             );
             assocBtn.Click += (_, _) => new FileAssociationDialog().ShowDialog();
             rightTools.Children.Add(assocBtn);
+            rightTools.Children.Add(BuildAboutButton());
             DockPanel.SetDock(rightTools, Dock.Right);
             headerBar.Children.Add(rightTools);
 
@@ -433,9 +434,9 @@ namespace QuickLook.Plugin.AppLook
                 stack.Children.Add(bd);
             }
 
-            // 底部动作条：复制规范文件名 / 复制完整规格文本
+            // 底部动作条：复制推荐文件名 / 复制摘要
             var actions = new WrapPanel { Margin = new Thickness(0, 2, 0, 0) };
-            var copyInfoLbl = new TextBlock { Text = zh ? "📋 复制规格摘要" : "📋 Copy Info", FontSize = 11.5, Foreground = _textBrush };
+            var copyInfoLbl = new TextBlock { Text = zh ? "📋 复制摘要" : "📋 Copy Info", FontSize = 11.5, Foreground = _textBrush };
             var copyInfoBtn = CreateRoundedButton(
                 copyInfoLbl,
                 cornerRadius: 7,
@@ -453,7 +454,7 @@ namespace QuickLook.Plugin.AppLook
 
             if (!string.IsNullOrWhiteSpace(game.SuggestedFilename))
             {
-                var copyNameLbl = new TextBlock { Text = zh ? "🏷 复制规范文件名" : "🏷 Copy Clean Name", FontSize = 11.5, Foreground = _textBrush };
+                var copyNameLbl = new TextBlock { Text = zh ? "🏷 复制推荐文件名" : "🏷 Copy Clean Name", FontSize = 11.5, Foreground = _textBrush };
                 var copyNameBtn = CreateRoundedButton(
                     copyNameLbl,
                     cornerRadius: 7,
@@ -475,7 +476,7 @@ namespace QuickLook.Plugin.AppLook
             {
                 stack.Children.Add(new TextBlock
                 {
-                    Text = (zh ? "建议规范命名：" : "Suggested: ") + game.SuggestedFilename,
+                    Text = (zh ? "推荐文件名：" : "Suggested: ") + game.SuggestedFilename,
                     FontFamily = new FontFamily("Consolas"),
                     FontSize = 11,
                     Foreground = _mutedBrush,

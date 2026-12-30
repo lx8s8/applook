@@ -91,7 +91,7 @@ pub fn inspect_xbox360_file(path: &Path, info: &mut PackageInfo) {
     } else if STFS_MAGICS.contains(&&magic) {
         inspect_stfs(&mut file, path, info);
     } else {
-        info.warnings.push("未识别的 Xbox 360 文件头魔数".to_string());
+        info.warnings.push("无法识别的 Xbox 360 文件格式".to_string());
     }
 }
 
@@ -117,7 +117,7 @@ fn inspect_stfs<R: Read + Seek>(reader: &mut R, path: &Path, info: &mut PackageI
     let n = reader.read(&mut raw).unwrap_or(0);
     raw.truncate(n);
     if raw.len() < 0x1800 {
-        info.warnings.push("Xbox 360 STFS 头部不完整".to_string());
+        info.warnings.push("Xbox 360 文件头不完整".to_string());
         return;
     }
 
@@ -203,7 +203,7 @@ fn inspect_xex2<R: Read + Seek>(reader: &mut R, path: &Path, info: &mut PackageI
     let header_count = (u32_be(&head, 0x14) as usize).min(256);
     let mut tab = vec![0u8; header_count * 8];
     if reader.seek(SeekFrom::Start(0x18)).is_err() || reader.read_exact(&mut tab).is_err() {
-        info.warnings.push("XEX2 可选头表读取失败".to_string());
+        info.warnings.push("读取 XEX2 文件信息失败".to_string());
         return;
     }
 

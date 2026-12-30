@@ -49,12 +49,12 @@
 | **HarmonyOS** | `.hap`, `.hap.1`, `.hsp`, `.app` | Metadatos Stage/FA, **nombre real vía `resources.index` (RestoolV2)**, `.app`/`.hsp`, permisos, ELF `.so` e icono |
 | **Linux / Tweak iOS** | `.deb` | Parser `ar`+`tar` (`gz`/`xz`/`zst`) en Rust puro, metadatos `control`, **detección de Tweaks Jailbreak (`MobileSubstrate` y Rootless `/var/jb`)** |
 | **Windows / Paquetes** | `.msix`, `.appx`, `.msixbundle`, `.appxbundle`, `.nupkg`, `.snupkg` | Nombre, editor, versión, arquitecturas, OS objetivo, Capabilities, desglose y logotipo |
-| **Juegos de consola** | `.pkg` (PS3/PS4/PS5), `.exfat`, `.ffpfsc`, `.nsp`, `.xci`, `.xex`, STFS (`CON`/`LIVE`/`PIRS`), `.iso` de juegos (PS2/PS3/Xbox 360), carpetas extraídas (PS5 / PS3 / Wii U NUS / Xbox 360 GOD) | **Distinción por magic bytes en `.pkg` y `.iso`** (las ISO estándar de SO no se alteran), **diseño de 2 columnas + 5 pestañas (Info / Files / Images / Trophies / Details)**, descifrado de trofeos PS4/PS5 (ESFM), Switch `.nsp`/`.xci` (con `prod.keys`), tarjeta PNG 1200×630 y renombrado limpio |
+| **Juegos de consola** | `.pkg` (PS3/PS4/PS5), `.exfat`, `.ffpfsc`, `.nsp`, `.xci`, `.xex`, STFS (`CON`/`LIVE`/`PIRS`), `.iso` de juegos (PS2/PS3/Xbox 360), carpetas extraídas (PS5 / PS3 / Wii U NUS / Xbox 360 GOD) | **Detección automática de `.pkg` (macOS vs PlayStation)** sin alterar las ISO de SO estándar, **diseño de 2 columnas + 5 pestañas (Info / Files / Images / Trophies / Details)**, trofeos e iconos PS4/PS5, Switch `.nsp`/`.xci` (con `prod.keys`), tarjeta PNG y renombrado en lote |
 
 ## Novedades en v0.4.0
 
 - **Inspector de juegos de consola**: Soporte offline en Rust puro para PS5/PS4/PS3/PS2, Nintendo Switch, Wii U NUS y Xbox 360 con portada ambiental, trofeos, galería y exportación de tarjeta.
-- **Soporte completo de Linux (sin GTK/WebKit)**: Binario único `applook-linux` con generador de miniaturas freedesktop (Nautilus, Dolphin, Thunar, Nemo, RustyFiles) y visor local loopback sin parpadeos.
+- **Soporte completo de Linux**: Binario único `applook-linux` (sin dependencias GTK/WebKit) con generador de miniaturas (Nautilus, Dolphin, Thunar, Nemo, RustyFiles) y ventana de vista previa local sin parpadeos.
 - **Renombrado por lotes y reversión**: Plantillas personalizables (`{title} [{tid}] [v{version}]`) con registros JSONL automáticos.
 - **Actualizador automático integrado (macOS y Windows)**: Comprobación de GitHub Releases con verificación `SHA256SUMS.txt` y actualización en un clic.
 - **Mejoras visuales y Diff**: Cambio sin destellos blancos en macOS, corrección de esquinas redondeadas HiDPI en Windows y comparación Diff de dos paquetes. Consulta [CHANGELOG.md](CHANGELOG.md).

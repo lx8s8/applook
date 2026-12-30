@@ -49,7 +49,7 @@
 | **HarmonyOS** | `.hap`, `.hap.1`, `.hsp`, `.app` | Stage/FA meta verileri, **`resources.index` (RestoolV2) üzerinden gerçek uygulama adı**, `.app`/`.hsp`, izinler, ELF `.so` ve simge |
 | **Linux / iOS Tweak** | `.deb` | Saf Rust `ar`+`tar` (`gz`/`xz`/`zst`) ayrıştırıcı, `control`, **Jailbreak Tweak tespiti (`MobileSubstrate` ve Rootless `/var/jb`)** |
 | **Windows / Paketler** | `.msix`, `.appx`, `.msixbundle`, `.appxbundle`, `.nupkg`, `.snupkg` | Ad, yayıncı, sürüm, mimariler, hedef OS, Capabilities, boyut dağılımı ve logo |
-| **Konsol Oyunları** | `.pkg` (PS3/PS4/PS5), `.exfat`, `.ffpfsc`, `.nsp`, `.xci`, `.xex`, STFS (`CON`/`LIVE`/`PIRS`), oyun `.iso` (PS2/PS3/Xbox 360), çıkarılmış klasörler (PS5 / PS3 / Wii U NUS / Xbox 360 GOD) | **Magic byte ile `.pkg` ve `.iso` ayrımı** (standart OS ISO dosyaları etkilenmez), **2 sütunlu kapak + 5 sekme (Info / Files / Images / Trophies / Details)**, PS4/PS5 kupa çözme (ESFM), Switch `.nsp`/`.xci` (`prod.keys`), 1200×630 PNG paylaşım kartı ve toplu yeniden adlandırma |
+| **Konsol Oyunları** | `.pkg` (PS3/PS4/PS5), `.exfat`, `.ffpfsc`, `.nsp`, `.xci`, `.xex`, STFS (`CON`/`LIVE`/`PIRS`), oyun `.iso` (PS2/PS3/Xbox 360), çıkarılmış klasörler (PS5 / PS3 / Wii U NUS / Xbox 360 GOD) | **macOS ve PlayStation `.pkg` dosyalarını otomatik ayırt etme** (standart OS ISO dosyaları etkilenmez), **2 sütunlu kapak + 5 sekme (Info / Files / Images / Trophies / Details)**, PS4/PS5 kupaları ve simgeleri, Switch `.nsp`/`.xci` (`prod.keys`), PNG paylaşım kartı ve toplu yeniden adlandırma |
 
 ## v0.4.0 Yenilikleri
 

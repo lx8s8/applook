@@ -49,7 +49,7 @@
 | **HarmonyOS** | `.hap`, `.hap.1`, `.hsp`, `.app` | Métadonnées Stage/FA, **nom réel via `resources.index` (RestoolV2)**, `.app`/`.hsp`, permissions, ELF `.so` et icône |
 | **Linux / Tweak iOS** | `.deb` | Parseur `ar`+`tar` (`gz`/`xz`/`zst`) en Rust pur, `control`, **détection des Tweaks Jailbreak (`MobileSubstrate` &amp; Rootless `/var/jb`)** |
 | **Windows / Paquets** | `.msix`, `.appx`, `.msixbundle`, `.appxbundle`, `.nupkg`, `.snupkg` | Nom, éditeur, version, architectures, OS cible, Capabilities, répartition et logo |
-| **Jeux console** | `.pkg` (PS3/PS4/PS5), `.exfat`, `.ffpfsc`, `.nsp`, `.xci`, `.xex`, STFS (`CON`/`LIVE`/`PIRS`), `.iso` de jeux (PS2/PS3/Xbox 360), dossiers extraits (PS5 / PS3 / Wii U NUS / Xbox 360 GOD) | **Détection par octets magiques sur `.pkg` &amp; `.iso`** (les ISO système classiques sont ignorées), **vue 2 colonnes + 5 onglets (Info / Files / Images / Trophies / Details)**, déchiffrement trophées PS4/PS5 (ESFM), Switch `.nsp`/`.xci` (`prod.keys`), carte PNG 1200×630 et renommage par lot |
+| **Jeux console** | `.pkg` (PS3/PS4/PS5), `.exfat`, `.ffpfsc`, `.nsp`, `.xci`, `.xex`, STFS (`CON`/`LIVE`/`PIRS`), `.iso` de jeux (PS2/PS3/Xbox 360), dossiers extraits (PS5 / PS3 / Wii U NUS / Xbox 360 GOD) | **Distinction automatique des `.pkg` macOS et PlayStation** (les ISO système classiques sont ignorées), **vue 2 colonnes + 5 onglets (Info / Files / Images / Trophies / Details)**, trophées &amp; icônes PS4/PS5, Switch `.nsp`/`.xci` (`prod.keys`), carte PNG et renommage par lot |
 
 ## Nouveautés de la v0.4.0
 

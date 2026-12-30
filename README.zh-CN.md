@@ -40,10 +40,10 @@
 
 <table align="center">
   <tr>
-    <td align="center" width="25%"><h3>30+</h3>支持应用与游戏格式<br><sub>APK、IPA、HAP、PKG、NSP、XCI、ISO…</sub></td>
-    <td align="center" width="25%"><h3>零外依</h3>纯 Rust 核心<br><sub>离线 LibChecker 规则 · 14 国语言</sub></td>
-    <td align="center" width="25%"><h3>三端全覆盖</h3>macOS / Win / Linux<br><sub>游戏卡片 · 批量改名 · 双包对比</sub></td>
-    <td align="center" width="25%"><h3>RustyFiles</h3>开箱即用<br><sub>Finder · 资源管理器 · Nautilus · Dolphin</sub></td>
+    <td align="center" width="25%"><h3>30+</h3>支持格式<br><sub>APK、IPA、HAP、PKG、NSP、XCI、ISO…</sub></td>
+    <td align="center" width="25%"><h3>纯离线</h3>零额外依赖<br><sub>内置 SDK 规则库 · 14 国语言</sub></td>
+    <td align="center" width="25%"><h3>全平台</h3>macOS / Win / Linux<br><sub>游戏卡片 · 批量改名 · 双包对比</sub></td>
+    <td align="center" width="25%"><h3>开箱即用</h3>无缝系统集成<br><sub>RustyFiles · Finder · 资源管理器 · Nautilus</sub></td>
   </tr>
 </table>
 
@@ -51,23 +51,23 @@
 
 ## 支持格式
 
-| 生态 | 支持扩展名 | 提取与展示内容 |
+| 生态 | 支持扩展名 | 解析与展示内容 |
 | :--- | :--- | :--- |
-| **Android** | `.apk`, `.apk.1`, `.aab`, `.apkm`, `.apks`, `.xapk`, `.aar` | 应用名、包名、版本号/Build、minSdk / targetSdk / compileSdk、**包体积构成可视化条**、ABI 与纯 64 位判定、**参考 LibChecker 的架构 Tab 切换 `.so` 体检与 Android 15+ 16KB 页对齐检测**、**离线内置 3,000+ LibChecker-Rules 规则（支持点击弹出中英库详情）**、四大组件明细与 `exported` 标记、**敏感权限风险分级与离线实时搜索**、MultiDex、AGP 版本、**APK Signing Block (`v1`/`v2`/`v3`/`v3.1`) X.509 证书与 SHA-256 / SHA-1 / MD5 一键复制**、**Adaptive Icon 前景/背景合成与纯 `<vector>` 矢量光栅化**、AAR (`classes.jar` / `proguard.txt` / `R.txt` / `prefab`) |
-| **Apple** | `.ipa`, `.tipa`, `.xcarchive`, `.appex`, `.mobileprovision`, `.provisionprofile`, `.pkg` | 应用名、Bundle ID、版本号/Build、最低系统、SDK、**包体积构成条**、**Mach-O 安全体检（架构切片、FairPlay 加密/砸壳识别、PIE、Swift/ObjC、动态链接库）**、内嵌 `Frameworks`/`PlugIns`/`Watch`、**iOS 17+ `PrivacyInfo.xcprivacy` 隐私清单体检**、风险分级 `NS*UsageDescription` 权限、**自动解码 CgBI PNG 与 `Assets.car` (BOM/LZFSE) 高清图标提取**、`embedded.mobileprovision` 与证书、Entitlements、ATS、`iTunesMetadata.plist`、**macOS 扁平 XAR `.pkg`（`Distribution` / `PackageInfo` / 安装脚本安全审计与签名证书）** |
-| **HarmonyOS** | `.hap`, `.hap.1`, `.hsp`, `.app` | Stage (`module.json`) 与 FA (`config.json`) 包名、**通过二进制 `resources.index` (RestoolV2) 解析真实应用名**、`.app` 整包与 `.hsp` 动态共享包分析、API 等级、设备类型、风险分级权限、原生 ELF `.so` 与图标 |
-| **Linux / 越狱插件** | `.deb` | 纯 Rust `ar` + `tar` (`gz`/`xz`/`zst`) 解析：`control` 元数据、依赖与维护者脚本警告、**iOS 越狱 Tweak 自动识别（MobileSubstrate 与 Rootless `/var/jb`、`.dylib` Mach-O 架构与 `.plist` 注入目标）** |
-| **Windows / 包** | `.msix`, `.appx`, `.msixbundle`, `.appxbundle`, `.nupkg`, `.snupkg` | 应用/包名、发布者、版本、架构、最低/测试系统版本、Capabilities、包体积构成、Logo 图标与描述 |
-| **主机游戏包** | `.pkg` (PS3/PS4/PS5)、`.exfat`、`.ffpfsc`、`.nsp`、`.xci`、`.xex`、STFS (`CON`/`LIVE`/`PIRS`)、主机 `.iso` (PS2/PS3/Xbox 360)、解包目录 (PS5 App / PS3 / Wii U NUS / Xbox 360 GOD) | **文件头魔数精确区分 `.pkg`**（`xar!` macOS 安装包 vs `\x7fFIH`/`\x7fLIH`/`\x7fCNT`/`\x7fPKG` PlayStation 游戏包）、**双栏氛围封面 + 5 标签工作台（概览 / 文件 / 图集 / 奖杯 / 原始参数）**、PS4/PS5 `trophy00.ucp` 与 `trophy00.trp`（AES-128 ESFM 解密与奖杯图标还原）、PS5 `.ffpfsc` 按需块解压、Switch `.nsp`/`.xci`（支持 `*.cnmt.xml` 与自备 `prod.keys` 解密二进制 `*.cnmt.nca` 及 Control NCA）、离线 1200×630 分享卡片 PNG 导出、规范重命名与回滚日志 |
+| **Android** | `.apk`, `.apk.1`, `.aab`, `.apkm`, `.apks`, `.xapk`, `.aar` | 应用名、包名、版本与 SDK 信息、**体积构成条**、ABI 与 64 位检测、**原生库 (`.so`) 分类查看与 Android 15+ 16KB 对齐检测**、**内置 3,000+ 离线 SDK/框架识别规则（点击看详情）**、四大组件与 `exported` 标记、**权限风险分级与搜索**、MultiDex、AGP 版本、**签名证书 (`v1`–`v3.1`) 与哈希一键复制**、**自适应图标与矢量图标渲染**、AAR 结构分析 |
+| **Apple** | `.ipa`, `.tipa`, `.xcarchive`, `.appex`, `.mobileprovision`, `.provisionprofile`, `.pkg` | 应用名、Bundle ID、版本与系统要求、**体积构成条**、**可执行文件分析（架构、加密状态、PIE、Swift/ObjC、动态库）**、内嵌扩展与 Watch 应用、**iOS 隐私清单 (`PrivacyInfo`)**、隐私权限分级、**高清图标提取（支持 CgBI 与 `Assets.car`）**、描述文件与证书、Entitlements、ATS、**macOS `.pkg` 组件、安装脚本提示与签名证书** |
+| **HarmonyOS** | `.hap`, `.hap.1`, `.hsp`, `.app` | Stage / FA 应用信息、**自动解析真实应用名**、`.app` 整包与 `.hsp` 共享包、API 等级、设备类型、权限分级、原生库与图标 |
+| **Linux / 越狱插件** | `.deb` | 包信息、依赖关系与安装脚本提示；**自动识别 iOS 越狱插件（注入目标与动态库信息）** |
+| **Windows / 包** | `.msix`, `.appx`, `.msixbundle`, `.appxbundle`, `.nupkg`, `.snupkg` | 应用/包名、发布者、版本、架构、系统要求、权限能力、体积构成与图标 |
+| **主机游戏包** | `.pkg` (PS3/PS4/PS5)、`.exfat`、`.ffpfsc`、`.nsp`、`.xci`、`.xex`、STFS (`CON`/`LIVE`/`PIRS`)、主机 `.iso` (PS2/PS3/Xbox 360)、解包目录 (PS5 / PS3 / Wii U NUS / Xbox 360 GOD) | **自动区分 macOS 与 PlayStation `.pkg`（不影响普通系统 `.iso`）**、**双栏封面视图（概览 / 文件 / 图集 / 奖杯 / 参数）**、PS4/PS5 奖杯列表与图标解析、支持 PS5 压缩镜像 (`.ffpfsc`)、Switch `.nsp`/`.xci`（可导入自备 `prod.keys` 解析封面与标题）、导出分享卡片图、批量重命名与撤销 |
 
 ## v0.4.0 新特性亮点
 
-- **主机游戏全格式深度预览**：纯 Rust 离线支持 PS5/PS4/PS3/PS2、Nintendo Switch、Wii U NUS 与 Xbox 360 安装包/光盘镜像/解包目录；提供氛围封面双栏布局、奖杯解密列表、内嵌图集画廊与离线 1200×630 分享卡片 PNG 导出，且自动按文件头魔数区分 macOS 与 PlayStation `.pkg`（普通非游戏 `.iso` 自动回退系统默认处理）。
-- **Linux 全栈支持（零 GTK/WebKit 依赖）**：纯 Rust 单二进制 `applook-linux`，同时提供 freedesktop 缩略图生成器（Nautilus / Dolphin / Thunar / Nemo / RustyFiles）与零白闪本地回环预览工作台（支持同目录 `←`/`→` 切换、双包 Diff、规范重命名/撤销与导出），并提供 `x86_64` 与 `arm64` 免 root 一键安装脚本。
-- **规范批量重命名与一键撤销**：macOS 宿主 App 新增 **「批量重命名文件夹」** 图形工作台，Linux 工作台与 CLI 同步支持 `--batch-rename` / `--revert`，自动写入 JSONL 回滚日志随时还原。
-- **内置版本检查与自动下载更新（macOS &amp; Windows）**：自动按频控检测 GitHub Releases 新版，展示更新日志、自动对接 `SHA256SUMS.txt` 校验并一键下载安装重启。
-- **跨端视觉与流畅度打磨**：macOS 双 WebView 离屏无缝切换彻底消除白闪与底部留白；Windows 彻底修复高 DPI 下 Android 架构（如 `x86`）与 SDK 标签圆角被截成倒角的问题。
-- **双端独立桌面 App、Diff 与 14 国语言**：macOS 与 Windows (`AppLook.exe`) 独立桌面端均支持双包 Diff 对比、一键 `ADB 安装`、导出 PNG/Markdown/JSON 与 14 国语言。完整版本历史见 [CHANGELOG.md](CHANGELOG.md)。
+- **主机游戏全格式预览**：离线支持 PS5/PS4/PS3/PS2、Nintendo Switch、Wii U 与 Xbox 360 安装包、光盘镜像和游戏目录；提供双栏封面视图、奖杯与图集查看、导出分享卡片图，并自动区分 macOS 与 PlayStation `.pkg`（普通非游戏 `.iso` 保持系统默认打开方式）。
+- **Linux 完整支持**：单一独立可执行文件 `applook-linux`（无需安装额外桌面库），同时提供文件管理器缩略图（Nautilus / Dolphin / Thunar / Nemo / RustyFiles）与轻量预览窗口（支持 `←`/`→` 切换同目录文件、对比、重命名/撤销与导出），提供 `x86_64` 与 `arm64` 免 root 一键安装脚本。
+- **批量重命名与撤销**：macOS 应用内置「批量重命名」窗口，Linux 预览窗与 CLI 同步支持 `--batch-rename` / `--revert`，自动保存日志，随时一键还原。
+- **自动检查更新（macOS &amp; Windows）**：定期检查 GitHub Releases 新版本，支持查看更新日志、校验文件完整性并一键更新重启。
+- **视觉与流畅度优化**：消除 macOS 切换预览时的闪白与底部留白；修复 Windows 高分屏下标签圆角显示异常。
+- **独立桌面端、双包对比与 14 国语言**：macOS 与 Windows (`AppLook.exe`) 独立桌面端均支持双包对比、一键 `ADB 安装`、导出 PNG/Markdown/JSON 与 14 国语言。完整记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ---
 
@@ -76,14 +76,14 @@
 ```text
 applook/
 ├── crates/
-│   ├── applook-core/          # 纯 Rust 核心引擎（AXML / ARSC / Protobuf / Vector SVG / Assets.car / XAR / DEB / APK SigBlock / RestoolV2 / 主机游戏）+ Diff + 跨平台缩略图渲染 + HTML/MD 渲染 + C FFI
-│   ├── applook-cli/           # 命令行工具（摘要、JSON、HTML、Markdown 报告、PNG 图标、--diff 双包对比、--batch-rename）
-│   ├── applook-linux/         # 纯 Rust Linux freedesktop 缩略图生成器 + 零依赖本地回环交互预览工作台
-│   └── applook-win-thumb/     # 纯 Rust Windows Shell IThumbnailProvider COM 缩略图扩展（圆角真图标 + 格式角标）
-├── linux/                     # freedesktop 共享 MIME 定义、.thumbnailer 缩略图器、.desktop 入口与 KDE Dolphin 右键菜单
-├── macos/                     # macOS 宿主 App（Diff、导出、ADB 安装、批量重命名）+ 现代 .appex 扩展（QLPreview + QLThumbnail）
-├── windows/                   # Windows 独立桌面程序（AppLook.exe：Diff、导出、ADB 安装、集成诊断）+ QL-Win/QuickLook 插件（.qlplugin）
-└── .github/workflows/         # 三端 CI 自动构建发布（macOS / Windows / Linux）+ 每周自动同步 LibChecker-Rules PR
+│   ├── applook-core/          # 纯 Rust 核心解析引擎（移动包 / 桌面包 / 主机游戏包）+ 对比 + 缩略图渲染 + HTML/MD 导出 + C FFI
+│   ├── applook-cli/           # 命令行工具（摘要、JSON、HTML、Markdown 报告、图标导出、--diff、--batch-rename）
+│   ├── applook-linux/         # Linux 缩略图生成器 + 轻量预览窗口
+│   └── applook-win-thumb/     # Windows 文件管理器缩略图扩展（圆角图标 + 格式角标）
+├── linux/                     # Linux 文件类型定义、缩略图配置、桌面入口与 KDE Dolphin 右键菜单
+├── macos/                     # macOS 桌面应用 + Quick Look 预览与缩略图扩展
+├── windows/                   # Windows 桌面应用（AppLook.exe）+ QL-Win/QuickLook 插件（.qlplugin）
+└── .github/workflows/         # 三端自动构建发布（macOS / Windows / Linux）+ 规则库定期同步
 ```
 
 ---
@@ -100,8 +100,8 @@ RustyFiles macOS 版按 <kbd>空格</kbd> 直接调用系统原生 `QLPreviewPan
 curl -fsSL https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-macos.sh | bash
 ```
 
-> 自动从 GitHub Releases 下载最新通用版、安装到 `/Applications/AppLook.app`、自动清除 `com.apple.quarantine` 隔离属性、注册并启用 `QLPreview` 与 `QLThumbnail` 双扩展并刷新缩略图缓存。  
-> 如已手动下载本地 `.dmg` / `.zip`，也可离线一键安装：`bash scripts/install-macos.sh --file ~/Downloads/AppLook-macOS-universal.dmg`
+> 自动下载最新通用版安装至 `/Applications/AppLook.app`，解除系统安全隔离、启用 Quick Look 预览与缩略图扩展并刷新缓存。  
+> 也可对已下载的本地 `.dmg` / `.zip` 离线安装：`bash scripts/install-macos.sh --file ~/Downloads/AppLook-macOS-universal.dmg`
 
 #### 方式二：DMG 镜像可视化安装
 
@@ -140,7 +140,7 @@ Windows 版同时提供 **独立桌面程序 `AppLook.exe`**（开始菜单直�
 irm https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-windows.ps1 | iex
 ```
 
-> 自动检测并引导通过 `winget` 安装 `QL-Win/QuickLook`、自动安装 **AppLook 独立桌面程序（写入开始菜单）**、最新版 `QuickLook.Plugin.AppLook.qlplugin` 以及免管理员 **Windows 资源管理器 / RustyFiles 缩略图扩展**（已内置 `ExecutionPolicy Bypass`，默认策略下也能直接注册；即使在管理员终端运行也会自动降权启动 QuickLook，避免 RustyFiles 管道被拦截）。
+> 自动检测并安装 `QL-Win/QuickLook`、**AppLook 桌面端（写入开始菜单）**、QuickLook 插件及文件缩略图扩展（无需管理员权限；避免因提权导致与 RustyFiles 通信异常）。
 > 可按需附加参数：`-SkipDesktopApp`、`-SkipThumbnails`、`-EnableRustyFilesQuickLook`。
 
 #### 方式二：手动安装或从源码构建
@@ -151,13 +151,13 @@ irm https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-windows
    ```
 2. 确保已以 **普通用户权限** 运行 [QL-Win/QuickLook](https://github.com/QL-Win/QuickLook)。
 3. 选中 `QuickLook.Plugin.AppLook.qlplugin`，按 <kbd>空格</kbd> 点击 **Install** 并重启 QuickLook。
-4. 在 **RustyFiles** 中打开 **设置 › DirectLook › Space opens QuickLook**（或在 `AppLook` 独立程序的 **「Windows 集成与诊断…」** 中一键检测与开启）即可生效。
+4. 在 **RustyFiles** 中打开 **设置 › DirectLook › Space opens QuickLook**（或在 `AppLook` 桌面端的 **「集成设置…」** 中一键检测与开启）即可生效。
 
 ---
 
 ### Linux（适配 GNOME / KDE / XFCE / Cinnamon 与 RustyFiles）
 
-Linux 版采用零 GTK/WebKit 系统依赖的纯 Rust 单二进制设计（`applook-linux`），同时兼具标准 **freedesktop 缩略图生成器**（`applook-thumbnailer`）与轻量**本地回环桌面预览工作台**（支持同目录 `←`/`→` 零闪烁切换、双包 Diff、规范重命名与一键撤销、PNG/Markdown/JSON 导出及 GitHub 新版检测）。
+Linux 版采用单文件独立运行设计（`applook-linux`，无需安装额外桌面库），同时提供**文件管理器缩略图**与**轻量预览窗口**（支持 `←`/`→` 切换同目录文件、双包对比、重命名与撤销、导出及检查更新）。
 
 #### 方式一：免 root 一键安装（推荐，`x86_64` 与 `arm64`）
 
@@ -165,7 +165,7 @@ Linux 版采用零 GTK/WebKit 系统依赖的纯 Rust 单二进制设计（`appl
 curl -fsSL https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-linux.sh | bash
 ```
 
-> 自动免 `sudo` 安装至 `~/.local/bin` 与 `~/.local/share`：自动注册共享 MIME 类型（包含 PlayStation `.pkg`、`.ffpfsc`、Switch `.nsp`/`.xci` 与 Xbox 360 无扩展名 STFS 文件头魔数识别）、freedesktop 缩略图器、文件管理器「打开方式」与 KDE Dolphin 右键菜单；普通非游戏 `.iso` 会自动跳过并回退系统默认图标。
+> 无需 `sudo`，自动安装至 `~/.local/bin` 与 `~/.local/share`：注册文件类型识别（支持 PlayStation / Switch / Xbox 360 等格式，自动跳过普通 `.iso`）、文件管理器缩略图、「打开方式」及 KDE Dolphin 右键菜单。
 
 #### 方式二：从源码编译安装或卸载
 

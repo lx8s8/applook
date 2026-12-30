@@ -952,8 +952,9 @@ pub fn render_package_html_localized(
     }
     html.push_str("</table></section>");
 
-    html.push_str("<footer class=\"footer\">AppLook v");
+    html.push_str("<footer class=\"footer\"><a class=\"footer-link\" href=\"https://github.com/lx8s8/applook\" target=\"_blank\" rel=\"noopener\">AppLook v");
     html.push_str(env!("CARGO_PKG_VERSION"));
+    html.push_str("</a>");
     if let Some(rv) = &info.rules_version {
         html.push_str(" · ");
         html.push_str(&escape_html(rv));
@@ -1551,6 +1552,8 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
 .status-expiring { color: var(--expiring); }
 .status-expired { color: var(--expired); }
 .footer { text-align: center; font-size: 11px; color: var(--muted); padding: 4px 0 8px; }
+.footer-link { color: inherit; text-decoration: none; }
+.footer-link:hover { text-decoration: underline; }
 
 /* 体积构成条（GitHub Language-Bar 风格） */
 .size-bar {

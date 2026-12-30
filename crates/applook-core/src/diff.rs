@@ -387,9 +387,9 @@ pub fn render_diff_html(diff: &PackageDiff, custom_css: Option<&str>, lang: Lang
         h.push_str("<section class=\"alert\">");
         if diff.signing_changed {
             h.push_str(if zh {
-                "<div>⚠ 检测到签名证书指纹发生变化！覆盖安装将会失败，请确认发布密钥是否一致。</div>"
+                "<div>⚠ 签名证书已变化，覆盖安装可能会失败。</div>"
             } else {
-                "<div>⚠ Signing certificate fingerprint changed! In-place upgrade will fail unless intended.</div>"
+                "<div>⚠ Signing certificate changed; in-place upgrade may fail.</div>"
             });
         }
         if diff.package_id_changed {
@@ -526,7 +526,7 @@ pub fn render_diff_html(diff: &PackageDiff, custom_css: Option<&str>, lang: Lang
         h.push_str("<section class=\"card\"><h2>");
         h.push_str(&format!(
             "{} (+{} / -{})",
-            if zh { "Exported 导出组件变化" } else { "Exported Components Diff" },
+            if zh { "导出组件 (Exported) 变化" } else { "Exported Components Diff" },
             diff.exported_added.len(),
             diff.exported_removed.len()
         ));
@@ -561,7 +561,7 @@ pub fn render_diff_html(diff: &PackageDiff, custom_css: Option<&str>, lang: Lang
     }
 
     h.push_str(&format!(
-        "<footer class=\"footer\">AppLook v{} · Diff Report</footer></main></body></html>",
+        "<footer class=\"footer\"><a class=\"footer-link\" href=\"https://github.com/lx8s8/applook\" target=\"_blank\" rel=\"noopener\">AppLook v{}</a> · Diff Report</footer></main></body></html>",
         env!("CARGO_PKG_VERSION")
     ));
     h
@@ -883,4 +883,6 @@ h2 { margin: 0 0 10px; font-size: 12px; color: var(--muted); text-transform: upp
 .tag-med { background: #d97706; color: #fff; padding: 0 5px; border-radius: 4px; font-size: 10px; font-weight: 700; }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; }
 .footer { text-align: center; font-size: 11px; color: var(--muted); padding: 4px 0 8px; }
+.footer-link { color: inherit; text-decoration: none; }
+.footer-link:hover { text-decoration: underline; }
 "#;

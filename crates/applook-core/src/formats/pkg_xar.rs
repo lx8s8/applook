@@ -40,7 +40,7 @@ pub fn inspect_pkg_file(path: &Path, info: &mut PackageInfo) {
     let mut hdr = [0u8; 28];
     if file.read_exact(&mut hdr).is_err() || &hdr[0..4] != b"xar!" {
         info.warnings
-            .push("非标准扁平 XAR PKG 格式（可能为旧式 Bundle PKG）".to_string());
+            .push("非标准 macOS PKG 格式（可能为旧版包格式）".to_string());
         return;
     }
     let header_size = u16::from_be_bytes([hdr[4], hdr[5]]) as u64;
@@ -48,7 +48,7 @@ pub fn inspect_pkg_file(path: &Path, info: &mut PackageInfo) {
     let toc_uncomp_len = u64::from_be_bytes(hdr[16..24].try_into().unwrap_or([0; 8]));
 
     if header_size < 28 || toc_comp_len == 0 || toc_uncomp_len as usize > MAX_TOC_BYTES {
-        info.warnings.push("PKG XAR TOC 头长度异常".to_string());
+        info.warnings.push("PKG 文件结构异常".to_string());
         return;
     }
 
@@ -58,7 +58,7 @@ pub fn inspect_pkg_file(path: &Path, info: &mut PackageInfo) {
     }
     let mut toc_comp = vec![0u8; toc_comp_len as usize];
     if file.read_exact(&mut toc_comp).is_err() {
-        info.warnings.push("读取 XAR TOC 失败".to_string());
+        info.warnings.push("读取 PKG 目录信息失败".to_string());
         return;
     }
     let mut toc_xml_bytes = Vec::with_capacity(toc_uncomp_len as usize);
@@ -67,7 +67,7 @@ pub fn inspect_pkg_file(path: &Path, info: &mut PackageInfo) {
         .read_to_end(&mut toc_xml_bytes)
         .is_err()
     {
-        info.warnings.push("解压 XAR TOC XML 失败".to_string());
+        info.warnings.push("解压 PKG 目录信息失败".to_string());
         return;
     }
     let heap_start = header_size + toc_comp_len;
@@ -75,7 +75,7 @@ pub fn inspect_pkg_file(path: &Path, info: &mut PackageInfo) {
         return;
     };
     let Ok(doc) = Document::parse(toc_xml) else {
-        info.warnings.push("解析 XAR TOC XML 失败".to_string());
+        info.warnings.push("解析 PKG 目录信息失败".to_string());
         return;
     };
 

@@ -49,7 +49,7 @@
 | **HarmonyOS** | `.hap`, `.hap.1`, `.hsp`, `.app` | Метаданные Stage/FA, **реальное имя из `resources.index` (RestoolV2)**, `.app`/`.hsp`, разрешения, ELF `.so` и иконка |
 | **Linux / iOS Tweak** | `.deb` | Парсер `ar`+`tar` (`gz`/`xz`/`zst`) на чистом Rust, `control`, **обнаружение Jailbreak-твиков (`MobileSubstrate` и Rootless `/var/jb`)** |
 | **Windows / Пакеты** | `.msix`, `.appx`, `.msixbundle`, `.appxbundle`, `.nupkg`, `.snupkg` | Имя, издатель, версия, архитектуры, целевая ОС, Capabilities, разбивка и логотип |
-| **Консольные игры** | `.pkg` (PS3/PS4/PS5), `.exfat`, `.ffpfsc`, `.nsp`, `.xci`, `.xex`, STFS (`CON`/`LIVE`/`PIRS`), игровые `.iso` (PS2/PS3/Xbox 360), распакованные папки (PS5 / PS3 / Wii U NUS / Xbox 360 GOD) | **Распознавание `.pkg` и `.iso` по magic-байтам** (обычные ISO ОС не затрагиваются), **двухколоночный вид + 5 вкладок (Info / Files / Images / Trophies / Details)**, расшифровка трофеев PS4/PS5 (ESFM), Switch `.nsp`/`.xci` (`prod.keys`), карточка PNG 1200×630 и пакетное переименование |
+| **Консольные игры** | `.pkg` (PS3/PS4/PS5), `.exfat`, `.ffpfsc`, `.nsp`, `.xci`, `.xex`, STFS (`CON`/`LIVE`/`PIRS`), игровые `.iso` (PS2/PS3/Xbox 360), распакованные папки (PS5 / PS3 / Wii U NUS / Xbox 360 GOD) | **Автоматическое распознавание `.pkg` (macOS и PlayStation)** (обычные ISO ОС не затрагиваются), **двухколоночный вид + 5 вкладок (Info / Files / Images / Trophies / Details)**, трофеи и иконки PS4/PS5, Switch `.nsp`/`.xci` (`prod.keys`), карточка PNG и пакетное переименование |
 
 ## Главное в v0.4.0
 

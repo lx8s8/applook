@@ -588,6 +588,7 @@ namespace QuickLook.Plugin.AppLook
             );
             assocBtn.Click += (_, _) => new FileAssociationDialog().ShowDialog();
             topActions.Children.Add(assocBtn);
+            topActions.Children.Add(BuildAboutButton());
             DockPanel.SetDock(topActions, Dock.Right);
             topBar.Children.Add(topActions);
 
@@ -1247,6 +1248,133 @@ namespace QuickLook.Plugin.AppLook
                 });
             };
             return btn;
+        }
+
+        private Button BuildAboutButton()
+        {
+            var s = L10n.Current;
+            var btn = CreateRoundedButton(
+                new TextBlock { Text = s.BtnAbout, FontSize = 11, Foreground = _textBrush },
+                cornerRadius: 7,
+                bg: _pillBrush,
+                border: _borderBrush,
+                padding: new Thickness(9, 3, 9, 3),
+                margin: new Thickness(6, 0, 0, 0)
+            );
+            btn.Click += (_, _) => ShowAboutDialog();
+            return btn;
+        }
+
+        private void ShowAboutDialog()
+        {
+            const string repoUrl = "https://github.com/lx8s8/applook";
+            var s = L10n.Current;
+
+            var dlg = new Window
+            {
+                Title = s.AboutTitle,
+                Width = 350,
+                SizeToContent = SizeToContent.Height,
+                ResizeMode = ResizeMode.NoResize,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Background = _bgBrush,
+                Foreground = _textBrush,
+                FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI")
+            };
+            var owner = Window.GetWindow(this);
+            if (owner != null) dlg.Owner = owner;
+
+            var card = new Border
+            {
+                Background = _cardBrush,
+                BorderBrush = _borderBrush,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(20, 18, 20, 16),
+                Margin = new Thickness(14)
+            };
+
+            var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+            stack.Children.Add(new TextBlock
+            {
+                Text = "AppLook",
+                FontSize = 17,
+                FontWeight = FontWeights.Bold,
+                Foreground = _textBrush,
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+            stack.Children.Add(new TextBlock
+            {
+                Text = $"v{UpdateManager.CurrentVersion} · MIT License",
+                FontSize = 12,
+                Foreground = _mutedBrush,
+                Margin = new Thickness(0, 4, 0, 8),
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+            stack.Children.Add(new TextBlock
+            {
+                Text = s.AboutSubtitle,
+                FontSize = 12.5,
+                Foreground = _mutedBrush,
+                TextWrapping = TextWrapping.Wrap,
+                TextAlignment = TextAlignment.Center,
+                Margin = new Thickness(0, 0, 0, 10)
+            });
+
+            var linkBtn = new Button
+            {
+                Content = "github.com/lx8s8/applook",
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Foreground = _techBrush,
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 12,
+                Cursor = Cursors.Hand,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 0, 0, 14)
+            };
+            linkBtn.Click += (_, _) =>
+            {
+                try { Process.Start(new ProcessStartInfo(repoUrl) { UseShellExecute = true }); } catch { }
+            };
+            stack.Children.Add(linkBtn);
+
+            var btnRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+            var accentBg = BrushFromHex("#2563EB");
+            var accentHover = BrushFromHex("#1D4ED8");
+            var ghBtn = CreateRoundedButton(
+                new TextBlock { Text = s.AboutOpenGitHub, Foreground = Brushes.White, FontSize = 12, FontWeight = FontWeights.SemiBold },
+                cornerRadius: 7,
+                bg: accentBg,
+                border: accentBg,
+                padding: new Thickness(12, 5, 12, 5),
+                margin: new Thickness(0, 0, 8, 0),
+                hoverBg: accentHover
+            );
+            ghBtn.IsDefault = true;
+            ghBtn.Click += (_, _) =>
+            {
+                try { Process.Start(new ProcessStartInfo(repoUrl) { UseShellExecute = true }); } catch { }
+            };
+
+            var closeBtn = CreateRoundedButton(
+                new TextBlock { Text = s.Close, Foreground = _textBrush, FontSize = 12 },
+                cornerRadius: 7,
+                bg: _pillBrush,
+                border: _borderBrush,
+                padding: new Thickness(12, 5, 12, 5),
+                margin: new Thickness(0)
+            );
+            closeBtn.IsCancel = true;
+            closeBtn.Click += (_, _) => dlg.Close();
+
+            btnRow.Children.Add(ghBtn);
+            btnRow.Children.Add(closeBtn);
+            stack.Children.Add(btnRow);
+
+            card.Child = stack;
+            dlg.Content = card;
+            dlg.ShowDialog();
         }
 
         private static int AbiSortRank(string abi) => abi switch

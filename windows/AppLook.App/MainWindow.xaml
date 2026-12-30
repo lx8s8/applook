@@ -26,7 +26,8 @@
                     <Button x:Name="BtnExport" Click="OnExportClick" IsEnabled="False" Margin="0,0,7,0" Padding="11,5,11,5" Cursor="Hand" />
                     <Button x:Name="BtnAdb" Click="OnAdbInstallClick" Visibility="Collapsed" Margin="0,0,7,0" Padding="11,5,11,5" Cursor="Hand" />
                     <Button x:Name="BtnAssoc" Click="OnFileAssocClick" Margin="0,0,7,0" Padding="11,5,11,5" Cursor="Hand" />
-                    <Button x:Name="BtnIntegration" Click="OnIntegrationClick" Margin="0,0,10,0" Padding="11,5,11,5" Cursor="Hand" />
+                    <Button x:Name="BtnIntegration" Click="OnIntegrationClick" Margin="0,0,7,0" Padding="11,5,11,5" Cursor="Hand" />
+                    <Button x:Name="BtnAbout" Click="OnAboutClick" Margin="0,0,10,0" Padding="11,5,11,5" Cursor="Hand" />
                 </WrapPanel>
 
                 <TextBlock x:Name="StatusText"

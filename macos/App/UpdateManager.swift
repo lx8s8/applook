@@ -138,7 +138,7 @@ final class UpdateManager: NSObject, URLSessionDownloadDelegate {
             let n = $0.name.lowercased()
             return n.contains("macos") && n.hasSuffix(".zip")
         }) else {
-            onError(isZh ? "该版本未找到 macOS 通用压缩包资产。" : "macOS universal zip asset not found in this release.")
+            onError(isZh ? "未找到 macOS 更新包。" : "macOS update archive not found in this release.")
             return
         }
 
@@ -159,7 +159,7 @@ final class UpdateManager: NSObject, URLSessionDownloadDelegate {
             var expectedSha256: String?
             if let shaAsset {
                 DispatchQueue.main.async {
-                    onStatus(isZh ? "正在获取 SHA-256 校验清单…" : "Fetching SHA256SUMS.txt…")
+                    onStatus(isZh ? "正在获取校验信息…" : "Fetching checksums…")
                 }
                 if let shaText = try? String(contentsOf: shaAsset.downloadURL, encoding: .utf8) {
                     expectedSha256 = Self.extractExpectedSha256(from: shaText, assetName: zipAsset.name)
@@ -181,14 +181,14 @@ final class UpdateManager: NSObject, URLSessionDownloadDelegate {
                         // 3. 严格校验 SHA-256
                         if let expected = expectedSha256 {
                             DispatchQueue.main.async {
-                                onStatus(isZh ? "正在校验安装包 SHA-256 指纹…" : "Verifying SHA-256 checksum…")
+                                onStatus(isZh ? "正在校验安装包完整性…" : "Verifying checksum…")
                             }
                             guard let actual = Self.computeFileSHA256(url: zipURL),
                                   actual.caseInsensitiveCompare(expected) == .orderedSame
                             else {
                                 try? FileManager.default.removeItem(at: tmpDir)
                                 DispatchQueue.main.async {
-                                    onError(isZh ? "安装包 SHA-256 校验失败，已中止更新以保障安全。" : "SHA-256 verification failed. Update aborted.")
+                                    onError(isZh ? "安装包完整性校验失败，已中止更新。" : "Checksum verification failed. Update aborted.")
                                 }
                                 return
                             }
@@ -541,8 +541,8 @@ final class UpdateWindowController: NSWindowController {
         statusLabel.font = .systemFont(ofSize: 12)
         statusLabel.textColor = .secondaryLabelColor
         statusLabel.stringValue = isZh
-            ? "将自动下载通用包、校验 SHA-256、重注册 Quick Look 扩展并重启。"
-            : "Downloads universal archive, verifies SHA-256, re-registers Quick Look extensions, and relaunches."
+            ? "将自动下载安装包、校验完整性并重启应用。"
+            : "Downloads update, verifies integrity, and relaunches automatically."
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
 
         let btnRow = NSStackView()

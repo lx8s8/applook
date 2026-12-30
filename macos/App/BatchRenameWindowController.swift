@@ -229,7 +229,7 @@ final class BatchRenameWindowController: NSWindowController, NSTableViewDataSour
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
-        panel.message = isZh ? "选择要批量规范重命名的文件夹" : "Choose a folder to batch rename packages"
+        panel.message = isZh ? "选择要批量重命名的文件夹" : "Choose a folder to batch rename packages"
         if panel.runModal() == .OK, let dir = panel.url {
             selectedDirURL = dir
             folderField.stringValue = dir.path
@@ -253,7 +253,7 @@ final class BatchRenameWindowController: NSWindowController, NSTableViewDataSour
         let pat = patternField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         scanBtn.isEnabled = false
         applyBtn.isEnabled = false
-        summaryLabel.stringValue = isZh ? "正在扫描并解析包元数据…" : "Scanning packages..."
+        summaryLabel.stringValue = isZh ? "正在扫描文件…" : "Scanning packages..."
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let resp = AppLookBridge.planBatchRename(
@@ -334,7 +334,7 @@ final class BatchRenameWindowController: NSWindowController, NSTableViewDataSour
                     : "Renamed \(resp.applied) file(s)"
                 if let lp = resp.log_path {
                     alert.informativeText = self.isZh
-                        ? "已自动写入回滚日志：\n\(lp)\n可随时点击「从日志撤销…」还原。"
+                        ? "已保存撤销日志：\n\(lp)\n可随时通过「从日志撤销…」还原。"
                         : "Revert log saved to:\n\(lp)\nUse \"Revert from Log…\" anytime to undo."
                 }
                 alert.runModal()
@@ -353,7 +353,7 @@ final class BatchRenameWindowController: NSWindowController, NSTableViewDataSour
             panel.directoryURL = dir
         }
         panel.message = isZh
-            ? "选择 applook_rename_*.log 回滚日志以还原原始文件名"
+            ? "选择重命名日志文件 (applook_rename_*.log) 以还原"
             : "Select an applook_rename_*.log file to revert renamed packages"
         guard panel.runModal() == .OK, let logURL = panel.url else { return }
 
@@ -389,7 +389,7 @@ final class BatchRenameWindowController: NSWindowController, NSTableViewDataSour
                 : (isZh ? "未扫描到受支持的应用包或游戏包" : "No supported packages found")
         } else {
             summaryLabel.stringValue = isZh
-                ? "共 \(total) 项 · 可规范改名 \(changed) 项 · 已勾选 \(checked) 项"
+                ? "共 \(total) 项 · 可改名 \(changed) 项 · 已选 \(checked) 项"
                 : "\(total) scanned · \(changed) renameable · \(checked) selected"
         }
     }
@@ -426,7 +426,7 @@ final class BatchRenameWindowController: NSWindowController, NSTableViewDataSour
                 cell.stringValue = isZh ? "待重命名" : "Rename"
                 cell.textColor = .systemBlue
             } else {
-                cell.stringValue = isZh ? "已规范" : "OK"
+                cell.stringValue = isZh ? "无需修改" : "OK"
                 cell.textColor = .secondaryLabelColor
             }
         case "orig":

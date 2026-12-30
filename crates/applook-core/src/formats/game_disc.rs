@@ -272,7 +272,7 @@ pub fn inspect_ps5_ffpfsc(path: &Path, info: &mut PackageInfo) {
         return;
     };
     let Some(mut pfsc) = PfscStream::open(file, info.file_size) else {
-        info.warnings.push("未找到有效的 PFSC 压缩头（可能为非标准或加密 PFS 容器）".to_string());
+        info.warnings.push("无法解析 .ffpfsc 镜像（可能为非标准或加密格式）".to_string());
         return;
     };
     let uncomp_sz = pfsc.uncompressed_size;
@@ -420,7 +420,7 @@ pub fn inspect_ps2_iso(path: &Path, info: &mut PackageInfo) {
         return;
     };
     let Some(pvd) = read_iso_pvd(&mut f) else {
-        info.warnings.push("无效的 ISO9660 主卷描述符".to_string());
+        info.warnings.push("无法读取 ISO 光盘信息".to_string());
         return;
     };
     let entries = list_iso_dir(&mut f, pvd.root_lba, pvd.root_size, info.file_size, "", 4);
@@ -515,7 +515,7 @@ pub fn inspect_ps3_iso(path: &Path, info: &mut PackageInfo) {
         return;
     };
     let Some(pvd) = read_iso_pvd(&mut f) else {
-        info.warnings.push("无效的 ISO9660 主卷描述符".to_string());
+        info.warnings.push("无法读取 ISO 光盘信息".to_string());
         return;
     };
     let entries = list_iso_dir(&mut f, pvd.root_lba, pvd.root_size, info.file_size, "", 4);
@@ -603,7 +603,7 @@ pub fn inspect_xbox360_iso(path: &Path, info: &mut PackageInfo) {
         return;
     };
     let Some(base) = find_xdvdfs_base(&mut f, info.file_size) else {
-        info.warnings.push("未找到 XDVDFS 卷描述符".to_string());
+        info.warnings.push("无法读取 Xbox 360 光盘信息".to_string());
         return;
     };
     let Some(sec) = read_exact_at(&mut f, base + 32 * ISO_SECTOR, 0x20) else {
@@ -881,7 +881,7 @@ pub fn inspect_wiiu_folder(path: &Path, info: &mut PackageInfo) {
 /// 解析 Xbox 360 GOD 目录（`00007000/<STFS>` + `<STFS>.data/Data0000...`）
 pub fn inspect_xbox360_god_folder(path: &Path, info: &mut PackageInfo) {
     let Some(hdr_file) = find_x360_god_header(path) else {
-        info.warnings.push("未找到 Xbox 360 GOD STFS 头".to_string());
+        info.warnings.push("未找到有效的 Xbox 360 游戏文件".to_string());
         return;
     };
     super::game_xbox::inspect_xbox360_file(&hdr_file, info);

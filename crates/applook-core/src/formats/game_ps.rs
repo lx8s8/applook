@@ -90,7 +90,7 @@ pub fn inspect_ps4_or_ps5_pkg(path: &Path, info: &mut PackageInfo) {
     let mut head = [0u8; 256];
     let nread = file.read(&mut head).unwrap_or(0);
     if nread < 0x80 {
-        info.warnings.push("PKG 文件头长度不足".to_string());
+        info.warnings.push("PKG 文件不完整".to_string());
         return;
     }
 
@@ -169,7 +169,7 @@ pub fn inspect_ps4_or_ps5_pkg(path: &Path, info: &mut PackageInfo) {
         return;
     }
 
-    info.warnings.push("未识别的 PlayStation PKG 容器头".to_string());
+    info.warnings.push("无法识别的 PlayStation PKG 格式".to_string());
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -514,7 +514,7 @@ pub fn inspect_ps3_pkg(path: &Path, info: &mut PackageInfo) {
     };
     let mut hdr = [0u8; 128];
     if file.read_exact(&mut hdr).is_err() || &hdr[0..4] != PS3_MAGIC {
-        info.warnings.push("无效的 PS3 PKG 文件头".to_string());
+        info.warnings.push("无效的 PS3 PKG 文件".to_string());
         return;
     }
 
@@ -550,7 +550,7 @@ pub fn inspect_ps3_pkg(path: &Path, info: &mut PackageInfo) {
     };
 
     if pkg_type != 1 {
-        info.warnings.push(format!("非标准 PS3 NPDRM 类型 ({pkg_type:#x})"));
+        info.warnings.push(format!("未知的 PS3 PKG 类型 ({pkg_type:#x})"));
     }
 
     // 解密文件条目表（每条 32 字节：name_off u32, name_size u32, file_off u64, file_size u64, flags u32, pad u32）

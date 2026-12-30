@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     private var associationWC: FileAssociationWindowController?
     private var batchRenameWC: BatchRenameWindowController?
     private var updateWC: UpdateWindowController?
+    private var aboutWC: AboutWindowController?
     private var latestRelease: ReleaseInfo?
     private var lastRenamePair: (from: URL, to: URL)?
     private var pendingOpenURLs: [URL] = []
@@ -141,6 +142,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let appMenuItem = NSMenuItem()
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu()
+        appMenu.addItem(
+            withTitle: s.menuAbout,
+            action: #selector(openAboutWindow),
+            keyEquivalent: ""
+        )
+        appMenu.addItem(
+            withTitle: s.menuGitHub,
+            action: #selector(openGitHubRepo),
+            keyEquivalent: ""
+        )
+        appMenu.addItem(.separator())
         appMenu.addItem(
             withTitle: s.menuFileAssoc,
             action: #selector(openFileAssociations),
@@ -289,6 +301,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         )
         updateBtn.bezelStyle = .rounded
 
+        let aboutBtn = NSButton(
+            title: s.btnAbout,
+            target: self,
+            action: #selector(openAboutWindow)
+        )
+        aboutBtn.bezelStyle = .rounded
+
         statusLabel = NSTextField(labelWithString: s.statusIdle)
         statusLabel.textColor = .secondaryLabelColor
         statusLabel.lineBreakMode = .byTruncatingMiddle
@@ -303,6 +322,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         toolbar.addArrangedSubview(assocBtn)
         toolbar.addArrangedSubview(openExtBtn)
         toolbar.addArrangedSubview(updateBtn)
+        toolbar.addArrangedSubview(aboutBtn)
         toolbar.addArrangedSubview(statusLabel)
 
         webView = makeWebView()
@@ -379,7 +399,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             panel.canChooseDirectories = false
             panel.allowsMultipleSelection = false
             panel.message = isZh
-                ? "选择另一个应用包与「\(base.lastPathComponent)」进行 Diff 对比"
+                ? "选择要与「\(base.lastPathComponent)」对比的文件"
                 : "Select a second package to compare against \(base.lastPathComponent)"
             if panel.runModal() == .OK, let target = panel.url {
                 compareFiles(oldURL: base, newURL: target)
@@ -390,7 +410,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             panel.canChooseDirectories = false
             panel.allowsMultipleSelection = true
             panel.message = isZh
-                ? "按住 ⌘ 同时选择两个应用包（旧包 vs 新包）进行对比"
+                ? "按住 ⌘ 选择两个文件进行对比"
                 : "Hold ⌘ and select two packages (Old vs New) to compare"
             if panel.runModal() == .OK, panel.urls.count >= 2 {
                 compareFiles(oldURL: panel.urls[0], newURL: panel.urls[1])
@@ -401,17 +421,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     @objc private func showExportMenu(_ sender: NSButton) {
         let menu = NSMenu()
         menu.addItem(
-            withTitle: isZh ? "导出高清图标 (.png)" : "Export Icon (.png)",
+            withTitle: isZh ? "导出图标 (.png)" : "Export Icon (.png)",
             action: #selector(exportIconPNG),
             keyEquivalent: ""
         )
         menu.addItem(
-            withTitle: isZh ? "导出审计报告 (.md)" : "Export Audit Report (.md)",
+            withTitle: isZh ? "导出报告 (.md)" : "Export Report (.md)",
             action: #selector(exportMarkdownReport),
             keyEquivalent: ""
         )
         menu.addItem(
-            withTitle: isZh ? "导出结构化数据 (.json)" : "Export Raw Data (.json)",
+            withTitle: isZh ? "导出数据 (.json)" : "Export Data (.json)",
             action: #selector(exportJSONReport),
             keyEquivalent: ""
         )
@@ -539,8 +559,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.message = isZh
-            ? "选择你本机导出的 Switch prod.keys（用于离线解密 .nsp / .xci 封面与多语言标题）"
-            : "Select your own Switch prod.keys file (for offline .nsp / .xci title & icon decryption)"
+            ? "选择 Switch prod.keys 文件（用于解析 .nsp / .xci 封面与标题）"
+            : "Select your Switch prod.keys file (for offline .nsp / .xci title & icon parsing)"
         guard panel.runModal() == .OK, let src = panel.url else { return }
 
         let dstDir = FileManager.default.homeDirectoryForCurrentUser
@@ -568,6 +588,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     @objc private func openExtensionSettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.ExtensionsPreferences") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    @objc private func openAboutWindow() {
+        if aboutWC == nil {
+            aboutWC = AboutWindowController()
+        }
+        aboutWC?.showWindow(nil)
+        aboutWC?.window?.center()
+    }
+
+    @objc private func openGitHubRepo() {
+        if let url = URL(string: "https://github.com/lx8s8/applook") {
             NSWorkspace.shared.open(url)
         }
     }
@@ -635,9 +669,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let suggested = AppLookBridge.suggestFilename(for: url) ?? url.lastPathComponent
 
         let alert = NSAlert()
-        alert.messageText = isZh ? "规范重命名安装包 / 游戏包" : "Rename Package"
+        alert.messageText = isZh ? "重命名文件" : "Rename Package"
         alert.informativeText = isZh
-            ? "原文件名：\(url.lastPathComponent)\n可直接采用自动生成的规范名或手动微调："
+            ? "当前名称：\(url.lastPathComponent)\n输入新文件名："
             : "Current: \(url.lastPathComponent)\nReview or customize the new filename:"
         let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 420, height: 24))
         input.stringValue = suggested
@@ -861,5 +895,101 @@ private final class DropContainerView: NSView {
         else { return false }
         onDrop(urls)
         return true
+    }
+}
+
+/// 原生关于弹窗：展示应用信息、版本号并支持一键跳转 GitHub 仓库
+private final class AboutWindowController: NSWindowController {
+    private static let repoURL = URL(string: "https://github.com/lx8s8/applook")!
+
+    init() {
+        let win = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 340, height: 248),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = L10n.s.menuAbout
+        super.init(window: win)
+        buildUI()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func buildUI() {
+        guard let contentView = window?.contentView else { return }
+        let s = L10n.s
+
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .centerX
+        stack.spacing = 8
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        let iconView = NSImageView()
+        iconView.image = NSApp.applicationIconImage
+        iconView.imageScaling = .scaleProportionallyUpOrDown
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        iconView.widthAnchor.constraint(equalToConstant: 64).isActive = true
+        iconView.heightAnchor.constraint(equalToConstant: 64).isActive = true
+
+        let titleLbl = NSTextField(labelWithString: "AppLook")
+        titleLbl.font = .boldSystemFont(ofSize: 17)
+
+        let verLbl = NSTextField(labelWithString: "v\(UpdateManager.shared.currentVersion) · MIT License")
+        verLbl.font = .systemFont(ofSize: 12)
+        verLbl.textColor = .secondaryLabelColor
+
+        let descLbl = NSTextField(labelWithString: s.aboutSubtitle)
+        descLbl.font = .systemFont(ofSize: 12.5)
+        descLbl.textColor = .secondaryLabelColor
+        descLbl.alignment = .center
+
+        let linkBtn = NSButton(title: "github.com/lx8s8/applook", target: self, action: #selector(openGitHub))
+        linkBtn.isBordered = false
+        linkBtn.font = .monospacedSystemFont(ofSize: 11.5, weight: .regular)
+        linkBtn.contentTintColor = .linkColor
+
+        let btnRow = NSStackView()
+        btnRow.orientation = .horizontal
+        btnRow.spacing = 10
+
+        let ghBtn = NSButton(title: s.aboutOpenGitHub, target: self, action: #selector(openGitHub))
+        ghBtn.bezelStyle = .rounded
+        ghBtn.keyEquivalent = "\r"
+
+        let closeBtn = NSButton(title: s.aboutClose, target: self, action: #selector(closeSelf))
+        closeBtn.bezelStyle = .rounded
+        closeBtn.keyEquivalent = "\u{1b}"
+
+        btnRow.addArrangedSubview(ghBtn)
+        btnRow.addArrangedSubview(closeBtn)
+
+        stack.addArrangedSubview(iconView)
+        stack.addArrangedSubview(titleLbl)
+        stack.addArrangedSubview(verLbl)
+        stack.addArrangedSubview(descLbl)
+        stack.addArrangedSubview(linkBtn)
+        stack.setCustomSpacing(14, after: linkBtn)
+        stack.addArrangedSubview(btnRow)
+
+        contentView.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            stack.leadingAnchor.constraint(greaterThanOrEqualTo: contentView.leadingAnchor, constant: 20),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -20),
+        ])
+    }
+
+    @objc private func openGitHub() {
+        NSWorkspace.shared.open(Self.repoURL)
+    }
+
+    @objc private func closeSelf() {
+        close()
     }
 }

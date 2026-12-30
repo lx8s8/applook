@@ -28,7 +28,7 @@ pub fn inspect_deb_file(path: &Path, info: &mut PackageInfo) {
     let mut magic = [0u8; 8];
     if reader.read_exact(&mut magic).is_err() || &magic != b"!<arch>\n" {
         info.warnings
-            .push("无效的 DEB 归档头（缺少 !<arch> 魔数）".to_string());
+            .push("无效的 DEB 文件格式".to_string());
         return;
     }
 

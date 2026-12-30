@@ -49,7 +49,7 @@
 | **HarmonyOS** | `.hap`, `.hap.1`, `.hsp`, `.app` | بيانات Stage/FA واستخراج الاسم الحقيقي عبر `resources.index` (RestoolV2) والأذونات ومكتبات ELF `.so` والأيقونات |
 | **Linux / iOS Tweak** | `.deb` | محلّل `ar`+`tar` (`gz`/`xz`/`zst`) بلغة Rust خالصة، وبيانات `control`، وكشف أدوات Jailbreak (`MobileSubstrate` وRootless `/var/jb`) |
 | **Windows / الحزم** | `.msix`, `.appx`, `.msixbundle`, `.appxbundle`, `.nupkg`, `.snupkg` | الاسم والناشر والإصدار والمعماريات والقدرات وتوزيع الحجم والشعار |
-| **ألعاب الأجهزة المنزلية** | `.pkg` (PS3/PS4/PS5), `.exfat`, `.ffpfsc`, `.nsp`, `.xci`, `.xex`, STFS (`CON`/`LIVE`/`PIRS`), أقراص `.iso` للألعاب (PS2/PS3/Xbox 360), المجلدات المستخرجة (PS5 / PS3 / Wii U NUS / Xbox 360 GOD) | **تمييز `.pkg` و`.iso` بالبايتات السحرية** (دون التأثير على أقراص أنظمة التشغيل العادية)، **تخطيط بعمودين و5 تبويبات (Info / Files / Images / Trophies / Details)**، فك تشفير جوائز PS4/PS5 (ESFM)، دعم Switch `prod.keys`، وتصدير بطاقة PNG 1200×630 وإعادة التسمية الدفعية |
+| **ألعاب الأجهزة المنزلية** | `.pkg` (PS3/PS4/PS5), `.exfat`, `.ffpfsc`, `.nsp`, `.xci`, `.xex`, STFS (`CON`/`LIVE`/`PIRS`), أقراص `.iso` للألعاب (PS2/PS3/Xbox 360), المجلدات المستخرجة (PS5 / PS3 / Wii U NUS / Xbox 360 GOD) | **تمييز تلقائي لملفات `.pkg` بين macOS وPlayStation** (دون التأثير على أقراص أنظمة التشغيل العادية)، **تخطيط بعمودين و5 تبويبات (Info / Files / Images / Trophies / Details)**، عرض جوائز وأيقونات PS4/PS5، دعم Switch `prod.keys`، وتصدير بطاقة PNG وإعادة التسمية الدفعية |
 
 ## أبرز ميزات v0.4.0
 

@@ -1951,8 +1951,8 @@ fn test_batch_rename_ffi_and_14_lang_game_html() {
     let info = applook_core::inspect_path(&nsp_path).unwrap();
     let cases = [
         (applook_core::i18n::Lang::En, "lang=\"en\"", "dir=\"ltr\"", "Export Card PNG"),
-        (applook_core::i18n::Lang::ZhHans, "lang=\"zh-CN\"", "dir=\"ltr\"", "生成分享卡片 PNG"),
-        (applook_core::i18n::Lang::ZhHant, "lang=\"zh-Hant\"", "dir=\"ltr\"", "產生分享卡片 PNG"),
+        (applook_core::i18n::Lang::ZhHans, "lang=\"zh-CN\"", "dir=\"ltr\"", "导出分享图"),
+        (applook_core::i18n::Lang::ZhHant, "lang=\"zh-Hant\"", "dir=\"ltr\"", "匯出分享圖"),
         (applook_core::i18n::Lang::Ja, "lang=\"ja\"", "dir=\"ltr\"", "共有カード PNG"),
         (applook_core::i18n::Lang::Ko, "lang=\"ko\"", "dir=\"ltr\"", "공유 카드 PNG"),
         (applook_core::i18n::Lang::De, "lang=\"de\"", "dir=\"ltr\"", "Karte als PNG"),

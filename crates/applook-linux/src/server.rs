@@ -776,7 +776,7 @@ fn handle_rename_api(body: &[u8], state: &Arc<Mutex<AppState>>) -> RenameResp {
                 if plan.changed {
                     "已生成重命名预览".to_string()
                 } else {
-                    "当前文件名已符合规范".to_string()
+                    "当前文件名无需修改".to_string()
                 }
             }),
         };
@@ -805,7 +805,7 @@ fn handle_rename_api(body: &[u8], state: &Arc<Mutex<AppState>>) -> RenameResp {
                 applied: cnt > 0,
                 can_undo: true,
                 message: if cnt > 0 {
-                    "已重命名并保存回滚日志".to_string()
+                    "已重命名（可点击撤销还原）".to_string()
                 } else {
                     "文件未发生变化".to_string()
                 },
@@ -1020,10 +1020,18 @@ fn build_shell_html(token: &str, state: &Arc<Mutex<AppState>>) -> String {
     );
     let t_prev = if is_zh { "上一个 (←)" } else { "Previous (←)" };
     let t_next = if is_zh { "下一个 (→)" } else { "Next (→)" };
-    let t_rename = if is_zh { "规范重命名" } else { "Rename" };
+    let t_rename = if is_zh { "重命名" } else { "Rename" };
     let t_undo = if is_zh { "撤销" } else { "Undo" };
     let t_icon = if is_zh { "图标" } else { "Icon" };
     let t_update = if is_zh { "更新" } else { "Update" };
+    let t_about = if is_zh { "关于" } else { "About" };
+    let t_about_desc = if is_zh {
+        "应用安装包与主机游戏包快速预览工具"
+    } else {
+        "Instant preview & inspector for app and game packages"
+    };
+    let t_about_gh = if is_zh { "访问 GitHub" } else { "Open GitHub" };
+    let t_close = if is_zh { "关闭" } else { "Close" };
     let t_title = names.get(current).cloned().unwrap_or_else(|| "AppLook".to_string());
     let names_json = serde_json::to_string(&names).unwrap_or_else(|_| "[]".to_string());
     let ver = env!("CARGO_PKG_VERSION");
@@ -1177,6 +1185,40 @@ fn build_shell_html(token: &str, state: &Arc<Mutex<AppState>>) -> String {
     pointer-events: auto;
   }}
   .toast a {{ color: #93c5fd; margin-left: 6px; }}
+  .about-backdrop {{
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    background: rgba(15, 23, 42, 0.45);
+    display: none;
+    align-items: center;
+    justify-content: center;
+  }}
+  .about-backdrop.show {{ display: flex; }}
+  .about-card {{
+    width: 320px;
+    padding: 22px 20px 18px;
+    border-radius: 12px;
+    background: var(--bar-bg);
+    border: 1px solid var(--bar-border);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28);
+    text-align: center;
+  }}
+  .about-card h3 {{ margin: 0 0 4px; font-size: 16px; }}
+  .about-ver {{ font-size: 12px; color: var(--bar-muted); margin-bottom: 8px; }}
+  .about-desc {{ font-size: 12.5px; color: var(--bar-muted); margin: 0 0 12px; }}
+  .about-link {{
+    display: inline-block;
+    font-size: 12px;
+    color: var(--accent);
+    text-decoration: none;
+    margin-bottom: 14px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }}
+  .about-link:hover {{ text-decoration: underline; }}
+  .about-actions {{ display: flex; justify-content: center; gap: 8px; }}
+  .btn-primary {{ background: var(--accent); color: #fff; border-color: var(--accent); text-decoration: none; }}
+  .btn-primary:hover {{ filter: brightness(0.92); background: var(--accent); }}
 </style>
 </head>
 <body>
@@ -1195,6 +1237,7 @@ fn build_shell_html(token: &str, state: &Arc<Mutex<AppState>>) -> String {
       <button id="btnMd" class="btn">MD</button>
       <button id="btnJson" class="btn">JSON</button>
       <button id="btnUpdate" class="btn">{t_update}</button>
+      <button id="btnAbout" class="btn">{t_about}</button>
     </div>
   </header>
   <main class="stage">
@@ -1202,6 +1245,18 @@ fn build_shell_html(token: &str, state: &Arc<Mutex<AppState>>) -> String {
     <iframe id="paneB" class="pane"></iframe>
   </main>
   <div id="toast" class="toast"></div>
+  <div id="aboutModal" class="about-backdrop">
+    <div class="about-card">
+      <h3>AppLook</h3>
+      <div class="about-ver">v{ver} · MIT License</div>
+      <p class="about-desc">{t_about_desc}</p>
+      <a class="about-link" href="https://github.com/lx8s8/applook" target="_blank" rel="noopener">github.com/lx8s8/applook</a>
+      <div class="about-actions">
+        <a class="btn btn-primary" href="https://github.com/lx8s8/applook" target="_blank" rel="noopener">{t_about_gh}</a>
+        <button id="btnAboutClose" class="btn">{t_close}</button>
+      </div>
+    </div>
+  </div>
 <script>
 (() => {{
   const TOKEN = "{token}";
@@ -1223,6 +1278,9 @@ fn build_shell_html(token: &str, state: &Arc<Mutex<AppState>>) -> String {
   const btnMd = document.getElementById("btnMd");
   const btnJson = document.getElementById("btnJson");
   const btnUpdate = document.getElementById("btnUpdate");
+  const btnAbout = document.getElementById("btnAbout");
+  const aboutModal = document.getElementById("aboutModal");
+  const btnAboutClose = document.getElementById("btnAboutClose");
   const elToast = document.getElementById("toast");
 
   function showToast(html) {{
@@ -1296,8 +1354,8 @@ fn build_shell_html(token: &str, state: &Arc<Mutex<AppState>>) -> String {
       if (!p.ok) {{ showToast(p.message); return; }}
       if (!p.changed) {{ showToast(p.message); return; }}
       const promptMsg = IS_ZH
-        ? ("将重命名为:\n" + p.new_name + "\n\n确认执行重命名？（自动保存撤销日志）")
-        : ("Rename to:\n" + p.new_name + "\n\nProceed? (Rollback log will be saved)");
+        ? ("将重命名为：\n" + p.new_name + "\n\n确认修改？（可随时撤销）")
+        : ("Rename to:\n" + p.new_name + "\n\nProceed? (Can be undone anytime)");
       if (!confirm(promptMsg)) return;
       const applyRes = await fetch("/" + TOKEN + "/api/rename", {{
         method: "POST",
@@ -1345,6 +1403,19 @@ fn build_shell_html(token: &str, state: &Arc<Mutex<AppState>>) -> String {
     }} finally {{
       btnUpdate.disabled = false;
     }}
+  }});
+
+  btnAbout.addEventListener("click", () => {{
+    aboutModal.classList.add("show");
+  }});
+  btnAboutClose.addEventListener("click", () => {{
+    aboutModal.classList.remove("show");
+  }});
+  aboutModal.addEventListener("click", (e) => {{
+    if (e.target === aboutModal) aboutModal.classList.remove("show");
+  }});
+  document.addEventListener("keydown", (e) => {{
+    if (e.key === "Escape") aboutModal.classList.remove("show");
   }});
 
   // 定时心跳保活，页面关闭时通知本地回环服务优雅退出
