@@ -17,9 +17,9 @@
 	<key>CFBundlePackageType</key>
 	<string>XPC!</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.3.1</string>
+	<string>0.4.0</string>
 	<key>CFBundleVersion</key>
-	<string>4</string>
+	<string>5</string>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionAttributes</key>
@@ -58,6 +58,16 @@
 				<string>org.debian.deb-archive</string>
 				<string>dyn.ah62d4rv4ge80k3pc</string>
 				<string>com.apple.installer-package-archive</string>
+				<string>com.applook.game.nsp</string>
+				<string>dyn.ah62d4rv4ge80665u</string>
+				<string>com.applook.game.xci</string>
+				<string>dyn.ah62d4rv4ge81u25m</string>
+				<string>com.applook.game.exfat</string>
+				<string>dyn.ah62d4rv4ge80n8dgqf4a</string>
+				<string>com.applook.game.ffpfsc</string>
+				<string>dyn.ah62d4rv4ge80q3xuq330g</string>
+				<string>com.applook.game.xex</string>
+				<string>dyn.ah62d4rv4ge81u3p2</string>
 				<string>com.microsoft.windows.msix</string>
 				<string>com.microsoft.windows.appx</string>
 				<string>com.microsoft.windows.msixbundle</string>

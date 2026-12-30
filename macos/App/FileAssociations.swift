@@ -37,7 +37,14 @@ enum FileAssociationManager {
 
         // Developer / Installer
         AssociableFormat(ext: "deb", group: "Developer / Installer", title: ".deb (Debian / iOS Tweak 包)", fallbackUTIs: ["org.debian.deb-archive"], isMobileDefault: false),
-        AssociableFormat(ext: "pkg", group: "Developer / Installer", title: ".pkg (macOS 安装包)", fallbackUTIs: ["com.apple.installer-package-archive"], isMobileDefault: false),
+        AssociableFormat(ext: "pkg", group: "Developer / Installer", title: ".pkg (macOS 安装包 / PS3·PS4·PS5 游戏包)", fallbackUTIs: ["com.apple.installer-package-archive"], isMobileDefault: false),
+
+        // Console Games (PlayStation / Switch / Xbox)
+        AssociableFormat(ext: "nsp", group: "Console Games", title: ".nsp (Nintendo Switch 安装包)", fallbackUTIs: ["com.applook.game.nsp"], isMobileDefault: false),
+        AssociableFormat(ext: "xci", group: "Console Games", title: ".xci (Nintendo Switch 卡带镜像)", fallbackUTIs: ["com.applook.game.xci"], isMobileDefault: false),
+        AssociableFormat(ext: "exfat", group: "Console Games", title: ".exfat (PS5 exFAT 游戏镜像)", fallbackUTIs: ["com.applook.game.exfat"], isMobileDefault: false),
+        AssociableFormat(ext: "ffpfsc", group: "Console Games", title: ".ffpfsc (PS5 压缩 PFS 镜像)", fallbackUTIs: ["com.applook.game.ffpfsc"], isMobileDefault: false),
+        AssociableFormat(ext: "xex", group: "Console Games", title: ".xex (Xbox 360 可执行文件)", fallbackUTIs: ["com.applook.game.xex"], isMobileDefault: false),
 
         // Windows & Packages
         AssociableFormat(ext: "msix", group: "Windows / 包", title: ".msix (Windows 应用包)", fallbackUTIs: ["com.microsoft.windows.msix"], isMobileDefault: false),

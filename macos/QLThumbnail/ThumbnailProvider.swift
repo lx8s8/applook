@@ -183,7 +183,25 @@ final class ThumbnailProvider: QLThumbnailProvider {
         case "deb":
             return BadgeStyle(text: "DEB", color: colorFromHex(0xBE123C))
         case "pkg":
+            if let badge = AppLookBridge.detectBadge(for: url) {
+                switch badge {
+                case "PS5": return BadgeStyle(text: "PS5", color: colorFromHex(0x1D4ED8))
+                case "PS4": return BadgeStyle(text: "PS4", color: colorFromHex(0x2563EB))
+                case "PS3": return BadgeStyle(text: "PS3", color: colorFromHex(0x4F46E5))
+                default: break
+                }
+            }
             return BadgeStyle(text: "PKG", color: colorFromHex(0x6D28D9))
+        case "nsp":
+            return BadgeStyle(text: "NSP", color: colorFromHex(0xE11D48))
+        case "xci":
+            return BadgeStyle(text: "XCI", color: colorFromHex(0xBE123C))
+        case "exfat":
+            return BadgeStyle(text: "PS5", color: colorFromHex(0x1D4ED8))
+        case "ffpfsc":
+            return BadgeStyle(text: "PFSC", color: colorFromHex(0x1D4ED8))
+        case "xex":
+            return BadgeStyle(text: "X360", color: colorFromHex(0x16A34A))
         case "msix", "msixbundle":
             return BadgeStyle(text: "MSIX", color: colorFromHex(0x0284C7))
         case "appx", "appxbundle":

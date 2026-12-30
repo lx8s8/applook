@@ -4,13 +4,20 @@ import WebKit
 
 /// 宿主应用入口：支持单包预览、双包 Diff 对比、导出 PNG/Markdown/JSON、一键 ADB 安装与系统文件关联管理
 @main
-final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessageHandler {
     private var window: NSWindow!
     private var webView: WKWebView!
     private var statusLabel: NSTextField!
     private var exportBtn: NSButton!
+    private var renameBtn: NSButton!
+    private var undoRenameBtn: NSButton!
+    private var updateBtn: NSButton!
     private var adbBtn: NSButton!
     private var associationWC: FileAssociationWindowController?
+    private var batchRenameWC: BatchRenameWindowController?
+    private var updateWC: UpdateWindowController?
+    private var latestRelease: ReleaseInfo?
+    private var lastRenamePair: (from: URL, to: URL)?
     private var pendingOpenURLs: [URL] = []
     private var currentFileURL: URL?
     private var detectedAdbPath: String?
@@ -40,6 +47,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
             previewFile(url)
         } else {
             showWelcomePage()
+        }
+
+        // 启动后延迟 2 秒后台静默检测 GitHub Releases 新版
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+            self?.checkUpdatesSilently()
         }
     }
 
@@ -73,6 +85,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         webView.reload()
     }
 
+    /// 接收预览页 JS 回传的分享卡片 PNG 数据，实现 macOS 原生保存与图片剪贴板写入
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "applookCard",
+              let body = message.body as? [String: Any],
+              let action = body["action"] as? String,
+              let b64 = body["base64"] as? String,
+              let data = Data(base64Encoded: b64)
+        else { return }
+
+        let filename = (body["filename"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "applook-card.png"
+        if action == "save" {
+            saveData(data, suggestedName: filename, contentType: .png)
+        } else if action == "copy", let img = NSImage(data: data) {
+            let pb = NSPasteboard.general
+            pb.clearContents()
+            pb.writeObjects([img])
+            statusLabel.stringValue = isZh ? "✓ 已复制分享卡片图片到剪贴板" : "✓ Card image copied to clipboard"
+        }
+    }
+
     /// 拦截预览页内点击外部官网链接，改用系统默认浏览器打开（防止覆盖当前应用包预览）
     func webView(
         _ webView: WKWebView,
@@ -102,6 +134,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
             action: #selector(openFileAssociations),
             keyEquivalent: ","
         )
+        appMenu.addItem(
+            withTitle: s.menuImportProdKeys,
+            action: #selector(importSwitchProdKeys),
+            keyEquivalent: ""
+        )
+        appMenu.addItem(
+            withTitle: s.menuCheckUpdates,
+            action: #selector(checkUpdatesManually),
+            keyEquivalent: "u"
+        )
         appMenu.addItem(.separator())
         appMenu.addItem(
             withTitle: s.menuQuit,
@@ -115,23 +157,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         let fileMenu = NSMenu(title: s.menuFile)
         fileMenu.addItem(withTitle: s.menuOpen, action: #selector(chooseFile), keyEquivalent: "o")
         fileMenu.addItem(
-            withTitle: isZh ? "对比两个应用包…" : "Compare Two Packages…",
+            withTitle: s.menuCompare,
             action: #selector(chooseDiffFile),
             keyEquivalent: "d"
         )
+        fileMenu.addItem(
+            withTitle: s.menuBatchRename,
+            action: #selector(openBatchRenameWindow),
+            keyEquivalent: "r"
+        )
         fileMenu.addItem(.separator())
         fileMenu.addItem(
-            withTitle: isZh ? "导出 PNG 图标…" : "Export PNG Icon…",
+            withTitle: s.menuExportIcon,
             action: #selector(exportIconPNG),
             keyEquivalent: "i"
         )
         fileMenu.addItem(
-            withTitle: isZh ? "导出 Markdown 审计报告…" : "Export Markdown Report…",
+            withTitle: s.menuExportMd,
             action: #selector(exportMarkdownReport),
             keyEquivalent: "e"
         )
         fileMenu.addItem(
-            withTitle: isZh ? "导出 JSON 数据…" : "Export JSON…",
+            withTitle: s.menuExportJson,
             action: #selector(exportJSONReport),
             keyEquivalent: "j"
         )
@@ -142,7 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
 
     private func buildWindow() {
         let s = L10n.s
-        let contentRect = NSRect(x: 0, y: 0, width: 920, height: 760)
+        let contentRect = NSRect(x: 0, y: 0, width: 980, height: 760)
         window = NSWindow(
             contentRect: contentRect,
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -174,22 +221,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         openFileBtn.bezelStyle = .rounded
 
         let diffBtn = NSButton(
-            title: isZh ? "对比…" : "Diff…",
+            title: s.btnDiff,
             target: self,
             action: #selector(chooseDiffFile)
         )
         diffBtn.bezelStyle = .rounded
 
         exportBtn = NSButton(
-            title: isZh ? "导出 ▾" : "Export ▾",
+            title: s.btnExport,
             target: self,
             action: #selector(showExportMenu(_:))
         )
         exportBtn.bezelStyle = .rounded
         exportBtn.isEnabled = false
 
+        renameBtn = NSButton(
+            title: s.btnRename,
+            target: self,
+            action: #selector(showRenameMenu(_:))
+        )
+        renameBtn.bezelStyle = .rounded
+        renameBtn.isEnabled = true
+
+        undoRenameBtn = NSButton(
+            title: s.btnUndo,
+            target: self,
+            action: #selector(undoLastRename)
+        )
+        undoRenameBtn.bezelStyle = .rounded
+        undoRenameBtn.isHidden = true
+
         adbBtn = NSButton(
-            title: isZh ? "ADB 安装" : "ADB Install",
+            title: s.btnAdbInstall,
             target: self,
             action: #selector(installViaAdb)
         )
@@ -206,6 +269,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         )
         openExtBtn.bezelStyle = .rounded
 
+        updateBtn = NSButton(
+            title: s.btnUpdates,
+            target: self,
+            action: #selector(onUpdateButtonClicked)
+        )
+        updateBtn.bezelStyle = .rounded
+
         statusLabel = NSTextField(labelWithString: s.statusIdle)
         statusLabel.textColor = .secondaryLabelColor
         statusLabel.lineBreakMode = .byTruncatingMiddle
@@ -214,12 +284,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         toolbar.addArrangedSubview(openFileBtn)
         toolbar.addArrangedSubview(diffBtn)
         toolbar.addArrangedSubview(exportBtn)
+        toolbar.addArrangedSubview(renameBtn)
+        toolbar.addArrangedSubview(undoRenameBtn)
         toolbar.addArrangedSubview(adbBtn)
         toolbar.addArrangedSubview(assocBtn)
         toolbar.addArrangedSubview(openExtBtn)
+        toolbar.addArrangedSubview(updateBtn)
         toolbar.addArrangedSubview(statusLabel)
 
         let config = WKWebViewConfiguration()
+        config.userContentController.add(self, name: "applookCard")
         webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
         webView.translatesAutoresizingMaskIntoConstraints = false
@@ -246,7 +320,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     @objc private func chooseFile() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
-        panel.canChooseDirectories = false
+        // 允许直接选择 PS5 App / PS3 / Wii U NUS / Xbox 360 GOD 解包游戏目录与 .xcarchive
+        panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
         panel.message = L10n.s.openPanelMessage
         if panel.runModal() == .OK {
@@ -419,6 +494,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         associationWC?.window?.center()
     }
 
+    /// 引导用户选择自备 Switch prod.keys 并复制到 ~/.config/applook/prod.keys（绝不内置任何密钥）
+    @objc private func importSwitchProdKeys() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.message = isZh
+            ? "选择你本机导出的 Switch prod.keys（用于离线解密 .nsp / .xci 封面与多语言标题）"
+            : "Select your own Switch prod.keys file (for offline .nsp / .xci title & icon decryption)"
+        guard panel.runModal() == .OK, let src = panel.url else { return }
+
+        let dstDir = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".config/applook", isDirectory: true)
+        let dstFile = dstDir.appendingPathComponent("prod.keys")
+        do {
+            try FileManager.default.createDirectory(at: dstDir, withIntermediateDirectories: true)
+            if FileManager.default.fileExists(atPath: dstFile.path) {
+                try FileManager.default.removeItem(at: dstFile)
+            }
+            try FileManager.default.copyItem(at: src, to: dstFile)
+            statusLabel.stringValue = isZh
+                ? "✓ 已导入 prod.keys 至 ~/.config/applook/prod.keys"
+                : "✓ Imported prod.keys to ~/.config/applook/prod.keys"
+            if let cur = currentFileURL {
+                previewFile(cur)
+            }
+        } catch {
+            showAlert(
+                title: isZh ? "导入 prod.keys 失败" : "Import Failed",
+                message: error.localizedDescription
+            )
+        }
+    }
+
     @objc private func openExtensionSettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.ExtensionsPreferences") {
             NSWorkspace.shared.open(url)
@@ -428,6 +537,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     private func updateActionButtons(for url: URL?) {
         currentFileURL = url
         exportBtn.isEnabled = (url != nil)
+        renameBtn.isEnabled = true
         let isApk = url.map {
             let n = $0.lastPathComponent.lowercased()
             return n.hasSuffix(".apk") || n.hasSuffix(".apk.1")
@@ -437,6 +547,165 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         }
         adbBtn.isHidden = !(isApk && detectedAdbPath != nil)
         adbBtn.isEnabled = true
+    }
+
+    // ---------- 规范重命名、批量重命名与撤销 ----------
+
+    @objc private func showRenameMenu(_ sender: NSButton) {
+        let s = L10n.s
+        let menu = NSMenu()
+        let singleItem = menu.addItem(
+            withTitle: s.renameMenuSingle,
+            action: #selector(renameCurrentFile),
+            keyEquivalent: ""
+        )
+        singleItem.isEnabled = (currentFileURL != nil)
+        menu.addItem(
+            withTitle: s.renameMenuBatch,
+            action: #selector(openBatchRenameWindow),
+            keyEquivalent: ""
+        )
+        menu.addItem(.separator())
+        menu.addItem(
+            withTitle: s.renameMenuRevertLog,
+            action: #selector(revertRenameLogFromMenu),
+            keyEquivalent: ""
+        )
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+    }
+
+    @objc private func openBatchRenameWindow() {
+        let initialDir = currentFileURL?.deletingLastPathComponent()
+        if batchRenameWC == nil {
+            batchRenameWC = BatchRenameWindowController(initialDirectory: initialDir)
+        } else if let dir = initialDir {
+            batchRenameWC?.syncDirectoryIfEmpty(dir)
+        }
+        batchRenameWC?.showWindow(nil)
+        batchRenameWC?.window?.center()
+    }
+
+    @objc private func revertRenameLogFromMenu() {
+        if batchRenameWC == nil {
+            batchRenameWC = BatchRenameWindowController(initialDirectory: currentFileURL?.deletingLastPathComponent())
+        }
+        batchRenameWC?.revertFromLog()
+    }
+
+    @objc private func renameCurrentFile() {
+        guard let url = currentFileURL else { return }
+        let suggested = AppLookBridge.suggestFilename(for: url) ?? url.lastPathComponent
+
+        let alert = NSAlert()
+        alert.messageText = isZh ? "规范重命名安装包 / 游戏包" : "Rename Package"
+        alert.informativeText = isZh
+            ? "原文件名：\(url.lastPathComponent)\n可直接采用自动生成的规范名或手动微调："
+            : "Current: \(url.lastPathComponent)\nReview or customize the new filename:"
+        let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 420, height: 24))
+        input.stringValue = suggested
+        alert.accessoryView = input
+        alert.addButton(withTitle: isZh ? "确认重命名" : "Rename")
+        alert.addButton(withTitle: isZh ? "取消" : "Cancel")
+
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let newName = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !newName.isEmpty, newName != url.lastPathComponent else { return }
+        let dstURL = url.deletingLastPathComponent().appendingPathComponent(newName)
+        if FileManager.default.fileExists(atPath: dstURL.path) {
+            showAlert(
+                title: isZh ? "重命名失败" : "Rename Failed",
+                message: isZh ? "目标文件名已存在：\(newName)" : "Target file already exists: \(newName)"
+            )
+            return
+        }
+        do {
+            try FileManager.default.moveItem(at: url, to: dstURL)
+            lastRenamePair = (from: url, to: dstURL)
+            undoRenameBtn.isHidden = false
+            previewFile(dstURL)
+            statusLabel.stringValue = (isZh ? "✓ 已重命名为：" : "✓ Renamed to: ") + newName
+        } catch {
+            showAlert(title: isZh ? "重命名失败" : "Rename Failed", message: error.localizedDescription)
+        }
+    }
+
+    @objc private func undoLastRename() {
+        guard let pair = lastRenamePair else { return }
+        do {
+            try FileManager.default.moveItem(at: pair.to, to: pair.from)
+            lastRenamePair = nil
+            undoRenameBtn.isHidden = true
+            previewFile(pair.from)
+            statusLabel.stringValue = (isZh ? "✓ 已撤销重命名：" : "✓ Restored: ") + pair.from.lastPathComponent
+        } catch {
+            showAlert(title: isZh ? "撤销失败" : "Undo Failed", message: error.localizedDescription)
+        }
+    }
+
+    // ---------- 自动检测新版与下载更新 ----------
+
+    private func checkUpdatesSilently() {
+        UpdateManager.shared.checkForUpdates(manual: false) { [weak self] result in
+            guard let self else { return }
+            if case .available(let release) = result {
+                self.latestRelease = release
+                self.highlightUpdateButton(tag: release.tag)
+            }
+        }
+    }
+
+    @objc private func onUpdateButtonClicked() {
+        if let release = latestRelease {
+            openUpdateWindow(release)
+        } else {
+            checkUpdatesManually()
+        }
+    }
+
+    @objc private func checkUpdatesManually() {
+        updateBtn.isEnabled = false
+        statusLabel.stringValue = isZh ? "正在检查 AppLook 新版本…" : "Checking for AppLook updates…"
+        UpdateManager.shared.checkForUpdates(manual: true) { [weak self] result in
+            guard let self else { return }
+            self.updateBtn.isEnabled = true
+            switch result {
+            case .available(let release):
+                self.latestRelease = release
+                self.highlightUpdateButton(tag: release.tag)
+                self.statusLabel.stringValue = self.isZh
+                    ? "发现新版本 \(release.tag)"
+                    : "Update available: \(release.tag)"
+                self.openUpdateWindow(release)
+            case .upToDate(let current, _):
+                self.statusLabel.stringValue = self.isZh
+                    ? "✓ 当前已是最新版本 (v\(current))"
+                    : "✓ You're up to date (v\(current))"
+                self.showAlert(
+                    title: self.isZh ? "已是最新版本" : "Up to Date",
+                    message: self.isZh
+                        ? "当前安装的 AppLook v\(current) 已是最新版本。"
+                        : "AppLook v\(current) is the latest version."
+                )
+            case .failed(let msg):
+                self.statusLabel.stringValue = self.isZh ? "检查更新失败" : "Update check failed"
+                self.showAlert(
+                    title: self.isZh ? "检查更新失败" : "Update Check Failed",
+                    message: msg
+                )
+            }
+        }
+    }
+
+    private func highlightUpdateButton(tag: String) {
+        updateBtn.title = isZh ? "⬆ 更新 \(tag)" : "⬆ Update \(tag)"
+        updateBtn.bezelColor = .systemBlue
+        updateBtn.contentTintColor = .white
+    }
+
+    private func openUpdateWindow(_ release: ReleaseInfo) {
+        updateWC = UpdateWindowController(release: release)
+        updateWC?.showWindow(nil)
+        updateWC?.window?.center()
     }
 
     private func previewFile(_ url: URL) {

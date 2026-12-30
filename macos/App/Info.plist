@@ -17,9 +17,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.3.1</string>
+	<string>0.4.0</string>
 	<key>CFBundleVersion</key>
-	<string>4</string>
+	<string>5</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.developer-tools</string>
 	<key>NSHighResolutionCapable</key>
@@ -118,6 +118,22 @@
 			<array>
 				<string>org.debian.deb-archive</string>
 				<string>com.apple.installer-package-archive</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Console Game Packages (PS3/PS4/PS5/Switch/Xbox360)</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.applook.game.nsp</string>
+				<string>com.applook.game.xci</string>
+				<string>com.applook.game.exfat</string>
+				<string>com.applook.game.ffpfsc</string>
+				<string>com.applook.game.xex</string>
 			</array>
 		</dict>
 		<dict>
@@ -337,6 +353,71 @@
 					<string>nupkg</string>
 					<string>snupkg</string>
 				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array><string>public.data</string></array>
+			<key>UTTypeDescription</key>
+			<string>Nintendo Switch Package (NSP)</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.applook.game.nsp</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array><string>nsp</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array><string>public.data</string></array>
+			<key>UTTypeDescription</key>
+			<string>Nintendo Switch Gamecard Image (XCI)</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.applook.game.xci</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array><string>xci</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array><string>public.data</string></array>
+			<key>UTTypeDescription</key>
+			<string>PlayStation 5 exFAT Game Image</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.applook.game.exfat</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array><string>exfat</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array><string>public.data</string></array>
+			<key>UTTypeDescription</key>
+			<string>PlayStation 5 Compressed PFS Image (.ffpfsc)</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.applook.game.ffpfsc</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array><string>ffpfsc</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array><string>public.data</string></array>
+			<key>UTTypeDescription</key>
+			<string>Xbox 360 Executable (XEX)</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.applook.game.xex</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array><string>xex</string></array>
 			</dict>
 		</dict>
 	</array>

@@ -77,6 +77,8 @@ echo "构建校验通过: $APP_OUT"
 
 if [[ "$INSTALL_AFTER" == "1" ]]; then
     echo "==> 安装到 /Applications/AppLook.app 并注册 Quick Look 扩展"
+    # 若旧版 AppLook 正在运行则先退出，避免替换覆盖冲突
+    killall AppLook 2>/dev/null || true
     # 注销编译目录的临时副本，避免系统设置里出现重复扩展条目
     pluginkit -r "$BUILD_DIR/Build/Products/Release/AppLook.app/Contents/PlugIns/AppLookPreview.appex" 2>/dev/null || true
     pluginkit -r "$BUILD_DIR/Build/Products/Release/AppLook.app/Contents/PlugIns/AppLookThumbnail.appex" 2>/dev/null || true
