@@ -62,6 +62,9 @@ namespace AppLook.App
         private static extern int applook_export_trophy_icons(byte[] pathUtf8, byte[] outDirUtf8);
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern IntPtr applook_extract_game_entry(byte[] pathUtf8, byte[] entryPathUtf8, out UIntPtr outLen);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
         private static extern void applook_free_string(IntPtr ptr);
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
@@ -255,6 +258,43 @@ namespace AppLook.App
             catch
             {
                 return -1;
+            }
+        }
+
+        /// <summary>
+        /// 从 PS4/PS5 PKG 等游戏包中按条目路径提取原始字节（供独立端单文件预览与提取）
+        /// </summary>
+        public static byte[] ExtractGameEntry(string path, string entryPath)
+        {
+            if (!EnsureLoaded() || string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(entryPath))
+                return null;
+            try
+            {
+                var ptr = applook_extract_game_entry(
+                    ToNullTerminatedUtf8(path),
+                    ToNullTerminatedUtf8(entryPath),
+                    out UIntPtr len);
+                if (ptr == IntPtr.Zero) return null;
+                try
+                {
+                    ulong count = len.ToUInt64();
+                    if (count == 0 || count > 64UL * 1024UL * 1024UL) return null;
+                    var buf = new byte[(int)count];
+                    Marshal.Copy(ptr, buf, 0, (int)count);
+                    return buf;
+                }
+                finally
+                {
+                    applook_free_bytes(ptr, len);
+                }
+            }
+            catch (EntryPointNotFoundException)
+            {
+                return null;
+            }
+            catch
+            {
+                return null;
             }
         }
 

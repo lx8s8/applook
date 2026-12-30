@@ -152,10 +152,22 @@ namespace QuickLook.Plugin.AppLook
 
             try
             {
-                // 注册共享 ProgID：双击调用 AppLook.exe 或 QuickLook.exe "%1" 直接拉起预览
+                // 注册共享 ProgID：双击调用 AppLook.exe 或 QuickLook.exe "%1" 直接拉起预览，并同步缩略图配置
+                const string ThumbClsid = "{A79C6F91-6639-4988-AAD3-F5EBB529D8E6}";
+                const string ThumbIid = "{E357FCCD-A995-4576-B01F-234630154E96}";
                 using (var progKey = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{ProgIdPrefix}"))
                 {
                     progKey?.SetValue(null, s.AssocProgDesc);
+                    progKey?.SetValue("Treatment", 0, RegistryValueKind.DWord);
+                    progKey?.SetValue("ThumbnailCutoff", 1, RegistryValueKind.DWord);
+                }
+                using (var clsidCheck = Registry.CurrentUser.OpenSubKey($@"Software\Classes\CLSID\{ThumbClsid}"))
+                {
+                    if (clsidCheck != null)
+                    {
+                        using var thumbKey = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{ProgIdPrefix}\ShellEx\{ThumbIid}");
+                        thumbKey?.SetValue(null, ThumbClsid);
+                    }
                 }
                 using (var cmdKey = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{ProgIdPrefix}\shell\open\command"))
                 {

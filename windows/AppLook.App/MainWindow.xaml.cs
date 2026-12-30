@@ -7,6 +7,7 @@ using System.Net;
 using System.Runtime.InteropServices;
 using System.Runtime.Serialization.Json;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -15,6 +16,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Xml.Linq;
+using AppLook.Shared;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Win32;
 
@@ -36,6 +38,7 @@ namespace AppLook.App
         private string _pendingHtml;
         private string _tempHtmlPath;
         private ContextMenu _exportMenu;
+        private CancellationTokenSource _switchFetchCts;
 
         public MainWindow(List<string> startupPaths)
         {
@@ -184,6 +187,7 @@ namespace AppLook.App
 
         private void OnWindowClosed(object sender, EventArgs e)
         {
+            CancelSwitchFetch();
             try
             {
                 if (!string.IsNullOrEmpty(_tempHtmlPath) && File.Exists(_tempHtmlPath))
@@ -458,12 +462,370 @@ namespace AppLook.App
                             });
                         }));
                     }
+                    else if (type == "applook:fetch_switch_meta")
+                    {
+                        var tid = root.Element("titleId")?.Value;
+                        if (SwitchMetadataFetcher.IsValidSwitchTitleId(tid))
+                        {
+                            Dispatcher.BeginInvoke(new Action(() => StartAppSwitchMetadataFetch(tid)));
+                        }
+                    }
+                    else if (type == "applook:preview_entry" && !string.IsNullOrWhiteSpace(_currentFilePath))
+                    {
+                        var entryPath = root.Element("entryPath")?.Value;
+                        var filePath = _currentFilePath;
+                        if (!string.IsNullOrWhiteSpace(entryPath))
+                        {
+                            Dispatcher.BeginInvoke(new Action(() => PreviewGameEntryInWebView(filePath, entryPath)));
+                        }
+                    }
+                    else if (type == "applook:extract_entry" && !string.IsNullOrWhiteSpace(_currentFilePath))
+                    {
+                        var entryPath = root.Element("entryPath")?.Value;
+                        var filePath = _currentFilePath;
+                        if (!string.IsNullOrWhiteSpace(entryPath))
+                        {
+                            Dispatcher.BeginInvoke(new Action(() => ExtractGameEntryToFile(filePath, entryPath)));
+                        }
+                    }
                 }
             }
             catch { }
         }
 
-        private string PickExportFolder(string title)
+        /// <summary>
+        /// 异步提取游戏包单个条目内容并格式化后推送至 WebView2 内联预览抽屉
+        /// </summary>
+        private void PreviewGameEntryInWebView(string filePath, string entryPath)
+        {
+            Task.Run(() =>
+            {
+                var raw = CoreBridge.ExtractGameEntry(filePath, entryPath);
+                string kind = "text";
+                string content = null;
+                string dataUrl = null;
+                string meta = raw != null ? FormatByteSize(raw.Length) : "";
+
+                if (raw == null || raw.Length == 0)
+                {
+                    content = L10n.IsZh
+                        ? "当前条目暂不支持直接在线预览（可能已加密、属于容器虚拟分区或体积超过 64 MB 上限）"
+                        : "Inline preview unavailable for this entry (encrypted, virtual partition, or exceeds 64 MB limit)";
+                }
+                else if (raw.Length >= 8 && raw[0] == 0x89 && raw[1] == 0x50 && raw[2] == 0x4E && raw[3] == 0x47)
+                {
+                    kind = "image";
+                    dataUrl = "data:image/png;base64," + Convert.ToBase64String(raw);
+                }
+                else if (raw.Length >= 3 && raw[0] == 0xFF && raw[1] == 0xD8 && raw[2] == 0xFF)
+                {
+                    kind = "image";
+                    dataUrl = "data:image/jpeg;base64," + Convert.ToBase64String(raw);
+                }
+                else
+                {
+                    var lower = entryPath.ToLowerInvariant();
+                    bool isTextLike = lower.EndsWith(".json") || lower.EndsWith(".xml") || lower.EndsWith(".txt")
+                                   || lower.EndsWith(".ini") || lower.EndsWith(".cfg") || lower.EndsWith(".csv");
+                    if (isTextLike && raw.Length <= 512 * 1024)
+                    {
+                        var text = Encoding.UTF8.GetString(raw).Trim('\0');
+                        if (lower.EndsWith(".json")) text = PrettyPrintJsonLightweight(text);
+                        content = text.Length > 65536 ? text.Substring(0, 65536) + "\n… (truncated)" : text;
+                    }
+                    else
+                    {
+                        content = BuildHexDump(raw, 512);
+                    }
+                }
+
+                var sb = new StringBuilder(512);
+                sb.Append("{\"path\":").Append(JsonStr(entryPath))
+                  .Append(",\"meta\":").Append(JsonStr(meta))
+                  .Append(",\"kind\":").Append(JsonStr(kind))
+                  .Append(",\"content\":").Append(JsonStr(content ?? ""))
+                  .Append(",\"dataUrl\":").Append(JsonStr(dataUrl ?? ""))
+                  .Append('}');
+                var payloadJson = sb.ToString();
+
+                Dispatcher.BeginInvoke(new Action(async () =>
+                {
+                    if (!_webViewReady || WebView?.CoreWebView2 == null) return;
+                    try
+                    {
+                        await WebView.CoreWebView2.ExecuteScriptAsync(
+                            $"if (window.__applookShowEntryPreview) window.__applookShowEntryPreview({payloadJson});");
+                    }
+                    catch { }
+                }));
+            });
+        }
+
+        /// <summary>
+        /// 将游戏包内指定条目原始字节提取并保存为本地文件
+        /// </summary>
+        private void ExtractGameEntryToFile(string filePath, string entryPath)
+        {
+            var defaultName = Path.GetFileName(entryPath.Replace('/', '\\'));
+            if (string.IsNullOrWhiteSpace(defaultName)) defaultName = "entry.bin";
+            var dlg = new SaveFileDialog
+            {
+                Title = L10n.IsZh ? "提取条目文件" : "Extract Entry File",
+                FileName = defaultName,
+                Filter = "All Files|*.*"
+            };
+            if (dlg.ShowDialog(this) != true) return;
+
+            var dest = dlg.FileName;
+            StatusText.Text = (L10n.IsZh ? "正在提取 " : "Extracting ") + defaultName + "…";
+            Task.Run(() =>
+            {
+                var raw = CoreBridge.ExtractGameEntry(filePath, entryPath);
+                string msg;
+                if (raw != null && raw.Length > 0)
+                {
+                    try
+                    {
+                        File.WriteAllBytes(dest, raw);
+                        msg = L10n.IsZh
+                            ? $"✓ 已提取 {Path.GetFileName(dest)} ({FormatByteSize(raw.Length)})"
+                            : $"✓ Extracted {Path.GetFileName(dest)} ({FormatByteSize(raw.Length)})";
+                    }
+                    catch (Exception ex)
+                    {
+                        msg = ex.Message;
+                    }
+                }
+                else
+                {
+                    msg = L10n.IsZh ? "无法提取该条目（可能已加密或超限）" : "Entry extraction unavailable";
+                }
+                Dispatcher.Invoke(() => StatusText.Text = msg);
+            });
+        }
+
+        /// <summary>
+        /// 轻量 JSON 缩进美化（独立端单文件预览复用）
+        /// </summary>
+        private static string PrettyPrintJsonLightweight(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+            var sb = new StringBuilder(raw.Length + 64);
+            int indent = 0;
+            bool inStr = false;
+            bool esc = false;
+            foreach (char ch in raw)
+            {
+                if (inStr)
+                {
+                    sb.Append(ch);
+                    if (esc) esc = false;
+                    else if (ch == '\\') esc = true;
+                    else if (ch == '"') inStr = false;
+                    continue;
+                }
+                if (char.IsWhiteSpace(ch)) continue;
+                switch (ch)
+                {
+                    case '"': inStr = true; sb.Append(ch); break;
+                    case '{':
+                    case '[':
+                        sb.Append(ch).Append('\n').Append(' ', ++indent * 2);
+                        break;
+                    case '}':
+                    case ']':
+                        indent = Math.Max(0, indent - 1);
+                        sb.Append('\n').Append(' ', indent * 2).Append(ch);
+                        break;
+                    case ',':
+                        sb.Append(ch).Append('\n').Append(' ', indent * 2);
+                        break;
+                    case ':':
+                        sb.Append(": ");
+                        break;
+                    default:
+                        sb.Append(ch);
+                        break;
+                }
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// 生成二进制条目前 N 字节的十六进制与 ASCII 对照预览文本
+        /// </summary>
+        private static string BuildHexDump(byte[] data, int maxBytes)
+        {
+            int take = Math.Min(data.Length, maxBytes);
+            var sb = new StringBuilder();
+            sb.AppendLine($"Binary preview ({take} / {data.Length:N0} bytes)");
+            sb.AppendLine();
+            for (int off = 0; off < take; off += 16)
+            {
+                sb.AppendFormat("{0:X8}  ", off);
+                int lineLen = Math.Min(16, take - off);
+                for (int i = 0; i < 16; i++)
+                {
+                    if (i == 8) sb.Append(' ');
+                    if (i < lineLen) sb.AppendFormat("{0:X2} ", data[off + i]);
+                    else sb.Append("   ");
+                }
+                sb.Append(" |");
+                for (int i = 0; i < lineLen; i++)
+                {
+                    byte b = data[off + i];
+                    sb.Append(b >= 32 && b < 127 ? (char)b : '.');
+                }
+                sb.AppendLine("|");
+            }
+            return sb.ToString();
+        }
+
+        private static string FormatByteSize(long bytes)
+        {
+            if (bytes < 1024) return $"{bytes} B";
+            double kb = bytes / 1024.0;
+            if (kb < 1024) return $"{kb:0.#} KB";
+            double mb = kb / 1024.0;
+            if (mb < 1024) return $"{mb:0.##} MB";
+            return $"{mb / 1024.0:0.##} GB";
+        }
+
+        private void CancelSwitchFetch()
+        {
+            try
+            {
+                _switchFetchCts?.Cancel();
+                _switchFetchCts?.Dispose();
+            }
+            catch { }
+            _switchFetchCts = null;
+        }
+
+        private void StartAppSwitchMetadataFetch(string titleId)
+        {
+            CancelSwitchFetch();
+            var cts = new CancellationTokenSource();
+            _switchFetchCts = cts;
+            var ct = cts.Token;
+            var filePath = _currentFilePath;
+            bool notifiedShell = false;
+
+            void PushToWebView(SwitchOnlineMetadata meta, bool isFinal)
+            {
+                if (meta == null || ct.IsCancellationRequested) return;
+                if (!notifiedShell && meta.IconBytes != null && meta.IconBytes.Length > 0)
+                {
+                    notifiedShell = true;
+                    SwitchMetadataFetcher.NotifyShellThumbnailUpdated(filePath);
+                }
+                var json = BuildSwitchMetaJsPayload(meta);
+                Dispatcher.BeginInvoke(new Action(async () =>
+                {
+                    if (ct.IsCancellationRequested || _switchFetchCts != cts || !_webViewReady || WebView?.CoreWebView2 == null)
+                        return;
+                    try
+                    {
+                        await WebView.CoreWebView2.ExecuteScriptAsync(
+                            $"if (window.__applookApplySwitchMeta) window.__applookApplySwitchMeta({json});");
+                        if (isFinal)
+                        {
+                            StatusText.Text = $"✓ Switch cover & {meta.Images.Count} images cached ({meta.BaseTitleId})";
+                        }
+                    }
+                    catch { }
+                }));
+            }
+
+            Task.Run(async () =>
+            {
+                try
+                {
+                    var full = await SwitchMetadataFetcher.FetchAsync(titleId, ct, partial => PushToWebView(partial, false)).ConfigureAwait(false);
+                    if (full != null && !ct.IsCancellationRequested)
+                        PushToWebView(full, true);
+                }
+                catch { }
+            }, ct);
+        }
+
+        private static string BuildSwitchMetaJsPayload(SwitchOnlineMetadata meta)
+        {
+            var sb = new StringBuilder(1024);
+            sb.Append('{');
+            sb.Append("\"name\":").Append(JsonStr(meta.Name)).Append(',');
+            sb.Append("\"publisher\":").Append(JsonStr(meta.Publisher)).Append(',');
+            sb.Append("\"releaseDate\":").Append(JsonStr(meta.ReleaseDate)).Append(',');
+            if (meta.IconBytes != null && meta.IconBytes.Length > 0)
+            {
+                var mime = (meta.IconBytes.Length >= 4 && meta.IconBytes[0] == 0x89 && meta.IconBytes[1] == 0x50)
+                    ? "image/png" : "image/jpeg";
+                sb.Append("\"iconDataUrl\":").Append(JsonStr($"data:{mime};base64,{Convert.ToBase64String(meta.IconBytes)}")).Append(',');
+            }
+            var banner = meta.Images.FirstOrDefault(x => x.Name != null && x.Name.StartsWith("banner", StringComparison.OrdinalIgnoreCase));
+            if (banner != null && !string.IsNullOrWhiteSpace(banner.Base64))
+            {
+                sb.Append("\"bannerDataUrl\":").Append(JsonStr($"data:{banner.MimeType};base64,{banner.Base64}")).Append(',');
+            }
+            sb.Append("\"languages\":[");
+            for (int i = 0; i < meta.Languages.Count; i++)
+            {
+                if (i > 0) sb.Append(',');
+                sb.Append(JsonStr(meta.Languages[i]));
+            }
+            sb.Append("],\"categories\":[");
+            for (int i = 0; i < meta.Categories.Count; i++)
+            {
+                if (i > 0) sb.Append(',');
+                sb.Append(JsonStr(meta.Categories[i]));
+            }
+            sb.Append("],\"images\":[");
+            for (int i = 0; i < meta.Images.Count; i++)
+            {
+                if (i > 0) sb.Append(',');
+                var im = meta.Images[i];
+                var dim = (im.Width > 0 && im.Height > 0) ? $"{im.Width} × {im.Height} · {im.SizeHuman}" : (im.SizeHuman ?? "");
+                sb.Append("{\"name\":").Append(JsonStr(im.Name))
+                  .Append(",\"src\":").Append(JsonStr($"data:{im.MimeType};base64,{im.Base64}"))
+                  .Append(",\"meta\":").Append(JsonStr(dim))
+                  .Append('}');
+            }
+            sb.Append("]}");
+            return sb.ToString();
+        }
+
+        private static string JsonStr(string s)
+        {
+            if (s == null) return "\"\"";
+            var sb = new StringBuilder(s.Length + 2);
+            sb.Append('"');
+            foreach (char c in s)
+            {
+                switch (c)
+                {
+                    case '"': sb.Append("\\\""); break;
+                    case '\\': sb.Append("\\\\"); break;
+                    case '\b': sb.Append("\\b"); break;
+                    case '\f': sb.Append("\\f"); break;
+                    case '\n': sb.Append("\\n"); break;
+                    case '\r': sb.Append("\\r"); break;
+                    case '\t': sb.Append("\\t"); break;
+                    default:
+                        if (c < 0x20) sb.AppendFormat("\\u{0:x4}", (int)c);
+                        else sb.Append(c);
+                        break;
+                }
+            }
+            sb.Append('"');
+            return sb.ToString();
+        }
+
+        private string PickExportFolder(string title) => PickExportFolderForOwner(this, title);
+
+        /// <summary>
+        /// 弹出 Windows 现代 COM 文件夹选择框（供主窗口与系统集成诊断窗口共享）
+        /// </summary>
+        internal static string PickExportFolderForOwner(Window owner, string title)
         {
             IAppFileOpenDialog dlg = null;
             IAppShellItem item = null;
@@ -473,7 +835,8 @@ namespace AppLook.App
                 dlg.GetOptions(out uint opts);
                 dlg.SetOptions(opts | 0x00000020u | 0x00000040u | 0x00000800u);
                 if (!string.IsNullOrWhiteSpace(title)) dlg.SetTitle(title);
-                if (dlg.Show(new WindowInteropHelper(this).Handle) != 0) return null;
+                var hwnd = owner != null ? new WindowInteropHelper(owner).Handle : IntPtr.Zero;
+                if (dlg.Show(hwnd) != 0) return null;
                 dlg.GetResult(out item);
                 if (item == null) return null;
                 item.GetDisplayName(0x80058000u, out IntPtr psz);
@@ -609,6 +972,7 @@ namespace AppLook.App
 
         public void PreviewFile(string path)
         {
+            CancelSwitchFetch();
             var s = L10n.Current;
             var fileName = Path.GetFileName(path);
             _currentDiffOldPath = null;
@@ -650,6 +1014,7 @@ namespace AppLook.App
 
         public void CompareFiles(string oldPath, string newPath)
         {
+            CancelSwitchFetch();
             var s = L10n.Current;
             var oldName = Path.GetFileName(oldPath);
             var newName = Path.GetFileName(newPath);
@@ -939,7 +1304,7 @@ body {{ font-family:'Segoe UI','Microsoft YaHei UI',sans-serif; padding:28px; ba
             const string repoUrl = "https://github.com/lx8s8/applook";
             var s = L10n.Current;
             var verObj = typeof(MainWindow).Assembly.GetName().Version;
-            var ver = verObj != null ? $"{verObj.Major}.{verObj.Minor}.{verObj.Build}" : "0.4.1";
+            var ver = verObj != null ? $"{verObj.Major}.{verObj.Minor}.{verObj.Build}" : "0.4.2";
 
             var bg = ThemeHelper.BrushFromHex(_isDark ? "#1C1D21" : "#F4F5F7");
             var cardBg = ThemeHelper.BrushFromHex(_isDark ? "#26282E" : "#FFFFFF");

@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use roxmltree::Document;
 
@@ -59,6 +60,13 @@ pub fn inspect_switch_nsp(path: &Path, info: &mut PackageInfo) {
                     break;
                 }
             }
+        }
+    }
+
+    // 1.5 若无 *.cnmt.xml，尝试从明文 *.tik 文件名或 Rights ID 提取精确 Title ID
+    if game.title_id.is_none() {
+        if let Some(tid) = extract_title_id_from_tickets(&mut file, &entries) {
+            game.title_id = Some(tid);
         }
     }
 
@@ -155,15 +163,12 @@ pub fn inspect_switch_nsp(path: &Path, info: &mut PackageInfo) {
         });
     }
 
-    // 3. 文件名回退补齐（Name [0100XXXXXXXXXXXX][v65536].nsp）
+    // 3. 文件名与父目录回退补齐（Name [0100XXXXXXXXXXXX][v65536].nsp / [v2.1.0]）
     apply_switch_filename_fallback(path, info, &mut game);
 
-    // 4. 若包内直接含明文封面图（如部分整合包）
+    // 4. 若包内直接含明文封面图（如部分整合包；排除 XCI logo/NintendoLogo.png 等启动标志）
     if info.icon_png_bytes.is_none() {
-        if let Some(img_e) = entries.iter().find(|e| {
-            let l = e.name.to_ascii_lowercase();
-            (l.ends_with(".jpg") || l.ends_with(".png")) && e.size > 128 && e.size < 4 * 1024 * 1024
-        }) {
+        if let Some(img_e) = entries.iter().find(|e| is_switch_embedded_cover_entry(e)) {
             if let Some(raw) = read_slice(&mut file, img_e.abs_off, img_e.size as usize) {
                 info.icon_png_bytes = Some(raw.clone());
                 if let Some(m) = encode_media_image(&img_e.name, &raw, 512) {
@@ -171,6 +176,11 @@ pub fn inspect_switch_nsp(path: &Path, info: &mut PackageInfo) {
                 }
             }
         }
+    }
+
+    // 5. 若仍无封面（无 prod.keys），读取 AppLook 本地 Switch 图集/元数据缓存（纯离线即时加载）
+    if info.icon_png_bytes.is_none() {
+        apply_cached_switch_metadata(info, &mut game);
     }
 
     populate_switch_files_and_breakdown(&entries, info, &mut game);
@@ -246,6 +256,12 @@ pub fn inspect_switch_xci(path: &Path, info: &mut PackageInfo) {
         value: format!("{hfs0_off:#x}"),
     });
 
+    if game.title_id.is_none() {
+        if let Some(tid) = extract_title_id_from_tickets(&mut file, &all_entries) {
+            game.title_id = Some(tid);
+        }
+    }
+
     if let Some(ks) = load_user_prod_keys(path) {
         if let Some(cnmt_bin) = try_decrypt_meta_cnmt(&mut file, &all_entries, None, &ks) {
             if game.title_id.is_none() && !cnmt_bin.title_id.is_empty() {
@@ -278,6 +294,9 @@ pub fn inspect_switch_xci(path: &Path, info: &mut PackageInfo) {
     }
 
     apply_switch_filename_fallback(path, info, &mut game);
+    if info.icon_png_bytes.is_none() {
+        apply_cached_switch_metadata(info, &mut game);
+    }
     populate_switch_files_and_breakdown(&all_entries, info, &mut game);
     finalize_common_game_fields(path, info, game);
 }
@@ -322,12 +341,20 @@ pub fn extract_switch_icon_from_reader<R: Read + Seek>(
         }
     }
 
-    if let Some(img_e) = entries.iter().find(|e| {
-        let l = e.name.to_ascii_lowercase();
-        (l.ends_with(".jpg") || l.ends_with(".png")) && e.size > 128 && e.size < 4 * 1024 * 1024
-    }) {
+    if let Some(img_e) = entries.iter().find(|e| is_switch_embedded_cover_entry(e)) {
         let raw = read_slice(&mut reader, img_e.abs_off, img_e.size as usize)?;
         return normalize_icon_to_png(&raw, target_px);
+    }
+
+    // 兜底：若已通过 AppLook 缓存过该 Switch Title ID 的官方封面图，则直接复用本地磁盘缓存
+    let mut tid = extract_title_id_from_tickets(&mut reader, &entries);
+    if tid.is_none() {
+        tid = extract_switch_title_id_from_text(file_name);
+    }
+    if let Some(tid_s) = tid {
+        if let Some(icon_raw) = load_cached_switch_icon_bytes(&tid_s) {
+            return normalize_icon_to_png(&icon_raw, target_px);
+        }
     }
     None
 }
@@ -544,10 +571,10 @@ fn format_switch_sys_ver(raw: &str) -> String {
     raw.to_string()
 }
 
-/// 当容器内未提取到明文元数据时从文件名兜底识别游戏标题、Title ID 与版本
+/// 当容器内未提取到明文元数据时从文件名与父目录兜底识别游戏标题、Title ID 与版本
 fn apply_switch_filename_fallback(path: &Path, info: &mut PackageInfo, game: &mut GamePackageInfo) {
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-    // 解析方括号标签 [0100XXXXXXXXXXXX] 和 [v65536]
+    // 解析方括号标签 [0100XXXXXXXXXXXX]、[v65536]、[v2.1.0] 等
     let mut rest = stem;
     let mut clean_parts: Vec<&str> = Vec::new();
     while let Some(lb) = rest.find('[') {
@@ -557,15 +584,13 @@ fn apply_switch_filename_fallback(path: &Path, info: &mut PackageInfo, game: &mu
         }
         if let Some(rb) = rest[lb + 1..].find(']') {
             let tag = rest[lb + 1..lb + 1 + rb].trim();
-            if tag.len() == 16 && tag.chars().all(|c| c.is_ascii_hexdigit()) && game.title_id.is_none() {
+            if is_switch_title_id(tag) && game.title_id.is_none() {
                 game.title_id = Some(tag.to_ascii_uppercase());
-            } else if (tag.starts_with('v') || tag.starts_with('V'))
-                && tag[1..].chars().all(|c| c.is_ascii_digit())
-                && game.content_version.is_none()
-            {
-                let v = format_switch_version(&tag[1..]);
-                game.content_version = Some(v.clone());
-                info.version_name = Some(v);
+            } else if let Some(ver) = parse_switch_bracket_version(tag) {
+                if game.content_version.is_none() {
+                    game.content_version = Some(ver.clone());
+                    info.version_name = Some(ver);
+                }
             }
             rest = &rest[lb + 1 + rb + 1..];
         } else {
@@ -575,8 +600,44 @@ fn apply_switch_filename_fallback(path: &Path, info: &mut PackageInfo, game: &mu
     if !rest.trim().is_empty() {
         clean_parts.push(rest.trim());
     }
+
+    // 若文件名中未带 Title ID，回退检查父目录名称
+    if game.title_id.is_none() {
+        if let Some(parent_name) = path.parent().and_then(|p| p.file_name()).and_then(|s| s.to_str()) {
+            if let Some(tid) = extract_switch_title_id_from_text(parent_name) {
+                game.title_id = Some(tid);
+            }
+        }
+    }
+
     if info.app_name.is_none() {
-        let joined = clean_parts.join(" ").trim_matches(|c| c == '-' || c == '_' || c == ' ').to_string();
+        let mut joined = clean_parts
+            .join(" ")
+            .trim_matches(|c| c == '-' || c == '_' || c == ' ')
+            .to_string();
+        // 清理尾部的整合包括号注释，例如 (1G+1U)(MOD11.0.0) / (1G+1U+6D)
+        loop {
+            let trimmed = joined.trim_end();
+            if trimmed.ends_with(')') {
+                if let Some(lp) = trimmed.rfind('(') {
+                    let inside = &trimmed[lp + 1..trimmed.len() - 1];
+                    let upper = inside.to_ascii_uppercase();
+                    if upper.contains("1G+")
+                        || upper.starts_with("MOD")
+                        || upper.starts_with("XCI")
+                        || upper.starts_with("NSP")
+                        || upper.contains("DLC")
+                    {
+                        let candidate = trimmed[..lp].trim_end();
+                        if !candidate.is_empty() {
+                            joined = candidate.to_string();
+                            continue;
+                        }
+                    }
+                }
+            }
+            break;
+        }
         if !joined.is_empty() {
             info.app_name = Some(joined);
         }
@@ -594,6 +655,330 @@ fn apply_switch_filename_fallback(path: &Path, info: &mut PackageInfo, game: &mu
                     "DLC / Add-On"
                 };
                 game.category = Some(cat.to_string());
+            }
+        }
+    }
+}
+
+fn is_switch_embedded_cover_entry(e: &FsEntry) -> bool {
+    let l = e.name.to_ascii_lowercase();
+    if !(l.ends_with(".jpg") || l.ends_with(".png")) || e.size <= 128 || e.size >= 4 * 1024 * 1024 {
+        return false;
+    }
+    // 排除 Switch XCI logo 分区内置的通用 NintendoLogo.png / StartupMovie 启动标识
+    if l.starts_with("logo/") || l.contains("/logo/") || l.contains("nintendologo") || l.contains("startup") {
+        return false;
+    }
+    true
+}
+
+fn is_switch_title_id(s: &str) -> bool {
+    s.len() == 16 && s.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+fn parse_switch_bracket_version(tag: &str) -> Option<String> {
+    let t = tag.trim();
+    if t.is_empty() {
+        return None;
+    }
+    let body = t.strip_prefix('v').or_else(|| t.strip_prefix('V')).unwrap_or(t);
+    if body.is_empty() {
+        return None;
+    }
+    // 纯数字补丁号：[v0] / [v65536] / [v131072]（必须带 v/V 前缀避免误把年份当版本）
+    if (t.starts_with('v') || t.starts_with('V')) && body.chars().all(|c| c.is_ascii_digit()) {
+        return Some(format_switch_version(body));
+    }
+    // 语义化版本号：[v2.1.0] / [v1.0.2] / [1.4.0]
+    if body.contains('.')
+        && body.len() <= 16
+        && body.chars().all(|c| c.is_ascii_digit() || c == '.')
+        && body.chars().next().is_some_and(|c| c.is_ascii_digit())
+    {
+        return Some(format!("v{body}"));
+    }
+    None
+}
+
+/// 从任意文本中提取 16 位十六进制 Switch Title ID（优先匹配 0100 开头，并排除全 0 或全 F 等无效占位值）
+pub(crate) fn extract_switch_title_id_from_text(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut fallback: Option<String> = None;
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_hexdigit() {
+            let start = i;
+            while i < bytes.len() && bytes[i].is_ascii_hexdigit() {
+                i += 1;
+            }
+            if i - start == 16 {
+                let cand = text[start..i].to_ascii_uppercase();
+                // 过滤全 0 或全 F 等无意义十六进制占位串
+                let invalid_dummy = cand.bytes().all(|b| b == b'0') || cand.bytes().all(|b| b == b'F');
+                if !invalid_dummy {
+                    if cand.starts_with("0100") || cand.starts_with("010") {
+                        return Some(cand);
+                    }
+                    if fallback.is_none() {
+                        fallback = Some(cand);
+                    }
+                }
+            }
+        } else {
+            i += 1;
+        }
+    }
+    fallback
+}
+
+/// 从容器内明文 `.tik` 文件名或 Ticket Rights ID (offset 0x2A0) 提取 16 位 Title ID
+fn extract_title_id_from_tickets<R: Read + Seek>(r: &mut R, entries: &[FsEntry]) -> Option<String> {
+    for e in entries {
+        if !e.name.to_ascii_lowercase().ends_with(".tik") {
+            continue;
+        }
+        let base = Path::new(&e.name)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(&e.name);
+        if base.len() >= 16 && is_switch_title_id(&base[..16]) {
+            return Some(base[..16].to_ascii_uppercase());
+        }
+        if e.size >= 0x2B0 && e.size <= 8192 {
+            if let Some(tik) = read_slice(r, e.abs_off, e.size as usize) {
+                let tid_bytes = &tik[0x2A0..0x2A8];
+                if tid_bytes.iter().any(|&b| b != 0) {
+                    let hex: String = tid_bytes.iter().map(|b| format!("{b:02X}")).collect();
+                    return Some(hex);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// 推导 Switch 游戏本体 Base Title ID 候选顺序（兼容 Base `000`、Update `800` 与 DLC `+0x1000` 偏移规则）
+pub(crate) fn switch_base_title_id_candidates(tid: &str) -> Vec<String> {
+    let clean = tid.trim().to_ascii_uppercase();
+    if !is_switch_title_id(&clean) {
+        return Vec::new();
+    }
+    let Ok(val) = u64::from_str_radix(&clean, 16) else {
+        return vec![clean];
+    };
+    let low = val & 0xFFF;
+    let mut out = Vec::with_capacity(3);
+    if low == 0x000 {
+        out.push(clean);
+    } else if low == 0x800 {
+        let base = format!("{:016X}", val & !0xFFFu64);
+        out.push(base);
+        out.push(clean);
+    } else {
+        // DLC 通常位于 Base + 0x1000 + index（如 01007EF00011F001 -> 01007EF00011E000）
+        let aligned = val & !0xFFFu64;
+        if aligned >= 0x1000 {
+            out.push(format!("{:016X}", aligned - 0x1000));
+        }
+        out.push(format!("{aligned:016X}"));
+        out.push(clean);
+    }
+    out
+}
+
+static SWITCH_CACHE_DIR_OVERRIDE: OnceLock<PathBuf> = OnceLock::new();
+
+/// 注册外部指定的 Switch 封面/元数据缓存目录（供 Windows Shell AppContainer 缩略图 DLL 注入真实绝对路径）
+pub fn set_switch_cache_dir(dir: PathBuf) {
+    let _ = SWITCH_CACHE_DIR_OVERRIDE.set(dir);
+}
+
+/// 返回 AppLook 本地 Switch 图集/元数据缓存候选根目录列表
+fn switch_cache_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    if let Some(ov) = SWITCH_CACHE_DIR_OVERRIDE.get() {
+        roots.push(ov.clone());
+    }
+    if let Ok(env_dir) = std::env::var("APPLOOK_SWITCH_CACHE_DIR") {
+        let trimmed = env_dir.trim();
+        if !trimmed.is_empty() {
+            roots.push(PathBuf::from(trimmed));
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            roots.push(PathBuf::from(local).join("AppLook").join("cache").join("switch"));
+        }
+        if let Ok(prof) = std::env::var("USERPROFILE") {
+            roots.push(
+                PathBuf::from(prof)
+                    .join("AppData")
+                    .join("Local")
+                    .join("AppLook")
+                    .join("cache")
+                    .join("switch"),
+            );
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(home) = std::env::var("HOME") {
+            roots.push(
+                PathBuf::from(home)
+                    .join("Library")
+                    .join("Caches")
+                    .join("AppLook")
+                    .join("switch"),
+            );
+        }
+    }
+    if let Ok(xdg) = std::env::var("XDG_CACHE_HOME") {
+        if !xdg.trim().is_empty() {
+            roots.push(PathBuf::from(xdg).join("applook").join("switch"));
+        }
+    }
+    if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
+        roots.push(PathBuf::from(home).join(".cache").join("applook").join("switch"));
+    }
+    roots
+}
+
+fn find_cached_switch_dir(tid: &str) -> Option<PathBuf> {
+    let roots = switch_cache_roots();
+    let cands = switch_base_title_id_candidates(tid);
+    for root in &roots {
+        for cand in &cands {
+            let dir = root.join(cand);
+            if dir.is_dir() {
+                return Some(dir);
+            }
+        }
+    }
+    None
+}
+
+fn load_cached_switch_icon_bytes(tid: &str) -> Option<Vec<u8>> {
+    let dir = find_cached_switch_dir(tid)?;
+    for name in ["icon.jpg", "icon.png"] {
+        let p = dir.join(name);
+        if let Ok(bytes) = fs::read(&p) {
+            if bytes.len() >= 128 {
+                return Some(bytes);
+            }
+        }
+    }
+    None
+}
+
+/// 从 AppLook 本地缓存目录读取先前联网保存的 Switch 官方封面、横幅、截图与元数据（纯离线零延迟）
+fn apply_cached_switch_metadata(info: &mut PackageInfo, game: &mut GamePackageInfo) {
+    let Some(tid) = game.title_id.as_deref() else {
+        return;
+    };
+    let Some(dir) = find_cached_switch_dir(tid) else {
+        return;
+    };
+
+    // 1. 封面图
+    for name in ["icon.jpg", "icon.png"] {
+        let p = dir.join(name);
+        if let Ok(bytes) = fs::read(&p) {
+            if bytes.len() >= 128 {
+                info.icon_png_bytes = Some(bytes.clone());
+                if let Some(m) = encode_media_image("cover.jpg", &bytes, 1024) {
+                    game.media_images.push(m);
+                }
+                break;
+            }
+        }
+    }
+
+    // 2. 横幅与 eShop 截图
+    for fname in ["banner.jpg", "screen_1.jpg", "screen_2.jpg", "screen_3.jpg", "screen_4.jpg"] {
+        let p = dir.join(fname);
+        if let Ok(bytes) = fs::read(&p) {
+            if bytes.len() >= 128 {
+                if let Some(m) = encode_media_image(fname, &bytes, 1280) {
+                    if fname == "banner.jpg" && game.background_png_base64.is_none() {
+                        if let Some(bg) = encode_media_image(fname, &bytes, 420) {
+                            game.background_png_base64 = Some(bg.png_base64);
+                        }
+                    }
+                    game.media_images.push(m);
+                }
+            }
+        }
+    }
+
+    // 3. 官方元数据（meta.json）
+    if let Ok(raw) = fs::read_to_string(dir.join("meta.json")) {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) {
+            if let Some(name) = v.get("name").and_then(|x| x.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+                info.app_name = Some(name.to_string());
+            }
+            if info.publisher.is_none() {
+                if let Some(pub_s) = v.get("publisher").and_then(|x| x.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+                    info.publisher = Some(pub_s.to_string());
+                }
+            }
+            if game.build_date.is_none() {
+                if let Some(rel) = v.get("releaseDate").and_then(|x| x.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+                    game.build_date = Some(rel.to_string());
+                }
+            }
+            if info.description.is_none() {
+                let desc = v
+                    .get("intro")
+                    .and_then(|x| x.as_str())
+                    .or_else(|| v.get("description").and_then(|x| x.as_str()))
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                if let Some(d) = desc {
+                    info.description = Some(d.to_string());
+                }
+            }
+            if let Some(langs) = v.get("languages").and_then(|x| x.as_array()) {
+                let mut uniq: Vec<String> = Vec::new();
+                for l in langs {
+                    if let Some(ls) = l.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                        if !uniq.iter().any(|u| u.eq_ignore_ascii_case(ls)) {
+                            uniq.push(ls.to_string());
+                        }
+                    }
+                }
+                if !uniq.is_empty() {
+                    if game.language_count.is_none() {
+                        game.language_count = Some(uniq.len());
+                    }
+                    game.raw_params.push(KeyValue {
+                        key: "eShop.Languages".to_string(),
+                        value: uniq.join(", "),
+                    });
+                }
+            }
+            if let Some(cats) = v.get("category").and_then(|x| x.as_array()) {
+                let genres: Vec<&str> = cats.iter().filter_map(|x| x.as_str()).collect();
+                if !genres.is_empty() {
+                    info.extra_fields.push(KeyValue {
+                        key: "Genre".to_string(),
+                        value: genres.join(" / "),
+                    });
+                }
+            }
+            if let Some(players) = v.get("numberOfPlayers").and_then(|x| x.as_u64()) {
+                if players > 0 {
+                    game.raw_params.push(KeyValue {
+                        key: "eShop.Players".to_string(),
+                        value: players.to_string(),
+                    });
+                }
+            }
+            if let Some(nsu) = v.get("nsuId").and_then(|x| x.as_str()).filter(|s| !s.is_empty()) {
+                game.raw_params.push(KeyValue {
+                    key: "eShop.NSUId".to_string(),
+                    value: nsu.to_string(),
+                });
             }
         }
     }
@@ -649,7 +1034,7 @@ struct SwitchKeys {
     titlekek: HashMap<u8, [u8; 16]>,
 }
 
-/// 按标准搜索路径加载用户自备 prod.keys 文件
+/// 按标准搜索路径加载用户自备 prod.keys 文件（兼容 Windows USERPROFILE 与主流模拟器目录）
 fn load_user_prod_keys(target_path: &Path) -> Option<SwitchKeys> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Ok(env_p) = std::env::var("APPLOOK_PROD_KEYS") {
@@ -657,15 +1042,32 @@ fn load_user_prod_keys(target_path: &Path) -> Option<SwitchKeys> {
     }
     if let Some(parent) = target_path.parent() {
         candidates.push(parent.join("prod.keys"));
+        if let Some(grand) = parent.parent() {
+            candidates.push(grand.join("prod.keys"));
+        }
     }
-    if let Ok(home) = std::env::var("HOME") {
-        let h = PathBuf::from(home);
-        candidates.push(h.join(".config").join("applook").join("prod.keys"));
-        candidates.push(h.join(".switch").join("prod.keys"));
+    for env_key in ["HOME", "USERPROFILE"] {
+        if let Ok(home) = std::env::var(env_key) {
+            let h = PathBuf::from(home);
+            candidates.push(h.join(".switch").join("prod.keys"));
+            candidates.push(h.join(".config").join("applook").join("prod.keys"));
+            candidates.push(h.join("Library").join("Application Support").join("AppLook").join("prod.keys"));
+            candidates.push(h.join(".local").join("share").join("yuzu").join("keys").join("prod.keys"));
+            candidates.push(h.join(".config").join("Ryujinx").join("system").join("prod.keys"));
+        }
     }
     if let Ok(appdata) = std::env::var("APPDATA") {
         let a = PathBuf::from(appdata);
         candidates.push(a.join("AppLook").join("prod.keys"));
+        candidates.push(a.join("PKGViewer").join("prod.keys"));
+        candidates.push(a.join("Ryujinx").join("system").join("prod.keys"));
+        candidates.push(a.join("yuzu").join("keys").join("prod.keys"));
+        candidates.push(a.join("suyu").join("keys").join("prod.keys"));
+        candidates.push(a.join("sudachi").join("keys").join("prod.keys"));
+        candidates.push(a.join("eden").join("keys").join("prod.keys"));
+    }
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        candidates.push(PathBuf::from(local).join("AppLook").join("prod.keys"));
     }
 
     let content = candidates
@@ -1125,5 +1527,60 @@ mod tests {
         assert_eq!(parsed.req_sys_ver, "1074266112");
         assert_eq!(parsed.nca_roles.get(&"aa".repeat(16)).map(String::as_str), Some("Program"));
         assert_eq!(parsed.nca_roles.get(&"bb".repeat(16)).map(String::as_str), Some("Control"));
+    }
+
+    #[test]
+    fn test_switch_filename_semver_and_base_title_id_derivation() {
+        let mut info = PackageInfo::new(
+            crate::model::PackageKind::SwitchXci,
+            "[XCI][v2.1.0]Metroid Dread [010093801237C000](1G+1U)(MOD11.0.0).xci".to_string(),
+            String::new(),
+            0,
+        );
+        let mut game = GamePackageInfo::default();
+        let p = Path::new(
+            r"D:\ns\NS\Rom\[XCI][v2.1.0]Metroid Dread [010093801237C000](1G+1U)(MOD11.0.0).xci",
+        );
+        apply_switch_filename_fallback(p, &mut info, &mut game);
+        assert_eq!(game.title_id.as_deref(), Some("010093801237C000"));
+        assert_eq!(game.content_version.as_deref(), Some("v2.1.0"));
+        assert_eq!(info.app_name.as_deref(), Some("Metroid Dread"));
+
+        assert_eq!(
+            switch_base_title_id_candidates("010093801237C000"),
+            vec!["010093801237C000".to_string()]
+        );
+        assert_eq!(
+            switch_base_title_id_candidates("010093801237C800"),
+            vec!["010093801237C000".to_string(), "010093801237C800".to_string()]
+        );
+        assert_eq!(
+            switch_base_title_id_candidates("01007EF00011F001")[0],
+            "01007EF00011E000"
+        );
+
+        // 校验无效全 0 / 全 F 占位 ID 不会被误识别为 Switch Title ID
+        assert_eq!(extract_switch_title_id_from_text("game_[0000000000000000].xci"), None);
+        assert_eq!(extract_switch_title_id_from_text("game_[FFFFFFFFFFFFFFFF].nsp"), None);
+        assert_eq!(
+            extract_switch_title_id_from_text("0000000000000000_010093801237C000.xci").as_deref(),
+            Some("010093801237C000")
+        );
+
+        // 校验 XCI logo 分区的通用 NintendoLogo.png 会被自动排除，而正常封面图保留
+        let nintendo_logo = FsEntry {
+            name: "logo/NintendoLogo.png".to_string(),
+            abs_off: 0,
+            size: 8192,
+            codec: None,
+        };
+        let real_cover = FsEntry {
+            name: "cover.jpg".to_string(),
+            abs_off: 0,
+            size: 65536,
+            codec: None,
+        };
+        assert!(!is_switch_embedded_cover_entry(&nintendo_logo));
+        assert!(is_switch_embedded_cover_entry(&real_cover));
     }
 }

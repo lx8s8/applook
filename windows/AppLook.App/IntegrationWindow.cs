@@ -7,10 +7,13 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using AppLook.Shared;
 using Microsoft.Win32;
 
 namespace AppLook.App
@@ -22,10 +25,12 @@ namespace AppLook.App
     {
         private const string ThumbClsid = "{A79C6F91-6639-4988-AAD3-F5EBB529D8E6}";
         private const string ThumbIid = "{E357FCCD-A995-4576-B01F-234630154E96}";
+        // 覆盖移动应用、桌面安装包与全套主机游戏包共 22 种缩略图格式
         private static readonly string[] ThumbExtensions =
         {
             ".apk", ".aab", ".apkm", ".apks", ".xapk", ".aar",
             ".ipa", ".tipa", ".hap", ".hsp", ".deb",
+            ".pkg", ".nsp", ".xci", ".exfat", ".ffpfsc", ".xex",
             ".msix", ".appx", ".msixbundle", ".appxbundle", ".nupkg"
         };
 
@@ -59,11 +64,17 @@ namespace AppLook.App
         private readonly Brush _errBrush;
         private readonly Style _btnStyle;
         private readonly Style _primaryStyle;
+        private CancellationTokenSource _preCacheCts;
 
         public IntegrationWindow(bool isDark)
         {
             _isDark = isDark;
             ThemeHelper.ApplyTitleBarTheme(this, isDark);
+            Closed += (_, _) =>
+            {
+                try { _preCacheCts?.Cancel(); _preCacheCts?.Dispose(); } catch { }
+                _preCacheCts = null;
+            };
 
             var s = L10n.Current;
             Title = s.IntTitle;
@@ -247,7 +258,46 @@ namespace AppLook.App
             }
             _cardsStack.Children.Add(BuildCard(s.IntRustyTitle, rfStatus, rfColor, rfActions));
 
-            // 5. 自定义 CSS 样式目录
+            // 5. Nintendo Switch 密钥与封面批量预缓存工具
+            var zh = L10n.IsZh;
+            var prodKeysPath = FindExistingSwitchProdKeys();
+            var swCacheDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "AppLook", "cache", "switch");
+            int cachedGames = 0;
+            try
+            {
+                if (Directory.Exists(swCacheDir))
+                    cachedGames = Directory.GetDirectories(swCacheDir).Length;
+            }
+            catch { }
+
+            string swStatus = prodKeysPath != null
+                ? (zh
+                    ? $"已检测到 prod.keys：{prodKeysPath}\n已缓存 Switch 游戏封面：{cachedGames} 款（支持桌面离线缩略图）"
+                    : $"Detected prod.keys: {prodKeysPath}\nCached Switch game covers: {cachedGames}")
+                : (zh
+                    ? $"未检测到本机 prod.keys（已缓存在线封面：{cachedGames} 款）\n可导入自备 prod.keys 实现纯离线解密，或一键扫描 ROM 目录批量点亮桌面缩略图"
+                    : $"No local prod.keys found (cached online covers: {cachedGames})\nImport your own prod.keys for offline decryption, or batch pre-cache a ROM folder");
+            Brush swColor = prodKeysPath != null || cachedGames > 0 ? _okBrush : _muted;
+
+            var swActions = new List<Button>
+            {
+                MakeBtn(zh ? "导入 prod.keys…" : "Import prod.keys…", primary: false, ImportSwitchProdKeys),
+                MakeBtn(zh ? "扫描目录预缓存封面…" : "Pre-cache Switch Folder…", primary: true, StartBatchPreCacheSwitchFolder),
+                MakeBtn(zh ? "打开缓存目录" : "Open Cache Folder", primary: false, () =>
+                {
+                    Directory.CreateDirectory(swCacheDir);
+                    OpenInShell(swCacheDir);
+                })
+            };
+            _cardsStack.Children.Add(BuildCard(
+                zh ? "Nintendo Switch 封面与密钥配置" : "Nintendo Switch Covers & Keys",
+                swStatus,
+                swColor,
+                swActions));
+
+            // 6. 自定义 CSS 样式目录
             var cssDir = CoreBridge.CustomCssDirectory;
             var cssActions = new List<Button>
             {
@@ -258,6 +308,136 @@ namespace AppLook.App
                 })
             };
             _cardsStack.Children.Add(BuildCard(s.IntCssTitle, string.Format(s.IntCssDesc, cssDir), _muted, cssActions));
+        }
+
+        /// <summary>
+        /// 按标准路径探测本机是否已备有 Switch prod.keys
+        /// </summary>
+        private static string FindExistingSwitchProdKeys()
+        {
+            var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var cands = new[]
+            {
+                Path.Combine(appData, "AppLook", "prod.keys"),
+                Path.Combine(localAppData, "AppLook", "prod.keys"),
+                Path.Combine(userProfile, ".switch", "prod.keys"),
+                Path.Combine(appData, "PKGViewer", "prod.keys"),
+                Path.Combine(appData, "Ryujinx", "system", "prod.keys"),
+                Path.Combine(appData, "yuzu", "keys", "prod.keys"),
+                Path.Combine(appData, "suyu", "keys", "prod.keys"),
+                Path.Combine(appData, "sudachi", "keys", "prod.keys"),
+                Path.Combine(appData, "eden", "keys", "prod.keys")
+            };
+            return cands.FirstOrDefault(p => !string.IsNullOrWhiteSpace(p) && File.Exists(p));
+        }
+
+        /// <summary>
+        /// 导入用户自备的 prod.keys 至 AppLook 配置目录并授予缩略图沙箱只读权限
+        /// </summary>
+        private void ImportSwitchProdKeys()
+        {
+            var zh = L10n.IsZh;
+            var dlg = new OpenFileDialog
+            {
+                Title = zh ? "选择本地 Switch prod.keys 文件" : "Select Switch prod.keys",
+                Filter = "Switch Keys (prod.keys)|prod.keys;*.keys|All Files|*.*"
+            };
+            if (dlg.ShowDialog(this) != true) return;
+
+            try
+            {
+                var content = File.ReadAllText(dlg.FileName, Encoding.UTF8);
+                if (content.IndexOf("header_key", StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    MessageBox.Show(
+                        this,
+                        zh ? "所选文件未包含有效的 header_key，请确认选择的是正确的 prod.keys" : "Selected file does not contain a valid header_key",
+                        "AppLook",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                    return;
+                }
+
+                var destDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AppLook");
+                Directory.CreateDirectory(destDir);
+                var destFile = Path.Combine(destDir, "prod.keys");
+                File.Copy(dlg.FileName, destFile, overwrite: true);
+                SwitchMetadataFetcher.GrantAppContainerReadAcl(destDir, isDirectory: true);
+                SwitchMetadataFetcher.GrantAppContainerReadAcl(destFile, isDirectory: false);
+
+                RebuildDiagnostics();
+                MessageBox.Show(
+                    this,
+                    zh ? $"已导入 prod.keys 至 {destFile}\n现已支持离线解密 Switch 封面与元数据" : $"Imported prod.keys to {destFile}",
+                    "AppLook",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, "AppLook", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        /// <summary>
+        /// 批量扫描指定目录中的 Switch .xci / .nsp 文件并预缓存官方封面，同时通知资源管理器刷新缩略图
+        /// </summary>
+        private void StartBatchPreCacheSwitchFolder()
+        {
+            var zh = L10n.IsZh;
+            var folder = MainWindow.PickExportFolderForOwner(
+                this,
+                zh ? "选择要预缓存封面的 Switch ROM 文件夹" : "Choose Switch ROM folder to pre-cache covers");
+            if (string.IsNullOrWhiteSpace(folder)) return;
+
+            try { _preCacheCts?.Cancel(); _preCacheCts?.Dispose(); } catch { }
+            var cts = new CancellationTokenSource();
+            _preCacheCts = cts;
+            var ct = cts.Token;
+
+            var origTitle = Title;
+            Title = zh ? "正在扫描并缓存 Switch 封面…" : "Pre-caching Switch covers…";
+
+            Task.Run(async () =>
+            {
+                try
+                {
+                    int hit = await SwitchMetadataFetcher.PreCacheDirectoryAsync(folder, ct, (done, total, name) =>
+                    {
+                        _ = Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            if (!ct.IsCancellationRequested)
+                                Title = zh ? $"Switch 封面预缓存 ({done}/{total}) - {name}" : $"Caching Switch covers ({done}/{total}) - {name}";
+                        }));
+                    }).ConfigureAwait(false);
+
+                    if (ct.IsCancellationRequested) return;
+                    _ = Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        Title = origTitle;
+                        RebuildDiagnostics();
+                        MessageBox.Show(
+                            this,
+                            zh
+                                ? $"扫描完成：共成功缓存并通知刷新 {hit} 个 Switch 文件的官方封面\n若资源管理器仍显示旧图标，请按 F5 或点击上方「清理缩略图缓存」"
+                                : $"Completed: cached and notified {hit} Switch game covers",
+                            "AppLook",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Information);
+                    }));
+                }
+                catch (OperationCanceledException) { }
+                catch (Exception ex)
+                {
+                    _ = Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        Title = origTitle;
+                        MessageBox.Show(this, ex.Message, "AppLook", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    }));
+                }
+            }, ct);
         }
 
         private Border BuildCard(string title, string statusText, Brush statusBrush, List<Button> actions)
@@ -385,6 +565,20 @@ namespace AppLook.App
                     };
                     using var p = Process.Start(psi);
                     p?.WaitForExit(5000);
+
+                    var switchCacheDir = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        "AppLook", "cache", "switch");
+                    Directory.CreateDirectory(switchCacheDir);
+                    var psiCache = new ProcessStartInfo
+                    {
+                        FileName = "icacls.exe",
+                        Arguments = $"\"{switchCacheDir}\" /grant \"*S-1-15-2-1:(OI)(CI)(RX)\" /T /Q",
+                        UseShellExecute = false,
+                        CreateNoWindow = true
+                    };
+                    using var pc = Process.Start(psiCache);
+                    pc?.WaitForExit(5000);
                 }
                 catch { }
 
@@ -397,19 +591,28 @@ namespace AppLook.App
                 }
 
                 using (var progKey = Registry.CurrentUser.CreateSubKey(@"Software\Classes\AppLook.Package"))
+                {
                     progKey?.SetValue("Treatment", 0, RegistryValueKind.DWord);
+                    progKey?.SetValue("ThumbnailCutoff", 1, RegistryValueKind.DWord);
+                }
                 using (var progThumb = Registry.CurrentUser.CreateSubKey($@"Software\Classes\AppLook.Package\ShellEx\{ThumbIid}"))
                     progThumb?.SetValue(null, ThumbClsid);
 
                 foreach (var ext in ThumbExtensions)
                 {
                     using (var extRoot = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{ext}"))
+                    {
                         extRoot?.SetValue("Treatment", 0, RegistryValueKind.DWord);
+                        extRoot?.SetValue("ThumbnailCutoff", 1, RegistryValueKind.DWord);
+                    }
                     using (var extThumb = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{ext}\ShellEx\{ThumbIid}"))
                         extThumb?.SetValue(null, ThumbClsid);
 
                     using (var sfaRoot = Registry.CurrentUser.CreateSubKey($@"Software\Classes\SystemFileAssociations\{ext}"))
+                    {
                         sfaRoot?.SetValue("Treatment", 0, RegistryValueKind.DWord);
+                        sfaRoot?.SetValue("ThumbnailCutoff", 1, RegistryValueKind.DWord);
+                    }
                     using (var sfaThumb = Registry.CurrentUser.CreateSubKey($@"Software\Classes\SystemFileAssociations\{ext}\ShellEx\{ThumbIid}"))
                         sfaThumb?.SetValue(null, ThumbClsid);
                 }

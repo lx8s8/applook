@@ -258,6 +258,7 @@ namespace AppLook.App
                 {
                     progKey?.SetValue(null, s.AssocProgDesc);
                     progKey?.SetValue("Treatment", 0, RegistryValueKind.DWord);
+                    progKey?.SetValue("ThumbnailCutoff", 1, RegistryValueKind.DWord);
                 }
                 using (var iconKey = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{ProgId}\DefaultIcon"))
                 {

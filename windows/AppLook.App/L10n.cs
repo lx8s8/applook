@@ -110,6 +110,9 @@ namespace AppLook.App
     {
         public static string PreferredLocaleTag { get; } = CultureInfo.CurrentUICulture?.Name ?? "en-US";
 
+        // 判断当前系统界面是否为中文环境
+        public static bool IsZh { get; } = PreferredLocaleTag.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+
         public static AppStrings Current { get; } = Resolve(PreferredLocaleTag);
 
         private static AppStrings Resolve(string raw)

@@ -4,12 +4,14 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using AppLook.Shared;
 using Microsoft.Win32;
 
 namespace QuickLook.Plugin.AppLook
@@ -40,6 +42,14 @@ namespace QuickLook.Plugin.AppLook
             public List<TrophyItem> Items = new List<TrophyItem>();
         }
 
+        private sealed class GameTabSlot
+        {
+            public string Key;
+            public TextBlock Label;
+            public Button Button;
+            public UIElement Content;
+        }
+
         private Brush CoverPaneBrush => BrushFromHex(_isDark ? "#1E2026" : "#F6F8FB");
         private Brush CoverPillBgBrush => BrushFromHex(_isDark ? "#2A2D36" : "#FFFFFF");
         private Brush RowSelectedBrush => BrushFromHex(_isDark ? "#243554" : "#E8F0FE");
@@ -49,7 +59,7 @@ namespace QuickLook.Plugin.AppLook
         private Brush WarnTextBrush => BrushFromHex(_isDark ? "#FFD599" : "#92400E");
 
         /// <summary>
-        /// 渲染主机游戏包专属全窗自适应双栏多 Tab 工作台
+        /// 渲染主机游戏包专属全窗自适应双栏多 Tab 工作台（支持 Switch 异步局部增量刷新而不打断文件页浏览）
         /// </summary>
         private void RenderGame(PackageInfo info, GamePackageInfo game)
         {
@@ -57,6 +67,26 @@ namespace QuickLook.Plugin.AppLook
             var zh = s.PreferZhDesc;
             var pkgPath = info.FilePath;
 
+            // 若为 Switch 包且无本地解密封面，先同步命中本地缓存（0ms）；半截或未命中时后台增量补齐
+            bool needAsyncSwitchFetch = false;
+            if (string.Equals(game.Console, "Switch", StringComparison.OrdinalIgnoreCase)
+                && string.IsNullOrWhiteSpace(info.IconPngBase64)
+                && SwitchMetadataFetcher.IsValidSwitchTitleId(game.TitleId))
+            {
+                var cached = SwitchMetadataFetcher.TryLoadFromCache(game.TitleId);
+                if (cached != null)
+                {
+                    ApplySwitchOnlineMetadata(info, game, cached);
+                    if (!cached.IsComplete)
+                        needAsyncSwitchFetch = true;
+                }
+                else
+                {
+                    needAsyncSwitchFetch = true;
+                }
+            }
+
+            GameHost.Children.Clear();
             var outerGrid = new Grid();
             outerGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             outerGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -73,6 +103,7 @@ namespace QuickLook.Plugin.AppLook
                 UseLayoutRounding = true
             };
             var shellGrid = new Grid();
+            bool coverCollapsed = false;
             var coverCol = new ColumnDefinition { Width = new GridLength(240) };
             shellGrid.ColumnDefinitions.Add(coverCol);
             shellGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -81,7 +112,6 @@ namespace QuickLook.Plugin.AppLook
             var headerBar = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
             var rightTools = new StackPanel { Orientation = Orientation.Horizontal };
 
-            bool coverCollapsed = false;
             var toggleCoverLbl = new TextBlock
             {
                 Text = zh ? "◧ 收起封面" : "◧ Hide cover",
@@ -193,14 +223,15 @@ namespace QuickLook.Plugin.AppLook
             };
             DockPanel.SetDock(fmtTag, Dock.Left);
             titleRow.Children.Add(fmtTag);
-            titleRow.Children.Add(new TextBlock
+            var coverTitleTb = new TextBlock
             {
                 Text = string.IsNullOrWhiteSpace(info.AppName) ? info.FileName : info.AppName,
                 Foreground = _textBrush,
                 FontSize = 15,
                 FontWeight = FontWeights.Bold,
                 TextWrapping = TextWrapping.Wrap
-            });
+            };
+            titleRow.Children.Add(coverTitleTb);
             coverStack.Children.Add(titleRow);
 
             // Title ID 副标题
@@ -231,6 +262,7 @@ namespace QuickLook.Plugin.AppLook
 
             coverScroll.Content = coverStack;
             coverPane.Child = coverScroll;
+            coverPane.Visibility = coverCollapsed ? Visibility.Collapsed : Visibility.Visible;
             Grid.SetColumn(coverPane, 0);
             shellGrid.Children.Add(coverPane);
 
@@ -265,19 +297,6 @@ namespace QuickLook.Plugin.AppLook
 
             void SetStatus(string msg) => statusText.Text = string.IsNullOrWhiteSpace(msg) ? defaultStatus : msg;
 
-            var tabDefs = new List<KeyValuePair<string, UIElement>>
-            {
-                new KeyValuePair<string, UIElement>(zh ? "概览 Info" : "Info", BuildGameInfoTab(info, game, pkgPath, zh, SetStatus))
-            };
-            if (game.Files?.Count > 0)
-                tabDefs.Add(new KeyValuePair<string, UIElement>($"{(zh ? "文件" : "Files")} ({game.Files.Count})", BuildGameFilesTab(info, game, pkgPath, zh, SetStatus)));
-            if (game.MediaImages?.Count > 0)
-                tabDefs.Add(new KeyValuePair<string, UIElement>($"{(zh ? "图集" : "Images")} ({game.MediaImages.Count})", BuildGameImagesTab(info, game, pkgPath, zh, SetStatus)));
-            if (game.Trophies?.Items?.Count > 0)
-                tabDefs.Add(new KeyValuePair<string, UIElement>($"{(zh ? "奖杯" : "Trophies")} ({game.Trophies.Total})", BuildGameTrophiesTab(info, game.Trophies, pkgPath, zh, SetStatus)));
-            if (game.RawParams?.Count > 0)
-                tabDefs.Add(new KeyValuePair<string, UIElement>($"{(zh ? "参数" : "Details")} ({game.RawParams.Count})", BuildGameDetailsTab(game, zh)));
-
             var tabBarBorder = new Border
             {
                 Background = _pillBrush,
@@ -302,13 +321,28 @@ namespace QuickLook.Plugin.AppLook
             rightDock.Children.Add(statusBorder);
 
             var contentHost = new Border { Padding = new Thickness(14, 12, 14, 12) };
-            var tabButtons = new List<Button>();
-            for (int i = 0; i < tabDefs.Count; i++)
+            var tabSlots = new List<GameTabSlot>();
+            string activeTabKey = "info";
+
+            void ActivateTab(string key)
             {
-                var captured = i;
+                var target = tabSlots.FirstOrDefault(t => t.Key == key) ?? tabSlots.FirstOrDefault();
+                if (target == null) return;
+                activeTabKey = target.Key;
+                foreach (var sl in tabSlots)
+                {
+                    bool active = sl.Key == target.Key;
+                    sl.Button.Background = active ? _cardBrush : Brushes.Transparent;
+                    sl.Button.BorderBrush = active ? _techBrush : Brushes.Transparent;
+                }
+                contentHost.Child = target.Content;
+            }
+
+            GameTabSlot AddOrInsertTab(string key, string labelText, UIElement content, int insertIndex = -1)
+            {
                 var lbl = new TextBlock
                 {
-                    Text = tabDefs[i].Key,
+                    Text = labelText,
                     FontSize = 12,
                     FontWeight = FontWeights.SemiBold,
                     Foreground = _textBrush
@@ -321,25 +355,32 @@ namespace QuickLook.Plugin.AppLook
                     padding: new Thickness(10, 4, 10, 4),
                     margin: new Thickness(0, 0, 6, 0)
                 );
-                btn.Click += (_, _) =>
+                var slot = new GameTabSlot { Key = key, Label = lbl, Button = btn, Content = content };
+                btn.Click += (_, _) => ActivateTab(key);
+                if (insertIndex >= 0 && insertIndex <= tabSlots.Count)
                 {
-                    for (int j = 0; j < tabButtons.Count; j++)
-                    {
-                        var active = j == captured;
-                        tabButtons[j].Background = active ? _cardBrush : Brushes.Transparent;
-                        tabButtons[j].BorderBrush = active ? _techBrush : Brushes.Transparent;
-                    }
-                    contentHost.Child = tabDefs[captured].Value;
-                };
-                tabButtons.Add(btn);
-                tabBar.Children.Add(btn);
+                    tabSlots.Insert(insertIndex, slot);
+                    tabBar.Children.Insert(insertIndex, btn);
+                }
+                else
+                {
+                    tabSlots.Add(slot);
+                    tabBar.Children.Add(btn);
+                }
+                return slot;
             }
-            if (tabButtons.Count > 0)
-            {
-                tabButtons[0].Background = _cardBrush;
-                tabButtons[0].BorderBrush = _techBrush;
-                contentHost.Child = tabDefs[0].Value;
-            }
+
+            AddOrInsertTab("info", zh ? "概览 Info" : "Info", BuildGameInfoTab(info, game, pkgPath, zh, SetStatus));
+            if (game.Files?.Count > 0)
+                AddOrInsertTab("files", $"{(zh ? "文件" : "Files")} ({game.Files.Count})", BuildGameFilesTab(info, game, pkgPath, zh, SetStatus));
+            if (game.MediaImages?.Count > 0)
+                AddOrInsertTab("images", $"{(zh ? "图集" : "Images")} ({game.MediaImages.Count})", BuildGameImagesTab(info, game, pkgPath, zh, SetStatus));
+            if (game.Trophies?.Items?.Count > 0)
+                AddOrInsertTab("trophies", $"{(zh ? "奖杯" : "Trophies")} ({game.Trophies.Total})", BuildGameTrophiesTab(info, game.Trophies, pkgPath, zh, SetStatus));
+            if (game.RawParams?.Count > 0)
+                AddOrInsertTab("details", $"{(zh ? "参数" : "Details")} ({game.RawParams.Count})", BuildGameDetailsTab(game, zh));
+
+            ActivateTab("info");
 
             rightDock.Children.Add(contentHost);
             Grid.SetColumn(rightDock, 1);
@@ -349,6 +390,223 @@ namespace QuickLook.Plugin.AppLook
             Grid.SetRow(shellBorder, 1);
             outerGrid.Children.Add(shellBorder);
             GameHost.Children.Add(outerGrid);
+
+            if (needAsyncSwitchFetch)
+            {
+                // 异步拉取到位后仅局部刷新封面、概览与图集页，避免重置用户正在浏览的文件页滚动和筛选状态
+                void ApplyIncrementalUi()
+                {
+                    var newBmp = DecodeBase64Image(info.IconPngBase64);
+                    if (newBmp != null)
+                        coverFrame.Child = new Image { Source = newBmp, Stretch = Stretch.UniformToFill };
+                    if (!string.IsNullOrWhiteSpace(info.AppName))
+                        coverTitleTb.Text = info.AppName;
+
+                    var infoSlot = tabSlots.FirstOrDefault(t => t.Key == "info");
+                    if (infoSlot != null)
+                    {
+                        infoSlot.Content = BuildGameInfoTab(info, game, pkgPath, zh, SetStatus);
+                        if (activeTabKey == "info")
+                            contentHost.Child = infoSlot.Content;
+                    }
+
+                    if (game.MediaImages?.Count > 0)
+                    {
+                        var imgTitle = $"{(zh ? "图集" : "Images")} ({game.MediaImages.Count})";
+                        var imgSlot = tabSlots.FirstOrDefault(t => t.Key == "images");
+                        if (imgSlot == null)
+                        {
+                            // 将图集页插在文件页之后（无文件页则紧跟概览页）
+                            int filesIdx = tabSlots.FindIndex(t => t.Key == "files");
+                            int insertAt = filesIdx >= 0 ? filesIdx + 1 : 1;
+                            AddOrInsertTab("images", imgTitle, BuildGameImagesTab(info, game, pkgPath, zh, SetStatus), insertAt);
+                        }
+                        else
+                        {
+                            imgSlot.Label.Text = imgTitle;
+                            imgSlot.Content = BuildGameImagesTab(info, game, pkgPath, zh, SetStatus);
+                            if (activeTabKey == "images")
+                                contentHost.Child = imgSlot.Content;
+                        }
+                    }
+
+                    if (game.RawParams?.Count > 0)
+                    {
+                        var detSlot = tabSlots.FirstOrDefault(t => t.Key == "details");
+                        var detTitle = $"{(zh ? "参数" : "Details")} ({game.RawParams.Count})";
+                        if (detSlot != null && activeTabKey != "details")
+                        {
+                            detSlot.Label.Text = detTitle;
+                            detSlot.Content = BuildGameDetailsTab(game, zh);
+                        }
+                    }
+                }
+
+                StartAsyncSwitchMetadataFetch(info, game, pkgPath, zh, ApplyIncrementalUi, SetStatus);
+            }
+        }
+
+        /// <summary>
+        /// 后台异步拉取 Switch 官方封面与图集，并通过局部回调增量更新界面
+        /// </summary>
+        private void StartAsyncSwitchMetadataFetch(
+            PackageInfo info,
+            GamePackageInfo game,
+            string pkgPath,
+            bool zh,
+            Action applyIncrementalUi,
+            Action<string> setStatus)
+        {
+            CancelSwitchFetch();
+            var cts = new CancellationTokenSource();
+            _switchFetchCts = cts;
+            var ct = cts.Token;
+            var tid = game.TitleId;
+
+            setStatus(zh
+                ? $"正在联网获取 Switch 封面与官方信息 ({tid})…"
+                : $"Fetching Switch cover & eShop metadata ({tid})…");
+
+            int lastAppliedImgCount = -1;
+            bool notifiedShell = false;
+            Task.Run(async () =>
+            {
+                try
+                {
+                    var full = await SwitchMetadataFetcher.FetchAsync(tid, ct, partial =>
+                    {
+                        if (ct.IsCancellationRequested || partial == null) return;
+                        if (!notifiedShell && partial.IconBytes != null && partial.IconBytes.Length > 0)
+                        {
+                            notifiedShell = true;
+                            SwitchMetadataFetcher.NotifyShellThumbnailUpdated(pkgPath);
+                        }
+                        _ = Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            if (ct.IsCancellationRequested || _switchFetchCts != cts) return;
+                            ApplySwitchOnlineMetadata(info, game, partial);
+                            lastAppliedImgCount = game.MediaImages?.Count ?? 0;
+                            applyIncrementalUi();
+                            setStatus(zh
+                                ? "✓ 已获取 Switch 封面，正在加载更多官方图集…"
+                                : "✓ Loaded Switch cover, fetching banner & screenshots…");
+                        }));
+                    }).ConfigureAwait(false);
+
+                    if (ct.IsCancellationRequested) return;
+                    if (!notifiedShell && full?.IconBytes != null && full.IconBytes.Length > 0)
+                    {
+                        notifiedShell = true;
+                        SwitchMetadataFetcher.NotifyShellThumbnailUpdated(pkgPath);
+                    }
+
+                    _ = Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (ct.IsCancellationRequested || _switchFetchCts != cts) return;
+                        if (full != null)
+                        {
+                            ApplySwitchOnlineMetadata(info, game, full);
+                            int imgCnt = game.MediaImages?.Count ?? 0;
+                            if (imgCnt != lastAppliedImgCount)
+                                applyIncrementalUi();
+                            setStatus(zh
+                                ? $"✓ 已获取 Switch 官方封面与 {imgCnt} 张图集（已缓存）"
+                                : $"✓ Loaded Switch cover & {imgCnt} eShop images (cached)");
+                        }
+                        else
+                        {
+                            setStatus(zh
+                                ? "未检测到本地 prod.keys，且当前未能联网获取 Switch 封面"
+                                : "No local prod.keys found; online Switch cover lookup unavailable");
+                        }
+                    }));
+                }
+                catch (OperationCanceledException) { }
+                catch
+                {
+                    if (!ct.IsCancellationRequested)
+                    {
+                        _ = Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            if (!ct.IsCancellationRequested && _switchFetchCts == cts)
+                                setStatus(null);
+                        }));
+                    }
+                }
+            }, ct);
+        }
+
+        private static void ApplySwitchOnlineMetadata(PackageInfo info, GamePackageInfo game, SwitchOnlineMetadata meta)
+        {
+            if (info == null || game == null || meta == null) return;
+
+            if (string.IsNullOrWhiteSpace(info.IconPngBase64) && meta.IconBytes != null && meta.IconBytes.Length > 0)
+                info.IconPngBase64 = Convert.ToBase64String(meta.IconBytes);
+
+            if (!string.IsNullOrWhiteSpace(meta.Name))
+                info.AppName = meta.Name;
+
+            if (string.IsNullOrWhiteSpace(info.Publisher) && !string.IsNullOrWhiteSpace(meta.Publisher))
+                info.Publisher = meta.Publisher;
+
+            if (string.IsNullOrWhiteSpace(game.BuildDate) && !string.IsNullOrWhiteSpace(meta.ReleaseDate))
+                game.BuildDate = meta.ReleaseDate;
+
+            if (string.IsNullOrWhiteSpace(info.Description))
+            {
+                var d = !string.IsNullOrWhiteSpace(meta.Intro) ? meta.Intro : meta.Description;
+                if (!string.IsNullOrWhiteSpace(d)) info.Description = d;
+            }
+
+            if (meta.Languages != null && meta.Languages.Count > 0)
+            {
+                if (!game.LanguageCount.HasValue || game.LanguageCount.Value == 0)
+                    game.LanguageCount = meta.Languages.Count;
+                game.RawParams ??= new List<KeyValueItem>();
+                if (!game.RawParams.Any(p => string.Equals(p.Key, "eShop.Languages", StringComparison.OrdinalIgnoreCase)))
+                    game.RawParams.Add(new KeyValueItem { Key = "eShop.Languages", Value = string.Join(", ", meta.Languages) });
+            }
+
+            if (meta.Categories != null && meta.Categories.Count > 0)
+            {
+                info.ExtraFields ??= new List<KeyValueItem>();
+                if (!info.ExtraFields.Any(f => string.Equals(f.Key, "Genre", StringComparison.OrdinalIgnoreCase)))
+                    info.ExtraFields.Add(new KeyValueItem { Key = "Genre", Value = string.Join(" / ", meta.Categories) });
+            }
+
+            if (meta.Players > 0)
+            {
+                game.RawParams ??= new List<KeyValueItem>();
+                if (!game.RawParams.Any(p => string.Equals(p.Key, "eShop.Players", StringComparison.OrdinalIgnoreCase)))
+                    game.RawParams.Add(new KeyValueItem { Key = "eShop.Players", Value = meta.Players.ToString(CultureInfo.InvariantCulture) });
+            }
+
+            if (!string.IsNullOrWhiteSpace(meta.NsuId))
+            {
+                game.RawParams ??= new List<KeyValueItem>();
+                if (!game.RawParams.Any(p => string.Equals(p.Key, "eShop.NSUId", StringComparison.OrdinalIgnoreCase)))
+                    game.RawParams.Add(new KeyValueItem { Key = "eShop.NSUId", Value = meta.NsuId });
+            }
+
+            if (meta.Images != null && meta.Images.Count > 0)
+            {
+                game.MediaImages ??= new List<GameMediaImage>();
+                foreach (var img in meta.Images)
+                {
+                    if (string.IsNullOrWhiteSpace(img.Base64)) continue;
+                    if (game.MediaImages.Any(m => string.Equals(m.Name, img.Name, StringComparison.OrdinalIgnoreCase)))
+                        continue;
+                    game.MediaImages.Add(new GameMediaImage
+                    {
+                        Name = img.Name,
+                        Width = img.Width,
+                        Height = img.Height,
+                        Size = img.Bytes?.Length,
+                        SizeHuman = img.SizeHuman,
+                        PngBase64 = img.Base64
+                    });
+                }
+            }
         }
 
         // ==================== Tab 1: 概览 Info ====================
@@ -530,6 +788,28 @@ namespace QuickLook.Plugin.AppLook
                 var bd = BuildSizeBreakdownCard(info, zh);
                 bd.Margin = new Thickness(0, 0, 0, 10);
                 stack.Children.Add(bd);
+            }
+
+            // 简介（Switch eShop 等在线/本地元信息）
+            if (!string.IsNullOrWhiteSpace(info.Description))
+            {
+                var descBorder = new Border
+                {
+                    Background = _pillBrush,
+                    BorderBrush = _borderBrush,
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(8),
+                    Padding = new Thickness(10, 8, 10, 8),
+                    Margin = new Thickness(0, 0, 0, 10),
+                    Child = new TextBlock
+                    {
+                        Text = info.Description,
+                        Foreground = _textBrush,
+                        FontSize = 12,
+                        TextWrapping = TextWrapping.Wrap
+                    }
+                };
+                stack.Children.Add(descBorder);
             }
 
             // 底部快捷动作条

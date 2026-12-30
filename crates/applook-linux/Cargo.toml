@@ -3,6 +3,8 @@ name = "applook-linux"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+authors.workspace = true
+repository.workspace = true
 description = "Linux freedesktop thumbnailer and standalone local preview workbench for AppLook"
 
 [[bin]]

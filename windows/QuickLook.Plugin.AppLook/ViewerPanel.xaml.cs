@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -29,10 +30,12 @@ namespace QuickLook.Plugin.AppLook
         private readonly Brush _expiredBrush;
         private readonly Brush _techBrush;
         private Dictionary<string, RuleDetail> _currentRuleDetails;
+        private CancellationTokenSource _switchFetchCts;
 
         public ViewerPanel(bool isDark)
         {
             InitializeComponent();
+            Unloaded += (_, _) => CancelSwitchFetch();
             _isDark = isDark;
             _bgBrush = BrushFromHex(isDark ? "#1C1D21" : "#F4F5F7");
             _cardBrush = BrushFromHex(isDark ? "#26282E" : "#FFFFFF");
@@ -51,8 +54,20 @@ namespace QuickLook.Plugin.AppLook
             FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI");
         }
 
+        private void CancelSwitchFetch()
+        {
+            try
+            {
+                _switchFetchCts?.Cancel();
+                _switchFetchCts?.Dispose();
+            }
+            catch { }
+            _switchFetchCts = null;
+        }
+
         public void RenderError(string message)
         {
+            CancelSwitchFetch();
             GameHost.Children.Clear();
             GameHost.Visibility = Visibility.Collapsed;
             DefaultScroll.Visibility = Visibility.Visible;
@@ -70,6 +85,7 @@ namespace QuickLook.Plugin.AppLook
 
         public void Render(PackageInfo info)
         {
+            CancelSwitchFetch();
             var s = L10n.Current;
             RootStack.Children.Clear();
             GameHost.Children.Clear();

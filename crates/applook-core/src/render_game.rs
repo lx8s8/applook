@@ -51,31 +51,45 @@ pub fn render_game_html(
     }
     html.push_str("</style></head><body>");
 
-    // 主容器
-    html.push_str("<div class=\"gp-shell\" id=\"gp-shell\">");
+    // 主容器（当 Switch 包缺少本地封面时，向前端暴露 Title ID 以触发无阻塞在线封面/图集补齐）
+    html.push_str("<div class=\"gp-shell\" id=\"gp-shell\"");
+    if game.console == "Switch" && info.icon_png_base64.is_none() {
+        if let Some(tid) = game.title_id.as_deref() {
+            if tid.len() == 16 && tid.chars().all(|c| c.is_ascii_hexdigit()) {
+                html.push_str(" data-switch-tid=\"");
+                html.push_str(&escape_html(tid));
+                html.push_str("\" data-tab-images-label=\"");
+                html.push_str(&escape_html(g.tab_images));
+                html.push_str("\" data-export-images-label=\"");
+                html.push_str(&escape_html(g.btn_export_images));
+                html.push('"');
+            }
+        }
+    }
+    html.push('>');
 
     // ==================== 左侧：与主题统一的封面栏 ====================
     html.push_str("<aside class=\"gp-cover-pane ");
     html.push_str(platform_cls);
     html.push_str("\" id=\"gp-cover-pane\">");
     if let Some(bg) = &game.background_png_base64 {
-        html.push_str("<div class=\"gp-ambient-bg\" style=\"background-image:url('");
+        html.push_str("<div id=\"gp-ambient\" class=\"gp-ambient-bg\" style=\"background-image:url('");
         html.push_str(&data_uri_for_b64(bg));
         html.push_str("')\"></div>");
     } else if let Some(ic) = &info.icon_png_base64 {
-        html.push_str("<div class=\"gp-ambient-bg\" style=\"background-image:url('");
+        html.push_str("<div id=\"gp-ambient\" class=\"gp-ambient-bg\" style=\"background-image:url('");
         html.push_str(&data_uri_for_b64(ic));
         html.push_str("')\"></div>");
     } else {
-        html.push_str("<div class=\"gp-ambient-fallback\"></div>");
+        html.push_str("<div id=\"gp-ambient\" class=\"gp-ambient-fallback\"></div>");
     }
     html.push_str("<div class=\"gp-ambient-scrim\"></div>");
 
     html.push_str("<div class=\"gp-cover-inner\">");
-    html.push_str("<div class=\"gp-art-frame\">");
+    html.push_str("<div class=\"gp-art-frame\" id=\"gp-art-frame\">");
     if let Some(b64) = &info.icon_png_base64 {
-        html.push_str("<img id=\"gp-cover-img\" class=\"gp-cover-img\" alt=\"Game Cover\" src=\"data:image/png;base64,");
-        html.push_str(b64);
+        html.push_str("<img id=\"gp-cover-img\" class=\"gp-cover-img\" alt=\"Game Cover\" src=\"");
+        html.push_str(&data_uri_for_b64(b64));
         html.push_str("\"/>");
     } else {
         html.push_str("<div class=\"gp-cover-fallback\" style=\"background:");
@@ -93,7 +107,7 @@ pub fn render_game_html(
     html.push_str("\">");
     html.push_str(&escape_html(&info.badge));
     html.push_str("</span>");
-    html.push_str("<h1 class=\"gp-title\">");
+    html.push_str("<h1 class=\"gp-title\" id=\"gp-title\">");
     html.push_str(&escape_html(title));
     html.push_str("</h1>");
     html.push_str("</div>");
@@ -203,7 +217,7 @@ pub fn render_game_html(
         html.push_str("</button></div>");
     }
 
-    html.push_str("<div class=\"gp-spec-grid\">");
+    html.push_str("<div class=\"gp-spec-grid\" id=\"gp-spec-grid\">");
     if let Some(tid) = &game.title_id {
         push_spec(&mut html, "TITLE ID", tid);
     }
@@ -423,6 +437,11 @@ pub fn render_game_html(
                 g.col_size,
             );
         }
+        html.push_str("</div>");
+        // 独立桌面端内联单文件预览与提取抽屉（默认折叠，由宿主桥接按需展开）
+        html.push_str("<div id=\"gp-file-preview\" class=\"gp-file-preview\" hidden>");
+        html.push_str("<div class=\"gp-fp-bar\"><code id=\"gp-fp-name\" class=\"gp-fp-name\"></code><span id=\"gp-fp-meta\" class=\"gp-muted\"></span><div class=\"gp-fp-actions\"><button type=\"button\" id=\"gp-fp-extract\" class=\"gp-btn gp-btn-sm\">⬇ Extract</button><button type=\"button\" id=\"gp-fp-close\" class=\"gp-btn gp-btn-sm\">✕</button></div></div>");
+        html.push_str("<div id=\"gp-fp-body\" class=\"gp-fp-body\"></div>");
         html.push_str("</div></div>");
     }
 
@@ -751,9 +770,17 @@ fn render_file_group(
             .or_else(|| lower.rsplit('/').next().and_then(|b| media_index.get(b)))
             .copied();
         let pct = ((f.size as f64 / max_file_size as f64) * 100.0).clamp(0.0, 100.0);
-        html.push_str("<tr");
+        html.push_str("<tr class=\"gp-file-row");
+        if img_idx.is_some() {
+            html.push_str(" gp-file-clickable");
+        }
+        html.push_str("\" data-entry-path=\"");
+        html.push_str(&escape_html(&f.path));
+        html.push_str("\" data-entry-size=\"");
+        html.push_str(&f.size.to_string());
+        html.push('"');
         if let Some(idx) = img_idx {
-            html.push_str(&format!(" class=\"gp-file-clickable\" data-open-img=\"{idx}\""));
+            html.push_str(&format!(" data-open-img=\"{idx}\""));
         }
         html.push_str("><td><code>");
         html.push_str(&escape_html(&f.path));
@@ -1326,22 +1353,49 @@ body {
 .gp-lb-title { font-size: 12px; font-weight: 700; color: var(--muted); font-family: ui-monospace, Menlo, Consolas, monospace; }
 .gp-lb-inner img { max-width: 86vw; max-height: 70vh; object-fit: contain; border-radius: 8px; }
 .gp-lb-bar { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.gp-file-row.gp-has-host { cursor: pointer; }
+.gp-file-row.selected td { background: var(--row-sel); }
+.gp-file-preview {
+  flex: 0 0 auto; max-height: 44%; min-height: 150px;
+  display: flex; flex-direction: column; gap: 6px;
+  border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface-2); padding: 8px 10px; overflow: hidden;
+}
+.gp-file-preview[hidden] { display: none; }
+.gp-fp-bar { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.gp-fp-name {
+  font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; font-weight: 700;
+  color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.gp-fp-actions { margin-left: auto; display: flex; gap: 6px; flex: 0 0 auto; }
+.gp-fp-body {
+  flex: 1 1 auto; min-height: 0; overflow: auto;
+  border-radius: 7px; background: var(--code-bg); padding: 8px 10px;
+}
+.gp-fp-pre {
+  margin: 0; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11.5px;
+  line-height: 1.45; white-space: pre-wrap; word-break: break-all; color: var(--text);
+}
+.gp-fp-img { max-width: 100%; max-height: 220px; object-fit: contain; display: block; margin: 0 auto; border-radius: 6px; }
 "#;
 
 const GAME_UI_JS: &str = r#"
 (function() {
-  // 1. Tab 切换
+  // 1. Tab 切换（实时查询 DOM 以兼容动态注入的 Switch 图集标签页）
+  function switchTab(target) {
+    var allTabs = document.querySelectorAll('.gp-tab');
+    var allPanels = document.querySelectorAll('.gp-tabpanel');
+    for (var j = 0; j < allTabs.length; j++) {
+      allTabs[j].classList.toggle('active', allTabs[j].getAttribute('data-tab') === target);
+    }
+    for (var k = 0; k < allPanels.length; k++) {
+      allPanels[k].classList.toggle('active', allPanels[k].getAttribute('data-panel') === target);
+    }
+  }
   var tabs = document.querySelectorAll('.gp-tab');
-  var panels = document.querySelectorAll('.gp-tabpanel');
   for (var i = 0; i < tabs.length; i++) {
     tabs[i].addEventListener('click', function() {
-      var target = this.getAttribute('data-tab');
-      for (var j = 0; j < tabs.length; j++) {
-        tabs[j].classList.toggle('active', tabs[j].getAttribute('data-tab') === target);
-      }
-      for (var k = 0; k < panels.length; k++) {
-        panels[k].classList.toggle('active', panels[k].getAttribute('data-panel') === target);
-      }
+      switchTab(this.getAttribute('data-tab'));
     });
   }
 
@@ -1639,7 +1693,78 @@ const GAME_UI_JS: &str = r#"
     });
   }
 
-  // 8. 离线 Canvas 渲染 1200x630 分享规格卡片 PNG
+  // 7.5 独立桌面端文件条目在线预览与原始单文件提取桥接
+  var hasNativeWebView = !!(window.chrome && window.chrome.webview && window.chrome.webview.postMessage);
+  var fpBox = document.getElementById('gp-file-preview');
+  var fpName = document.getElementById('gp-fp-name');
+  var fpMeta = document.getElementById('gp-fp-meta');
+  var fpBody = document.getElementById('gp-fp-body');
+  var fpExtract = document.getElementById('gp-fp-extract');
+  var fpClose = document.getElementById('gp-fp-close');
+  var currentPreviewEntry = '';
+  if (fpClose && fpBox) {
+    fpClose.addEventListener('click', function() { fpBox.hidden = true; });
+  }
+  if (fpExtract) {
+    fpExtract.addEventListener('click', function() {
+      if (!currentPreviewEntry || !hasNativeWebView) return;
+      window.chrome.webview.postMessage(JSON.stringify({
+        type: 'applook:extract_entry',
+        entryPath: currentPreviewEntry
+      }));
+    });
+  }
+  window.__applookShowEntryPreview = function(payload) {
+    if (!payload || !fpBox || !fpBody) return;
+    currentPreviewEntry = payload.path || currentPreviewEntry;
+    if (fpName) fpName.textContent = currentPreviewEntry;
+    if (fpMeta) fpMeta.textContent = payload.meta || '';
+    fpBody.innerHTML = '';
+    if (payload.kind === 'image' && payload.dataUrl) {
+      var im = document.createElement('img');
+      im.className = 'gp-fp-img';
+      im.src = payload.dataUrl;
+      im.alt = currentPreviewEntry;
+      fpBody.appendChild(im);
+    } else {
+      var pre = document.createElement('pre');
+      pre.className = 'gp-fp-pre';
+      pre.textContent = payload.content || '';
+      fpBody.appendChild(pre);
+    }
+    fpBox.hidden = false;
+  };
+  if (hasNativeWebView) {
+    var allFileRows = document.querySelectorAll('.gp-file-row');
+    for (var fr = 0; fr < allFileRows.length; fr++) {
+      allFileRows[fr].classList.add('gp-has-host');
+      allFileRows[fr].addEventListener('click', function() {
+        if (this.hasAttribute('data-open-img')) return;
+        var entryPath = this.getAttribute('data-entry-path') || '';
+        if (!entryPath) return;
+        for (var r2 = 0; r2 < allFileRows.length; r2++) allFileRows[r2].classList.remove('selected');
+        this.classList.add('selected');
+        currentPreviewEntry = entryPath;
+        if (fpName) fpName.textContent = entryPath;
+        if (fpMeta) fpMeta.textContent = '…';
+        if (fpBody) {
+          fpBody.innerHTML = '';
+          var loading = document.createElement('pre');
+          loading.className = 'gp-fp-pre';
+          loading.textContent = 'Loading preview…';
+          fpBody.appendChild(loading);
+        }
+        if (fpBox) fpBox.hidden = false;
+        window.chrome.webview.postMessage(JSON.stringify({
+          type: 'applook:preview_entry',
+          entryPath: entryPath,
+          size: parseInt(this.getAttribute('data-entry-size') || '0', 10)
+        }));
+      });
+    }
+  }
+
+  // 8. 离线 Canvas 渲染 1200x630 分享规格卡片 PNG（带跨域画布兜底防报错）
   var exportBtn = document.getElementById('gp-export-card');
   if (exportBtn) {
     exportBtn.addEventListener('click', function() {
@@ -1647,79 +1772,94 @@ const GAME_UI_JS: &str = r#"
       if (!metaEl) return;
       var m = {};
       try { m = JSON.parse(metaEl.textContent || '{}'); } catch (e) { return; }
-      var c = document.createElement('canvas');
-      c.width = 1200; c.height = 630;
-      var ctx = c.getContext('2d');
-      var grad = ctx.createLinearGradient(0, 0, 1200, 630);
-      grad.addColorStop(0, '#0f172a');
-      grad.addColorStop(1, '#1e293b');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, 1200, 630);
+      // 同步界面可能已动态更新的正式游戏标题
+      var liveTitleEl = document.getElementById('gp-title');
+      if (liveTitleEl && liveTitleEl.textContent) m.title = liveTitleEl.textContent.trim();
 
-      var rad = ctx.createRadialGradient(980, 100, 20, 980, 100, 520);
-      rad.addColorStop(0, (m.accent || '#3b82f6') + '55');
-      rad.addColorStop(1, 'transparent');
-      ctx.fillStyle = rad;
-      ctx.fillRect(0, 0, 1200, 630);
+      function renderCard(useCover) {
+        var c = document.createElement('canvas');
+        c.width = 1200; c.height = 630;
+        var ctx = c.getContext('2d');
+        var grad = ctx.createLinearGradient(0, 0, 1200, 630);
+        grad.addColorStop(0, '#0f172a');
+        grad.addColorStop(1, '#1e293b');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 1200, 630);
 
-      ctx.fillStyle = 'rgba(24,27,34,0.88)';
-      ctx.strokeStyle = 'rgba(255,255,255,0.14)';
-      ctx.lineWidth = 2;
-      roundRect(ctx, 42, 42, 1116, 546, 28);
-      ctx.fill(); ctx.stroke();
+        var rad = ctx.createRadialGradient(980, 100, 20, 980, 100, 520);
+        rad.addColorStop(0, (m.accent || '#3b82f6') + '55');
+        rad.addColorStop(1, 'transparent');
+        ctx.fillStyle = rad;
+        ctx.fillRect(0, 0, 1200, 630);
 
-      var coverImg = document.getElementById('gp-cover-img');
-      if (coverImg && coverImg.complete && coverImg.naturalWidth > 0) {
-        ctx.save();
-        roundRect(ctx, 84, 96, 340, 340, 24);
-        ctx.clip();
-        ctx.drawImage(coverImg, 84, 96, 340, 340);
-        ctx.restore();
-      } else {
-        ctx.fillStyle = m.accent || '#3b82f6';
-        roundRect(ctx, 84, 96, 340, 340, 24);
-        ctx.fill();
-        ctx.fillStyle = '#fff';
-        ctx.font = 'bold 64px -apple-system, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(m.badge || 'GAME', 254, 285);
-        ctx.textAlign = 'left';
-      }
+        ctx.fillStyle = 'rgba(24,27,34,0.88)';
+        ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+        ctx.lineWidth = 2;
+        roundRect(ctx, 42, 42, 1116, 546, 28);
+        ctx.fill(); ctx.stroke();
 
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 42px -apple-system, "PingFang SC", sans-serif';
-      ctx.fillText((m.title || 'Game Package').slice(0, 28), 466, 148);
+        var coverImg = useCover ? document.getElementById('gp-cover-img') : null;
+        if (coverImg && coverImg.complete && coverImg.naturalWidth > 0) {
+          ctx.save();
+          roundRect(ctx, 84, 96, 340, 340, 24);
+          ctx.clip();
+          ctx.drawImage(coverImg, 84, 96, 340, 340);
+          ctx.restore();
+        } else {
+          ctx.fillStyle = m.accent || '#3b82f6';
+          roundRect(ctx, 84, 96, 340, 340, 24);
+          ctx.fill();
+          ctx.fillStyle = '#fff';
+          ctx.font = 'bold 64px -apple-system, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(m.badge || 'GAME', 254, 285);
+          ctx.textAlign = 'left';
+        }
 
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '600 22px ui-monospace, Menlo, monospace';
-      ctx.fillText(m.contentId || m.titleId || '', 466, 192);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 42px -apple-system, "PingFang SC", sans-serif';
+        ctx.fillText((m.title || 'Game Package').slice(0, 28), 466, 148);
 
-      var specs = [
-        ['TITLE ID', m.titleId],
-        ['VERSION', m.version],
-        ['MIN. SYSTEM', m.firmware],
-        ['REGION', m.region],
-        ['PACKAGE', m.distribution],
-        ['SIZE', m.size]
-      ].filter(function(x) { return x[1]; });
-      for (var i = 0; i < specs.length; i++) {
-        var col = i % 2;
-        var row = Math.floor(i / 2);
-        var x = 466 + col * 330;
-        var y = 258 + row * 82;
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '600 22px ui-monospace, Menlo, monospace';
+        ctx.fillText(m.contentId || m.titleId || '', 466, 192);
+
+        var specs = [
+          ['TITLE ID', m.titleId],
+          ['VERSION', m.version],
+          ['MIN. SYSTEM', m.firmware],
+          ['REGION', m.region],
+          ['PACKAGE', m.distribution],
+          ['SIZE', m.size]
+        ].filter(function(x) { return x[1]; });
+        for (var i = 0; i < specs.length; i++) {
+          var col = i % 2;
+          var row = Math.floor(i / 2);
+          var x = 466 + col * 330;
+          var y = 258 + row * 82;
+          ctx.fillStyle = '#64748b';
+          ctx.font = 'bold 16px -apple-system, sans-serif';
+          ctx.fillText(specs[i][0], x, y);
+          ctx.fillStyle = '#f8fafc';
+          ctx.font = 'bold 26px -apple-system, sans-serif';
+          ctx.fillText(String(specs[i][1]).slice(0, 22), x, y + 32);
+        }
+
         ctx.fillStyle = '#64748b';
-        ctx.font = 'bold 16px -apple-system, sans-serif';
-        ctx.fillText(specs[i][0], x, y);
-        ctx.fillStyle = '#f8fafc';
-        ctx.font = 'bold 26px -apple-system, sans-serif';
-        ctx.fillText(String(specs[i][1]).slice(0, 22), x, y + 32);
+        ctx.font = '600 18px -apple-system, sans-serif';
+        ctx.fillText('Generated by AppLook Game Inspector', 84, 540);
+        return c.toDataURL('image/png');
       }
 
-      ctx.fillStyle = '#64748b';
-      ctx.font = '600 18px -apple-system, sans-serif';
-      ctx.fillText('Generated by AppLook Game Inspector', 84, 540);
       var fname = (m.titleId || 'game') + '-card.png';
-      openLb(c.toDataURL('image/png'), fname, -1);
+      var outUrl = '';
+      try {
+        outUrl = renderCard(true);
+      } catch (taintErr) {
+        // 远程无 CORS 封面导致画布受污染时降级使用矢量徽章底卡导出
+        try { outUrl = renderCard(false); } catch (e2) { return; }
+      }
+      openLb(outUrl, fname, -1);
     });
   }
 
@@ -1731,6 +1871,259 @@ const GAME_UI_JS: &str = r#"
     ctx.arcTo(x, y + h, x, y, r);
     ctx.arcTo(x, y, x + w, y, r);
     ctx.closePath();
+  }
+
+  // 9. Switch 无 prod.keys 时的渐进式在线封面与官方元数据补齐（兼容 macOS/Linux 无 CORS 源与多候选 ID）
+  function deriveSwitchBaseTids(tid) {
+    if (!tid || tid.length !== 16) return [];
+    var up = tid.toUpperCase();
+    var prefix = up.slice(0, 12);
+    var last4 = parseInt(up.slice(12), 16);
+    if (isNaN(last4)) return [up];
+    var low = last4 & 0xFFF;
+    if (low === 0x000) return [up];
+    if (low === 0x800) {
+      var baseUpd = prefix + ((last4 & 0xF000) >>> 0).toString(16).padStart(4, '0').toUpperCase();
+      return [baseUpd, up];
+    }
+    var aligned = last4 & 0xF000;
+    var list = [];
+    if (aligned >= 0x1000) {
+      list.push(prefix + ((aligned - 0x1000) >>> 0).toString(16).padStart(4, '0').toUpperCase());
+    }
+    list.push(prefix + aligned.toString(16).padStart(4, '0').toUpperCase());
+    list.push(up);
+    return list;
+  }
+
+  function safeCssUrl(u) {
+    return String(u || '').replace(/["\\\r\n]/g, '');
+  }
+
+  function applySwitchOnlineData(data) {
+    if (!data) return;
+    var coverSrc = data.iconDataUrl || data.iconUrl || '';
+    if (coverSrc) {
+      var artFrame = document.getElementById('gp-art-frame');
+      if (artFrame) {
+        artFrame.innerHTML = '';
+        var im = document.createElement('img');
+        im.id = 'gp-cover-img';
+        im.className = 'gp-cover-img';
+        im.alt = 'Game Cover';
+        // 仅对明确支持 CORS 的 api.nlib.cc 开启 anonymous，避免 tinfoil.media 无 CORS 头导致封面加载被拦截
+        if (coverSrc.indexOf('https://api.nlib.cc/') === 0) im.crossOrigin = 'anonymous';
+        im.src = coverSrc;
+        artFrame.appendChild(im);
+      }
+      var amb = document.getElementById('gp-ambient');
+      if (amb) {
+        amb.className = 'gp-ambient-bg';
+        amb.style.backgroundImage = 'url("' + safeCssUrl(data.bannerDataUrl || coverSrc) + '")';
+      }
+    }
+    if (data.name) {
+      var titleEl = document.getElementById('gp-title');
+      if (titleEl) titleEl.textContent = data.name;
+    }
+    var specGrid = document.getElementById('gp-spec-grid');
+    if (specGrid) {
+      var existing = {};
+      var ks = specGrid.querySelectorAll('.gp-spec-k');
+      for (var i = 0; i < ks.length; i++) existing[ks[i].textContent.trim().toUpperCase()] = true;
+      function appendSpec(k, v) {
+        if (!v || existing[k]) return;
+        existing[k] = true;
+        var d = document.createElement('div');
+        d.className = 'gp-spec';
+        var dk = document.createElement('div');
+        dk.className = 'gp-spec-k';
+        dk.textContent = k;
+        var dv = document.createElement('div');
+        dv.className = 'gp-spec-v';
+        dv.textContent = v;
+        d.appendChild(dk);
+        d.appendChild(dv);
+        specGrid.appendChild(d);
+      }
+      appendSpec('PUBLISHER', data.publisher);
+      appendSpec('RELEASED', data.releaseDate);
+      if (data.languages && data.languages.length) appendSpec('LANGUAGES', String(data.languages.length) + ' (' + data.languages.join(', ') + ')');
+      if (data.categories && data.categories.length) appendSpec('GENRE', data.categories.join(' / '));
+    }
+    var imgs = data.images || [];
+    if (imgs.length > 0) {
+      var tabbar = document.querySelector('.gp-tabbar');
+      var mainPane = document.querySelector('.gp-main-pane');
+      var toggleBtn = document.getElementById('gp-toggle-cover');
+      var statusBar = document.querySelector('.gp-statusbar');
+      var tabLabel = (shell && shell.getAttribute('data-tab-images-label')) || 'Images';
+      var expLabel = (shell && shell.getAttribute('data-export-images-label')) || 'Export All';
+      var panel = document.querySelector('[data-panel="images"]');
+      var tabBtn = document.querySelector('.gp-tab[data-tab="images"]');
+      if (!panel && tabbar && mainPane) {
+        tabBtn = document.createElement('button');
+        tabBtn.type = 'button';
+        tabBtn.setAttribute('role', 'tab');
+        tabBtn.className = 'gp-tab';
+        tabBtn.setAttribute('data-tab', 'images');
+        // 使用纯 DOM 节点拼装按钮文案与计数徽章，避免 innerHTML 拼接
+        tabBtn.appendChild(document.createTextNode(tabLabel));
+        var badgeSpan = document.createElement('span');
+        badgeSpan.className = 'gp-tab-cnt';
+        badgeSpan.textContent = String(imgs.length);
+        tabBtn.appendChild(badgeSpan);
+        tabBtn.addEventListener('click', function() { switchTab('images'); });
+        if (toggleBtn) tabbar.insertBefore(tabBtn, toggleBtn);
+        else tabbar.appendChild(tabBtn);
+
+        panel = document.createElement('div');
+        panel.className = 'gp-tabpanel';
+        panel.setAttribute('data-panel', 'images');
+
+        var bar = document.createElement('div');
+        bar.className = 'gp-toolbar-row';
+        var cntDiv = document.createElement('div');
+        cntDiv.className = 'gp-muted gp-dyn-img-cnt';
+        cntDiv.textContent = imgs.length + ' ' + tabLabel;
+        var expBtn = document.createElement('button');
+        expBtn.type = 'button';
+        expBtn.className = 'gp-btn gp-btn-sm';
+        expBtn.textContent = '⬇ ' + expLabel;
+        expBtn.addEventListener('click', function() {
+          if (hasNativeWebView) {
+            window.chrome.webview.postMessage(JSON.stringify({ type: 'applook:export_images' }));
+            return;
+          }
+          for (var k = 0; k < galleryImgs.length; k++) triggerDownload(galleryImgs[k].src, galleryImgs[k].alt || ('switch_' + k + '.jpg'));
+        });
+        bar.appendChild(cntDiv);
+        bar.appendChild(expBtn);
+        panel.appendChild(bar);
+
+        var newGrid = document.createElement('div');
+        newGrid.className = 'gp-img-grid';
+        panel.appendChild(newGrid);
+        if (statusBar) mainPane.insertBefore(panel, statusBar);
+        else mainPane.appendChild(panel);
+      }
+      if (panel) {
+        var grid = panel.querySelector('.gp-img-grid');
+        if (grid) {
+          var seenNames = {};
+          var existingAlts = grid.querySelectorAll('.gp-gallery-img');
+          for (var ea = 0; ea < existingAlts.length; ea++) seenNames[(existingAlts[ea].alt || '').toLowerCase()] = true;
+          for (var j = 0; j < imgs.length; j++) {
+            var nm = imgs[j].name || ('artwork_' + j + '.jpg');
+            if (seenNames[nm.toLowerCase()]) continue;
+            seenNames[nm.toLowerCase()] = true;
+            (function(item, fileName) {
+              var fig = document.createElement('figure');
+              fig.className = 'gp-img-card';
+              var im = document.createElement('img');
+              im.className = 'gp-gallery-img';
+              im.src = item.src;
+              im.alt = fileName;
+              var cap = document.createElement('figcaption');
+              var cd = document.createElement('code');
+              cd.textContent = fileName;
+              var sp = document.createElement('span');
+              sp.textContent = item.meta || '';
+              cap.appendChild(cd);
+              cap.appendChild(sp);
+              fig.appendChild(im);
+              fig.appendChild(cap);
+              grid.appendChild(fig);
+              var gIdx = galleryImgs.length;
+              galleryImgs.push(im);
+              im.addEventListener('click', function() { openLb(this.src, this.alt || 'artwork.jpg', gIdx); });
+            })(imgs[j], nm);
+          }
+          var totalNow = grid.querySelectorAll('.gp-gallery-img').length;
+          if (tabBtn) {
+            var cntSpan = tabBtn.querySelector('.gp-tab-cnt');
+            if (cntSpan) cntSpan.textContent = String(totalNow);
+          }
+          var dynCnt = panel.querySelector('.gp-dyn-img-cnt');
+          if (dynCnt) dynCnt.textContent = totalNow + ' ' + tabLabel;
+        }
+      }
+    }
+  }
+  window.__applookApplySwitchMeta = applySwitchOnlineData;
+
+  var switchTid = shell ? shell.getAttribute('data-switch-tid') : '';
+  if (switchTid && switchTid.length === 16) {
+    if (hasNativeWebView) {
+      window.chrome.webview.postMessage(JSON.stringify({ type: 'applook:fetch_switch_meta', titleId: switchTid }));
+    } else if (typeof fetch === 'function') {
+      // 非 WebView2 环境（macOS/Linux）按多候选本体 ID 依次探测封面与元数据，优先使用支持 CORS 的 nlib 图标以便分享卡导出
+      var cands = deriveSwitchBaseTids(switchTid);
+      var resolvedCoverUrl = '';
+      function probeCoverAt(idx) {
+        if (idx >= cands.length) return;
+        var tidC = cands[idx];
+        var nlibIcon = 'https://api.nlib.cc/nx/' + tidC + '/icon';
+        var tinfoilIcon = 'https://tinfoil.media/ti/' + tidC + '/512/512/';
+        var im1 = new Image();
+        im1.crossOrigin = 'anonymous';
+        im1.onload = function() {
+          resolvedCoverUrl = nlibIcon;
+          applySwitchOnlineData({ iconUrl: nlibIcon });
+        };
+        im1.onerror = function() {
+          var im2 = new Image();
+          im2.onload = function() {
+            resolvedCoverUrl = tinfoilIcon;
+            applySwitchOnlineData({ iconUrl: tinfoilIcon });
+          };
+          im2.onerror = function() { probeCoverAt(idx + 1); };
+          im2.src = tinfoilIcon;
+        };
+        im1.src = nlibIcon;
+      }
+      probeCoverAt(0);
+
+      function fetchMetaAt(idx) {
+        if (idx >= cands.length) return;
+        var tidC = cands[idx];
+        var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+        var timer = ctrl ? setTimeout(function() { try { ctrl.abort(); } catch (e) {} }, 6000) : null;
+        fetch('https://api.nlib.cc/nx/' + tidC, ctrl ? { signal: ctrl.signal } : undefined)
+          .then(function(r) { return r.ok ? r.json() : null; })
+          .then(function(j) {
+            if (timer) clearTimeout(timer);
+            if (!j || !j.name) { fetchMetaAt(idx + 1); return; }
+            var coverForGallery = resolvedCoverUrl || ('https://api.nlib.cc/nx/' + tidC + '/icon');
+            var imgs = [{ name: 'cover.jpg', src: coverForGallery, meta: 'eShop Icon' }];
+            if (j.banner) imgs.push({ name: 'banner.jpg', src: j.banner.replace(/^http:/, 'https:'), meta: 'eShop Banner' });
+            if (j.screens && j.screens.screenshots && j.screens.screenshots.length) {
+              for (var s = 0; s < Math.min(4, j.screens.screenshots.length); s++) {
+                imgs.push({ name: 'screen_' + (s + 1) + '.jpg', src: j.screens.screenshots[s].replace(/^http:/, 'https:'), meta: 'Screenshot #' + (s + 1) });
+              }
+            }
+            var uniqLangs = [];
+            if (Array.isArray(j.languages)) {
+              for (var l = 0; l < j.languages.length; l++) {
+                if (j.languages[l] && uniqLangs.indexOf(j.languages[l]) < 0) uniqLangs.push(j.languages[l]);
+              }
+            }
+            applySwitchOnlineData({
+              name: j.name || '',
+              publisher: j.publisher || '',
+              releaseDate: j.releaseDate || '',
+              languages: uniqLangs,
+              categories: Array.isArray(j.category) ? j.category : [],
+              images: imgs
+            });
+          })
+          .catch(function() {
+            if (timer) clearTimeout(timer);
+            fetchMetaAt(idx + 1);
+          });
+      }
+      fetchMetaAt(0);
+    }
   }
 })();
 "#;

@@ -11,6 +11,8 @@ pub mod render;
 pub mod render_game;
 pub mod thumb;
 
+pub use formats::game_switch::set_switch_cache_dir;
+
 use std::fs::{self, File};
 use std::io::{BufReader, Read};
 use std::path::Path;

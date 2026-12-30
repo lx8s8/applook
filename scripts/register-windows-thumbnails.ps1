@@ -92,9 +92,12 @@ try {
 }
 
 # Critical for Windows 10/11 AppContainer dllhost.exe thumbnail isolation sandbox:
-# Grant ALL APPLICATION PACKAGES (S-1-15-2-1) Read & Execute on the DLL folder (no admin needed under HKCU/LocalAppData)
+# Grant ALL APPLICATION PACKAGES (S-1-15-2-1) Read & Execute on the DLL folder and Switch cover cache folder (no admin needed under HKCU/LocalAppData)
 try {
     & icacls.exe $InstallDir /grant "*S-1-15-2-1:(OI)(CI)(RX)" /T /Q | Out-Null
+    $SwitchCacheDir = Join-Path $env:LOCALAPPDATA "AppLook\cache\switch"
+    New-Item -ItemType Directory -Force -Path $SwitchCacheDir | Out-Null
+    & icacls.exe $SwitchCacheDir /grant "*S-1-15-2-1:(OI)(CI)(RX)" /T /Q | Out-Null
 } catch {}
 
 $ClsidKey = "HKCU:\Software\Classes\CLSID\$Clsid"
@@ -107,16 +110,19 @@ Set-ItemProperty -Path $InprocKey -Name "(default)" -Value $DestDll
 Set-ItemProperty -Path $InprocKey -Name "ThreadingModel" -Value "Apartment"
 
 # Register on AppLook.Package ProgID so file associations with QuickLook do not override our thumbnail provider
+# ThumbnailCutoff = 1 (16x16, same as Windows video) keeps cover thumbnails visible down to small icon zoom sizes
 $progThumbKey = "HKCU:\Software\Classes\AppLook.Package\ShellEx\$ThumbIid"
 New-Item -Path $progThumbKey -Force | Out-Null
 Set-ItemProperty -Path $progThumbKey -Name "(default)" -Value $Clsid
 New-Item -Path "HKCU:\Software\Classes\AppLook.Package" -Force | Out-Null
 Set-ItemProperty -Path "HKCU:\Software\Classes\AppLook.Package" -Name "Treatment" -Value 0 -Type DWord
+Set-ItemProperty -Path "HKCU:\Software\Classes\AppLook.Package" -Name "ThumbnailCutoff" -Value 1 -Type DWord
 
 foreach ($ext in $Extensions) {
     $extRoot = "HKCU:\Software\Classes\$ext"
     New-Item -Path $extRoot -Force | Out-Null
     Set-ItemProperty -Path $extRoot -Name "Treatment" -Value 0 -Type DWord
+    Set-ItemProperty -Path $extRoot -Name "ThumbnailCutoff" -Value 1 -Type DWord
 
     $extKey = "$extRoot\ShellEx\$ThumbIid"
     New-Item -Path $extKey -Force | Out-Null
@@ -125,6 +131,7 @@ foreach ($ext in $Extensions) {
     $sfaRoot = "HKCU:\Software\Classes\SystemFileAssociations\$ext"
     New-Item -Path $sfaRoot -Force | Out-Null
     Set-ItemProperty -Path $sfaRoot -Name "Treatment" -Value 0 -Type DWord
+    Set-ItemProperty -Path $sfaRoot -Name "ThumbnailCutoff" -Value 1 -Type DWord
 
     $sfaKey = "$sfaRoot\ShellEx\$ThumbIid"
     New-Item -Path $sfaKey -Force | Out-Null

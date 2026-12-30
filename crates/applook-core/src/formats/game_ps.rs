@@ -2507,7 +2507,8 @@ pub fn finalize_size_breakdown(
             percent: (b as f64 * 100.0 / total as f64) as f32,
         })
         .collect();
-    segs.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+    // 按体积从大到小排序各构成段
+    segs.sort_by_key(|s| std::cmp::Reverse(s.bytes));
     segs
 }
 

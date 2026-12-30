@@ -2,6 +2,14 @@
 
 All notable changes to **AppLook** are documented in this file.
 
+## [0.4.2] - 2026-12-30
+
+### Added & Improved
+- **Nintendo Switch Online Cover, eShop Gallery & Persistent Cache**: Added non-blocking background fetching of official 512×512 covers, 1920×1080 banners, up to 4 eShop screenshots, and game metadata (publisher, release date, languages, genres) with local disk caching (`%LOCALAPPDATA%\AppLook\cache\switch\`), multi-process atomic writes, partial-cache auto-backfill, 10-minute 404 negative cache, Base/Update/DLC Title ID mapping, and non-destructive incremental UI updates in QuickLook (preserving `Files`/`Details` scroll & filter state).
+- **Analytic SDF Vector Thumbnail Badges & 16px Small-Icon Support**: Replaced blocky 5×7 pixel bitmap text in `applook-core` thumbnails with a zero-dependency analytic SDF vector stroke engine + dual-SDF anti-aliased white pill borders and soft drop shadow (razor-sharp from 48px to 512px), lowered Windows `ThumbnailCutoff` to `1` (`16×16`) and expanded `applook_thumb.dll` range to `16–512px` so desktop/Explorer thumbnails stay visible when zoomed small, and wired AppContainer-safe Switch cache lookup + `SHChangeNotify` live thumbnail refresh.
+- **Standalone Windows App (`AppLook.exe`) Enhancements**: Added inline single-file preview (images, pretty-printed JSON/XML, Hex dump) & raw entry extraction in `Files` tab via `applook_extract_game_entry`, plus **Import `prod.keys`** (with automatic AppContainer ACL) and **Batch Pre-cache Switch ROM Folder** tools inside Integration Settings.
+- **Switch Parser & Cross-Platform Fixes**: Fixed Windows `USERPROFILE` & emulator `prod.keys` discovery, semver `[v2.1.0]` filename parsing, `logo/NintendoLogo.png` exclusion, dummy all-zero/all-F Title ID filtering, parent-folder Title ID retention in `IStream::Stat`, and macOS/Linux CORS-safe Switch cover fallback in `render_game.rs`.
+
 ## [0.4.1] - 2026-12-30
 
 ### Added & Improved

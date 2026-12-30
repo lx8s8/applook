@@ -10,7 +10,7 @@ use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
 use std::ptr;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, Once};
 
 use crate::render_thumb::{badge_for_name_and_head, badge_for_path, compose_thumbnail_bgra};
 
@@ -159,6 +159,44 @@ extern "system" {
     fn CoTaskMemFree(pv: *mut c_void);
 }
 
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetModuleHandleExW(flags: u32, module_name: *const c_void, phmodule: *mut *mut c_void) -> i32;
+    fn GetModuleFileNameW(hmodule: *mut c_void, lp_filename: *mut u16, nsize: u32) -> u32;
+}
+
+static INIT_CACHE_DIR_ONCE: Once = Once::new();
+
+/// 通过当前 DLL 自身真实路径推导出 `%LOCALAPPDATA%\AppLook\cache\switch`，
+/// 避免 Windows 10/11 AppContainer 缩略图沙箱重定向 LOCALAPPDATA 环境变量导致找不到已缓存封面
+fn init_switch_cache_dir_from_dll_path() {
+    INIT_CACHE_DIR_ONCE.call_once(|| unsafe {
+        const GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS: u32 = 0x0000_0004;
+        const GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT: u32 = 0x0000_0002;
+        let mut hmod: *mut c_void = ptr::null_mut();
+        let addr = init_switch_cache_dir_from_dll_path as *const c_void;
+        if GetModuleHandleExW(
+            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            addr,
+            &mut hmod,
+        ) == 0
+            || hmod.is_null()
+        {
+            return;
+        }
+        let mut buf = vec![0u16; 4096];
+        let len = GetModuleFileNameW(hmod, buf.as_mut_ptr(), buf.len() as u32) as usize;
+        if len == 0 || len >= buf.len() {
+            return;
+        }
+        let dll_path = PathBuf::from(OsString::from_wide(&buf[..len]));
+        // ...\AppLook\ShellThumbnail\applook_thumb.dll -> ...\AppLook\cache\switch
+        if let Some(applook_dir) = dll_path.parent().and_then(|p| p.parent()) {
+            applook_core::set_switch_cache_dir(applook_dir.join("cache").join("switch"));
+        }
+    });
+}
+
 // ----------------- 零拷贝 IStream -> Read + Seek 适配器 -----------------
 
 /// 持有 Windows COM `IStream` 引用并在纯内存中提供随机读取（STA Apartment 线程调用）
@@ -211,10 +249,10 @@ impl Read for ComStreamReader {
             )
         };
         if hr < 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::Other,
-                format!("IStream::Read failed: 0x{:08X}", hr as u32),
-            ));
+            return Err(io::Error::other(format!(
+                "IStream::Read failed: 0x{:08X}",
+                hr as u32
+            )));
         }
         Ok(read_bytes as usize)
     }
@@ -230,10 +268,10 @@ impl Seek for ComStreamReader {
         let mut new_pos = 0u64;
         let hr = unsafe { ((*(*self.raw).vtbl).seek)(self.raw, delta, origin, &mut new_pos) };
         if hr < 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::Other,
-                format!("IStream::Seek failed: 0x{:08X}", hr as u32),
-            ));
+            return Err(io::Error::other(format!(
+                "IStream::Seek failed: 0x{:08X}",
+                hr as u32
+            )));
         }
         Ok(new_pos)
     }
@@ -532,9 +570,17 @@ unsafe extern "system" fn stream_initialize(this: *mut c_void, pstream: *mut ISt
         }
         let raw = OsString::from_wide(std::slice::from_raw_parts(stat.pwcs_name, len));
         CoTaskMemFree(stat.pwcs_name as *mut c_void);
-        if let Some(name) = PathBuf::from(raw).file_name().and_then(|n| n.to_str()) {
+        let raw_path = PathBuf::from(&raw);
+        if let Some(name) = raw_path.file_name().and_then(|n| n.to_str()) {
             if !name.is_empty() && name.contains('.') {
-                file_name = Some(name.to_string());
+                // 若返回了完整路径且文件名本身不含 16 位 ID，则保留完整路径以便后续从父目录识别 Switch Title ID
+                let full_str = raw.to_string_lossy();
+                let lower = name.to_ascii_lowercase();
+                if (lower.ends_with(".xci") || lower.ends_with(".nsp")) && full_str.contains('\\') {
+                    file_name = Some(full_str.into_owned());
+                } else {
+                    file_name = Some(name.to_string());
+                }
             }
         }
     }
@@ -570,7 +616,8 @@ unsafe extern "system" fn thumb_get_thumbnail(
         return E_FAIL;
     };
 
-    let size = cx.clamp(32, 512);
+    let size = cx.clamp(16, 512);
+    init_switch_cache_dir_from_dll_path();
     let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let (icon_png, badge_txt, badge_rgb) = match src {
             ThumbSource::File(path) => {
@@ -714,6 +761,10 @@ unsafe extern "system" fn cf_lock_server(_this: *mut c_void, f_lock: i32) -> HRe
     S_OK
 }
 
+/// Windows COM 标准类工厂入口，按 CLSID 创建 AppLook 缩略图提供程序实例
+///
+/// # Safety
+/// 调用方必须保证 `rclsid`、`riid` 与 `ppv` 为符合 Windows COM 规范的有效指针
 #[no_mangle]
 pub unsafe extern "system" fn DllGetClassObject(
     rclsid: *const Guid,
@@ -737,6 +788,10 @@ pub unsafe extern "system" fn DllGetClassObject(
     hr
 }
 
+/// Windows COM 卸载检查入口，当所有活跃实例引用归零时返回 S_OK
+///
+/// # Safety
+/// 由 Windows COM 运行时在模块生命周期管理阶段调用
 #[no_mangle]
 pub unsafe extern "system" fn DllCanUnloadNow() -> HResult {
     if DLL_REF_COUNT.load(Ordering::Acquire) == 0 {
