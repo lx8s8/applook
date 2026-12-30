@@ -1056,3 +1056,955 @@ fn test_adaptive_vector_icon_and_diff_markdown_ffi() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+fn build_synthetic_png(w: u32, h: u32, rgb: [u8; 3]) -> Vec<u8> {
+    let img = image::RgbaImage::from_fn(w, h, |x, y| {
+        let r = rgb[0].saturating_add(((x * 40) / w.max(1)) as u8);
+        let g = rgb[1].saturating_add(((y * 40) / h.max(1)) as u8);
+        image::Rgba([r, g, rgb[2], 255])
+    });
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(img)
+        .write_to(&mut out, image::ImageFormat::Png)
+        .unwrap();
+    out.into_inner()
+}
+
+fn build_cnt_blob(pkg_type: u32, content_id: &str, items: &[(u32, &str, Vec<u8>)]) -> Vec<u8> {
+    let mut name_table = Vec::new();
+    let mut name_offs = Vec::new();
+    for (_, name, _) in items {
+        name_offs.push(name_table.len() as u32);
+        name_table.extend_from_slice(name.as_bytes());
+        name_table.push(0);
+    }
+
+    let entry_count = items.len() + 1;
+    let entry_table_off = 0x100u32;
+    let mut data_off = entry_table_off as usize + entry_count * 32;
+    let mut entries_raw = Vec::new();
+    let mut payload = Vec::new();
+
+    // Name table entry (id = 0x200)
+    entries_raw.extend_from_slice(&0x200u32.to_be_bytes());
+    entries_raw.extend_from_slice(&0u32.to_be_bytes());
+    entries_raw.extend_from_slice(&0u32.to_be_bytes());
+    entries_raw.extend_from_slice(&0u32.to_be_bytes());
+    entries_raw.extend_from_slice(&(data_off as u32).to_be_bytes());
+    entries_raw.extend_from_slice(&(name_table.len() as u32).to_be_bytes());
+    entries_raw.extend_from_slice(&0u64.to_be_bytes());
+    payload.extend_from_slice(&name_table);
+    data_off += name_table.len();
+
+    for ((id, _, bytes), &noff) in items.iter().zip(name_offs.iter()) {
+        entries_raw.extend_from_slice(&id.to_be_bytes());
+        entries_raw.extend_from_slice(&noff.to_be_bytes());
+        entries_raw.extend_from_slice(&0u32.to_be_bytes());
+        entries_raw.extend_from_slice(&0u32.to_be_bytes());
+        entries_raw.extend_from_slice(&(data_off as u32).to_be_bytes());
+        entries_raw.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
+        entries_raw.extend_from_slice(&0u64.to_be_bytes());
+        payload.extend_from_slice(bytes);
+        data_off += bytes.len();
+    }
+
+    let mut hdr = vec![0u8; 0x100];
+    hdr[0..4].copy_from_slice(b"\x7fCNT");
+    hdr[0x04..0x08].copy_from_slice(&pkg_type.to_be_bytes());
+    hdr[0x10..0x14].copy_from_slice(&(entry_count as u32).to_be_bytes());
+    hdr[0x14..0x18].copy_from_slice(&(entry_count as u32).to_be_bytes());
+    hdr[0x18..0x1C].copy_from_slice(&entry_table_off.to_be_bytes());
+    let cid_bytes = content_id.as_bytes();
+    let take = cid_bytes.len().min(48);
+    hdr[0x40..0x40 + take].copy_from_slice(&cid_bytes[..take]);
+
+    let mut out = hdr;
+    out.extend_from_slice(&entries_raw);
+    out.extend_from_slice(&payload);
+    out
+}
+
+fn build_sfo_blob(kvs: &[(&str, &str)], u32_kvs: &[(&str, u32)]) -> Vec<u8> {
+    let mut keys = Vec::new();
+    let mut data = Vec::new();
+    let mut index = Vec::new();
+
+    for (k, v) in kvs {
+        let key_rel = keys.len() as u16;
+        keys.extend_from_slice(k.as_bytes());
+        keys.push(0);
+        let data_rel = data.len() as u32;
+        data.extend_from_slice(v.as_bytes());
+        data.push(0);
+        let dlen = (v.len() + 1) as u32;
+        while data.len() % 4 != 0 {
+            data.push(0);
+        }
+        index.push((key_rel, 0x0204u16, dlen, dlen, data_rel));
+    }
+    for (k, v) in u32_kvs {
+        let key_rel = keys.len() as u16;
+        keys.extend_from_slice(k.as_bytes());
+        keys.push(0);
+        let data_rel = data.len() as u32;
+        data.extend_from_slice(&v.to_le_bytes());
+        index.push((key_rel, 0x0404u16, 4u32, 4u32, data_rel));
+    }
+    while keys.len() % 4 != 0 {
+        keys.push(0);
+    }
+    let key_off = (20 + index.len() * 16) as u32;
+    let data_off = key_off + keys.len() as u32;
+
+    let mut out = Vec::new();
+    out.extend_from_slice(b"\x00PSF");
+    out.extend_from_slice(&0x0000_0101u32.to_le_bytes());
+    out.extend_from_slice(&key_off.to_le_bytes());
+    out.extend_from_slice(&data_off.to_le_bytes());
+    out.extend_from_slice(&(index.len() as u32).to_le_bytes());
+    for (kr, fmt, dl, dm, doff) in index {
+        out.extend_from_slice(&kr.to_le_bytes());
+        out.extend_from_slice(&fmt.to_le_bytes());
+        out.extend_from_slice(&dl.to_le_bytes());
+        out.extend_from_slice(&dm.to_le_bytes());
+        out.extend_from_slice(&doff.to_le_bytes());
+    }
+    out.extend_from_slice(&keys);
+    out.extend_from_slice(&data);
+    out
+}
+
+fn build_ucp_blob(meta_json: &[u8], icon_png: &[u8]) -> Vec<u8> {
+    let mut out = vec![0u8; 0x40 + 64 * 3];
+    out[0..4].copy_from_slice(b"\xb2(\xc6\x0a");
+
+    let meta_off = out.len() as u32;
+    out.extend_from_slice(meta_json);
+    while out.len() % 16 != 0 {
+        out.push(0);
+    }
+    let icon_off = out.len() as u32;
+    out.extend_from_slice(icon_png);
+
+    let e0 = 0x40;
+    out[e0 + 4..e0 + 8].copy_from_slice(&meta_off.to_be_bytes());
+    out[e0 + 12..e0 + 16].copy_from_slice(&(meta_json.len() as u32).to_be_bytes());
+    let n0 = b"tropmeta_en-US.json";
+    out[e0 + 32..e0 + 32 + n0.len()].copy_from_slice(n0);
+
+    let e1 = 0x40 + 64;
+    out[e1 + 4..e1 + 8].copy_from_slice(&icon_off.to_be_bytes());
+    out[e1 + 12..e1 + 16].copy_from_slice(&(icon_png.len() as u32).to_be_bytes());
+    let n1 = b"TROP000.PNG";
+    out[e1 + 32..e1 + 32 + n1.len()].copy_from_slice(n1);
+
+    out
+}
+
+#[test]
+fn test_ps5_fih_pkg_trophies_icon_and_magic_disambiguation() {
+    let dir = temp_dir("ps5_fih");
+    let pkg_path = dir.join("silksong_demo.pkg");
+
+    let param_json = r#"{
+        "titleId": "PPSA12544",
+        "contentId": "EP1805-PPSA12544_00-HKSILKSONGPS5000",
+        "conceptId": "10005908",
+        "contentVersion": "01.000.010",
+        "masterVersion": "01.02",
+        "applicationCategoryType": 0,
+        "applicationDrmType": "standard",
+        "requiredSystemSoftwareVersion": "0x0900000000000000",
+        "sdkVersion": "0x0900000000000000",
+        "localizedParameters": {
+            "defaultLanguage": "en-US",
+            "en-US": { "titleName": "Hollow Knight: Silksong" },
+            "zh-Hans": { "titleName": "空洞骑士：丝之歌" }
+        }
+    }"#.as_bytes();
+    let icon_png = build_synthetic_png(64, 64, [210, 48, 62]);
+    let pic1_png = build_synthetic_png(128, 72, [40, 20, 48]);
+    let ucp_meta = br#"{
+        "npCommunicationId": "NPWR51746_00",
+        "trophies": [
+            {"trophyId": 0, "trophyGrade": "Platinum", "trophyName": "True Hunter", "trophyDetail": "Earn all other trophies.", "trophyHidden": false},
+            {"trophyId": 1, "trophyGrade": "Gold", "trophyName": "Weaver Queen", "trophyDetail": "Defeat the final sentinel.", "trophyHidden": true}
+        ]
+    }"#;
+    let ucp = build_ucp_blob(ucp_meta, &icon_png);
+
+    let cnt = build_cnt_blob(
+        0x0000_0001,
+        "EP1805-PPSA12544_00-HKSILKSONGPS5000",
+        &[
+            (0x2000, "param.json", param_json.to_vec()),
+            (0x1200, "icon0.png", icon_png),
+            (0x1240, "pic1.png", pic1_png),
+            (0x1400, "trophy00.ucp", ucp),
+        ],
+    );
+
+    let mut fih = vec![0u8; 0x100];
+    fih[0..4].copy_from_slice(b"\x7fFIH");
+    fih[5] = 0x00;
+    fih[0x10..0x18].copy_from_slice(&0x10000u64.to_le_bytes());
+    fih[0x18..0x20].copy_from_slice(&(2500u64 * 1024 * 1024).to_le_bytes());
+    fih[0x58..0x60].copy_from_slice(&0x100u64.to_le_bytes());
+    fih.extend_from_slice(&cnt);
+    fs::write(&pkg_path, &fih).unwrap();
+
+    let info = applook_core::inspect_path(&pkg_path).unwrap();
+    assert_eq!(info.kind, PackageKind::Ps5Pkg);
+    assert_eq!(info.badge, "PS5");
+    assert_eq!(info.app_name.as_deref(), Some("Hollow Knight: Silksong"));
+    assert!(info.icon_png_bytes.is_some());
+
+    let game = info.game.as_ref().expect("game metadata missing");
+    assert_eq!(game.title_id.as_deref(), Some("PPSA12544"));
+    assert_eq!(game.region.as_deref(), Some("Europe"));
+    assert_eq!(game.required_firmware.as_deref(), Some("9.00"));
+    assert_eq!(game.is_official, Some(false));
+    assert_eq!(game.trophies.as_ref().unwrap().total, 2);
+    assert_eq!(game.trophies.as_ref().unwrap().platinum, 1);
+    assert_eq!(game.media_images.len(), 2);
+
+    let icon = applook_core::extract_icon_png(&pkg_path, 128).unwrap();
+    assert!(icon.is_some());
+
+    let html = applook_core::render_html_for_path_with_lang(&pkg_path, None, Some("zh-Hans")).unwrap();
+    assert!(html.contains("gp-shell"));
+    assert!(html.contains("PPSA12544"));
+    assert!(html.contains("True Hunter"));
+    assert!(html.contains("applookCard"));
+
+    // 验证游戏包 Markdown 导出与双包 Diff 报告包含游戏专属字段
+    let md = applook_core::render_markdown_for_path_with_lang(&pkg_path, Some("zh-Hans")).unwrap();
+    assert!(md.contains("PPSA12544"));
+    assert!(md.contains("奖杯列表"));
+    assert!(md.contains("True Hunter"));
+    assert!(md.contains("Suggested Filename"));
+
+    let diff_html =
+        applook_core::render_diff_html_for_paths_with_lang(&pkg_path, &pkg_path, None, Some("zh-Hans"))
+            .unwrap();
+    assert!(diff_html.contains("Title ID"));
+    assert!(diff_html.contains("PPSA12544"));
+    assert!(diff_html.contains("奖杯数量"));
+
+    unsafe {
+        let cp = CString::new(pkg_path.to_str().unwrap()).unwrap();
+        let b = applook_core::ffi::applook_detect_badge(cp.as_ptr());
+        assert_eq!(CStr::from_ptr(b).to_str().unwrap(), "PS5");
+        applook_core::ffi::applook_free_string(b);
+
+        let sug = applook_core::ffi::applook_suggest_filename(cp.as_ptr(), std::ptr::null());
+        let sug_s = CStr::from_ptr(sug).to_str().unwrap();
+        assert!(sug_s.contains("PPSA12544") && sug_s.ends_with(".pkg"));
+        applook_core::ffi::applook_free_string(sug);
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_ps4_cnt_pkg_and_esfm_trophy_decryption() {
+    use applook_core::formats::aes128::Aes128;
+
+    let dir = temp_dir("ps4_cnt");
+    let pkg_path = dir.join("cusa_game.pkg");
+
+    let sfo = build_sfo_blob(
+        &[
+            ("TITLE", "Bloodborne"),
+            ("TITLE_ID", "CUSA00207"),
+            ("CONTENT_ID", "EP9000-CUSA00207_00-BLOODBORNE0000EU"),
+            ("CATEGORY", "gd"),
+            ("VERSION", "01.00"),
+            ("APP_VER", "01.09"),
+            ("PUBTOOLINFO", "c_date=20151120,sdk_ver=02508001"),
+        ],
+        &[("SYSTEM_VER", 0x0505_0000)],
+    );
+
+    let npid = "NPWR07450_00";
+    let xml = b"<trophyconf><npcommid>NPWR07450_00</npcommid><trophy id=\"000\" ttype=\"P\" hidden=\"no\"><name>Yharnam Sunrise</name><detail>All trophies acquired.</detail></trophy></trophyconf>";
+    let pad_len = 16 - (xml.len() % 16);
+    let mut padded = xml.to_vec();
+    padded.resize(xml.len() + pad_len, pad_len as u8);
+
+    let trophy_key: [u8; 16] = [
+        0x21, 0xf4, 0x1a, 0x6b, 0xad, 0x8a, 0x1d, 0x3e,
+        0xca, 0x7a, 0xd5, 0x86, 0xc1, 0x01, 0xb7, 0xa9,
+    ];
+    let mut np_blk = [0u8; 16];
+    np_blk[..npid.len()].copy_from_slice(npid.as_bytes());
+    let ckey: [u8; 16] = Aes128::new(&trophy_key)
+        .encrypt_cbc_nopad(&[0u8; 16], &np_blk)
+        .try_into()
+        .unwrap();
+    let iv = [0x33u8; 16];
+    let mut esfm = iv.to_vec();
+    esfm.extend_from_slice(&Aes128::new(&ckey).encrypt_cbc_nopad(&iv, &padded));
+
+    let trp_total = 0x38 + 0x40 + esfm.len();
+    let mut trp = vec![0u8; 0x38 + 0x40];
+    trp[0..4].copy_from_slice(b"\xdc\xa2M\x00");
+    trp[4..8].copy_from_slice(&1u32.to_be_bytes());
+    trp[8..16].copy_from_slice(&(trp_total as u64).to_be_bytes());
+    trp[0x14..0x18].copy_from_slice(&0x40u32.to_be_bytes());
+    trp[0x38 + 8..0x38 + 16].copy_from_slice(&((0x38 + 0x40) as u64).to_be_bytes());
+    trp[0x38 + 16..0x38 + 24].copy_from_slice(&(esfm.len() as u64).to_be_bytes());
+    trp[0x38 + 40..0x38 + 49].copy_from_slice(b"TROP.ESFM");
+    trp.extend_from_slice(&esfm);
+
+    let cnt = build_cnt_blob(
+        0x8100_0001,
+        "EP9000-CUSA00207_00-BLOODBORNE0000EU",
+        &[
+            (0x1000, "param.sfo", sfo),
+            (0x0402, "nptitle.dat", b"HEADER_NPWR07450_00_TAIL".to_vec()),
+            (0x1400, "trophy00.trp", trp.clone()),
+        ],
+    );
+    fs::write(&pkg_path, &cnt).unwrap();
+
+    let info = applook_core::inspect_path(&pkg_path).unwrap();
+    assert_eq!(info.kind, PackageKind::Ps4Pkg);
+    let game = info.game.as_ref().unwrap();
+    assert_eq!(info.app_name.as_deref(), Some("Bloodborne"));
+    assert_eq!(game.is_official, Some(true));
+    assert_eq!(game.required_firmware.as_deref(), Some("5.05"));
+    assert_eq!(game.build_date.as_deref(), Some("2015-11-20"));
+    let tr = game.trophies.as_ref().expect("ESFM trophy should decrypt");
+    assert_eq!(tr.total, 1);
+    assert_eq!(tr.items[0].name, "Yharnam Sunrise");
+    // 同时构造一个不含 nptitle.dat、且在 TRP 尾部藏入未登记 PNG 的变体，验证暴力 NPWR 恢复与图标雕刻
+    let hidden_icon = build_synthetic_png(64, 64, [240, 180, 30]);
+    let mut trp_no_hint = trp.clone();
+    trp_no_hint.extend_from_slice(&hidden_icon);
+    let trp_total_2 = trp_no_hint.len() as u64;
+    trp_no_hint[8..16].copy_from_slice(&trp_total_2.to_be_bytes());
+    let cnt_no_hint = build_cnt_blob(
+        0x8100_0001,
+        "EP9000-CUSA00207_00-BLOODBORNE0000EU",
+        &[
+            (0x1000, "param.sfo", build_sfo_blob(&[("TITLE", "Bloodborne"), ("TITLE_ID", "CUSA00207")], &[])),
+            (0x1400, "trophy00.trp", trp_no_hint),
+        ],
+    );
+    let pkg_no_hint = dir.join("cusa_no_nptitle.pkg");
+    fs::write(&pkg_no_hint, &cnt_no_hint).unwrap();
+    let info2 = applook_core::inspect_path(&pkg_no_hint).unwrap();
+    let tr2 = info2
+        .game
+        .as_ref()
+        .and_then(|g| g.trophies.as_ref())
+        .expect("should bruteforce NPWR07450_00 without nptitle.dat");
+    assert_eq!(tr2.np_comm_id.as_deref(), Some("NPWR07450_00"));
+    assert_eq!(tr2.items[0].name, "Yharnam Sunrise");
+    assert!(tr2.items[0].icon_base64.is_some(), "should carve hidden trophy PNG");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_ps3_npdrm_retail_pkg_decryption() {
+    use applook_core::formats::aes128::Aes128;
+
+    let dir = temp_dir("ps3_pkg");
+    let pkg_path = dir.join("ps3_retail.pkg");
+
+    let sfo = build_sfo_blob(
+        &[
+            ("TITLE", "Demon's Souls"),
+            ("TITLE_ID", "BLES00932"),
+            ("VERSION", "01.04"),
+            ("PS3_SYSTEM_VER", "03.4000"),
+        ],
+        &[],
+    );
+    let icon = build_synthetic_png(32, 32, [60, 80, 140]);
+
+    let mut plain = vec![0u8; 64];
+    let n0_off = plain.len() as u32;
+    let n0 = b"PARAM.SFO";
+    plain.extend_from_slice(n0);
+    let n1_off = plain.len() as u32;
+    let n1 = b"ICON0.PNG";
+    plain.extend_from_slice(n1);
+    let f0_off = plain.len() as u64;
+    plain.extend_from_slice(&sfo);
+    let f1_off = plain.len() as u64;
+    plain.extend_from_slice(&icon);
+
+    plain[0..4].copy_from_slice(&n0_off.to_be_bytes());
+    plain[4..8].copy_from_slice(&(n0.len() as u32).to_be_bytes());
+    plain[8..16].copy_from_slice(&f0_off.to_be_bytes());
+    plain[16..24].copy_from_slice(&(sfo.len() as u64).to_be_bytes());
+
+    plain[32..36].copy_from_slice(&n1_off.to_be_bytes());
+    plain[36..40].copy_from_slice(&(n1.len() as u32).to_be_bytes());
+    plain[40..48].copy_from_slice(&f1_off.to_be_bytes());
+    plain[48..56].copy_from_slice(&(icon.len() as u64).to_be_bytes());
+
+    let riv = [0x5Au8; 16];
+    let ps3_key: [u8; 16] = [
+        0x2e, 0x7b, 0x71, 0xd7, 0xc9, 0xc9, 0xa1, 0x4e,
+        0xa3, 0x22, 0x1f, 0x18, 0x88, 0x28, 0xb8, 0xf8,
+    ];
+    let enc_data = Aes128::new(&ps3_key).apply_ctr(&riv, 0, &plain);
+
+    let mut hdr = vec![0u8; 128];
+    hdr[0..4].copy_from_slice(b"\x7fPKG");
+    hdr[4..6].copy_from_slice(&0x8000u16.to_be_bytes());
+    hdr[6..8].copy_from_slice(&1u16.to_be_bytes());
+    hdr[20..24].copy_from_slice(&2u32.to_be_bytes());
+    hdr[32..40].copy_from_slice(&128u64.to_be_bytes());
+    hdr[40..48].copy_from_slice(&(enc_data.len() as u64).to_be_bytes());
+    let cid = b"EP0700-BLES00932_00-DEMONSSOULSPATCH";
+    hdr[48..48 + cid.len()].copy_from_slice(cid);
+    hdr[112..128].copy_from_slice(&riv);
+    hdr.extend_from_slice(&enc_data);
+    fs::write(&pkg_path, &hdr).unwrap();
+
+    let info = applook_core::inspect_path(&pkg_path).unwrap();
+    assert_eq!(info.kind, PackageKind::Ps3Pkg);
+    assert_eq!(info.app_name.as_deref(), Some("Demon's Souls"));
+    assert!(info.icon_png_bytes.is_some());
+    assert_eq!(info.game.as_ref().unwrap().title_id.as_deref(), Some("BLES00932"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_switch_nsp_xbox360_and_rename_revert() {
+    let dir = temp_dir("switch_x360_rename");
+
+    let nsp_path = dir.join("Zelda TOTK [0100F2C0115B6000][v65536].nsp");
+    let cnmt_xml = br#"<ContentMeta><Type>Application</Type><Id>0x0100f2c0115b6000</Id><Version>65536</Version><RequiredSystemVersion>1074266112</RequiredSystemVersion><Content><Type>Control</Type><Id>abcdef0123456789</Id></Content></ContentMeta>"#;
+    let strtab = b"meta.cnmt.xml\0abcdef0123456789.nca\0";
+    let mut nsp = Vec::new();
+    nsp.extend_from_slice(b"PFS0");
+    nsp.extend_from_slice(&2u32.to_le_bytes());
+    nsp.extend_from_slice(&(strtab.len() as u32).to_le_bytes());
+    nsp.extend_from_slice(&0u32.to_le_bytes());
+    nsp.extend_from_slice(&0u64.to_le_bytes());
+    nsp.extend_from_slice(&(cnmt_xml.len() as u64).to_le_bytes());
+    nsp.extend_from_slice(&0u32.to_le_bytes());
+    nsp.extend_from_slice(&0u32.to_le_bytes());
+    nsp.extend_from_slice(&(cnmt_xml.len() as u64).to_le_bytes());
+    nsp.extend_from_slice(&32u64.to_le_bytes());
+    nsp.extend_from_slice(&14u32.to_le_bytes());
+    nsp.extend_from_slice(&0u32.to_le_bytes());
+    nsp.extend_from_slice(strtab);
+    nsp.extend_from_slice(cnmt_xml);
+    nsp.extend_from_slice(&[0u8; 32]);
+    fs::write(&nsp_path, &nsp).unwrap();
+
+    let nsp_info = applook_core::inspect_path(&nsp_path).unwrap();
+    assert_eq!(nsp_info.kind, PackageKind::SwitchNsp);
+    assert_eq!(nsp_info.app_name.as_deref(), Some("Zelda TOTK"));
+    assert_eq!(
+        nsp_info.game.as_ref().unwrap().title_id.as_deref(),
+        Some("0100F2C0115B6000")
+    );
+    assert_eq!(nsp_info.game.as_ref().unwrap().files[1].codec.as_deref(), Some("Control"));
+
+    let stfs_path = dir.join("4D530AA4_LIVE");
+    let mut stfs = vec![0u8; 0x3000];
+    stfs[0..4].copy_from_slice(b"LIVE");
+    stfs[0x344..0x348].copy_from_slice(&0x0000_7000u32.to_be_bytes());
+    stfs[0x354..0x358].copy_from_slice(&0x1234_5678u32.to_be_bytes());
+    stfs[0x360..0x364].copy_from_slice(&0x4D53_0AA4u32.to_be_bytes());
+    let title_u16: Vec<u8> = "Forza Motorsport 4"
+        .encode_utf16()
+        .flat_map(|u| u.to_be_bytes())
+        .collect();
+    stfs[0x411..0x411 + title_u16.len()].copy_from_slice(&title_u16);
+    let thumb_png = build_synthetic_png(32, 32, [20, 150, 60]);
+    stfs[0x171A..0x171A + thumb_png.len()].copy_from_slice(&thumb_png);
+    fs::write(&stfs_path, &stfs).unwrap();
+
+    let x360_info = applook_core::inspect_path(&stfs_path).unwrap();
+    assert_eq!(x360_info.kind, PackageKind::Xbox360Pkg);
+    assert_eq!(x360_info.app_name.as_deref(), Some("Forza Motorsport 4"));
+    assert!(x360_info.icon_png_bytes.is_some());
+
+    let plan = applook_core::rename::plan_single_rename(&nsp_path, None).unwrap();
+    assert!(plan.changed);
+    let (cnt, log_p) = applook_core::rename::apply_rename_plan(&[plan.clone()], Some(&dir)).unwrap();
+    assert_eq!(cnt, 1);
+    let log_file = log_p.expect("revert log should be written");
+    assert!(std::path::Path::new(&plan.new_path).exists());
+
+    let reverted = applook_core::rename::revert_rename_log(&log_file, false).unwrap();
+    assert_eq!(reverted.len(), 1);
+    assert!(reverted[0].changed);
+    assert!(nsp_path.exists());
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// 构造最小可用的合成 exFAT 卷（含 `sce_sys/param.json` 与 `sce_sys/icon0.png`）
+fn build_minimal_ps5_exfat(param_json: &[u8], icon_png: &[u8]) -> Vec<u8> {
+    let bps: usize = 512;
+    let spc: usize = 8; // 每簇 4096 字节
+    let csz: usize = bps * spc;
+    let fat_off: usize = 24;
+    let fat_len: usize = 8;
+    let heap_off: usize = 32; // cluster 2 起始扇区
+    // cluster 2: root dir (含 sce_sys)
+    // cluster 3: sce_sys dir (含 param.json 与 icon0.png)
+    // cluster 4: param.json 数据
+    // cluster 5: icon0.png 数据
+    let total_clusters = 8usize;
+    let mut img = vec![0u8; (heap_off + total_clusters * spc) * bps];
+
+    // Boot Sector
+    img[3..11].copy_from_slice(b"EXFAT   ");
+    img[80..84].copy_from_slice(&(fat_off as u32).to_le_bytes());
+    img[84..88].copy_from_slice(&(fat_len as u32).to_le_bytes());
+    img[88..92].copy_from_slice(&(heap_off as u32).to_le_bytes());
+    img[92..96].copy_from_slice(&(total_clusters as u32).to_le_bytes());
+    img[96..100].copy_from_slice(&2u32.to_le_bytes()); // root_cluster = 2
+    img[108] = 9; // 2^9 = 512 bytes/sector
+    img[109] = 3; // 2^3 = 8 sectors/cluster
+    img[510] = 0x55;
+    img[511] = 0xAA;
+
+    // FAT 表（各簇均为单簇 EOF = 0xFFFFFFFF）
+    let fat_base = fat_off * bps;
+    for cl in [2usize, 3, 4, 5] {
+        img[fat_base + cl * 4..fat_base + cl * 4 + 4].copy_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+    }
+
+    let push_exfat_entry = |buf: &mut [u8], slot: &mut usize, name: &str, is_dir: bool, first_cl: u32, size: u64| {
+        let utf16: Vec<u16> = name.encode_utf16().collect();
+        let name_slots = utf16.len().div_ceil(15);
+        // 0x85 File Entry
+        let p = *slot * 32;
+        buf[p] = 0x85;
+        buf[p + 1] = (1 + name_slots) as u8;
+        let attr: u16 = if is_dir { 0x0010 } else { 0x0020 };
+        buf[p + 4..p + 6].copy_from_slice(&attr.to_le_bytes());
+        *slot += 1;
+
+        // 0xC0 Stream Extension
+        let p = *slot * 32;
+        buf[p] = 0xC0;
+        buf[p + 1] = 0x03; // NoFatChain + AllocationPossible
+        buf[p + 3] = utf16.len() as u8;
+        buf[p + 8..p + 16].copy_from_slice(&size.to_le_bytes());
+        buf[p + 20..p + 24].copy_from_slice(&first_cl.to_le_bytes());
+        buf[p + 24..p + 32].copy_from_slice(&size.to_le_bytes());
+        *slot += 1;
+
+        // 0xC1 File Name Entries
+        for chunk in utf16.chunks(15) {
+            let p = *slot * 32;
+            buf[p] = 0xC1;
+            for (i, ch) in chunk.iter().enumerate() {
+                buf[p + 2 + i * 2..p + 4 + i * 2].copy_from_slice(&ch.to_le_bytes());
+            }
+            *slot += 1;
+        }
+    };
+
+    let cluster_off = |cl: usize| -> usize { (heap_off + (cl - 2) * spc) * bps };
+
+    // Root dir (cluster 2): sce_sys -> cluster 3
+    let mut rslot = 0usize;
+    let r_off = cluster_off(2);
+    push_exfat_entry(&mut img[r_off..r_off + csz], &mut rslot, "sce_sys", true, 3, csz as u64);
+
+    // sce_sys dir (cluster 3): param.json -> cluster 4, icon0.png -> cluster 5
+    let mut sslot = 0usize;
+    let s_off = cluster_off(3);
+    push_exfat_entry(&mut img[s_off..s_off + csz], &mut sslot, "param.json", false, 4, param_json.len() as u64);
+    push_exfat_entry(&mut img[s_off..s_off + csz], &mut sslot, "icon0.png", false, 5, icon_png.len() as u64);
+
+    // 写入文件数据
+    let p_off = cluster_off(4);
+    img[p_off..p_off + param_json.len()].copy_from_slice(param_json);
+    let i_off = cluster_off(5);
+    img[i_off..i_off + icon_png.len()].copy_from_slice(icon_png);
+
+    img
+}
+
+#[test]
+fn test_ps5_ffpfsc_compressed_pfs_and_badge() {
+    use flate2::write::ZlibEncoder;
+    use flate2::Compression;
+    use std::io::Write;
+
+    let dir = temp_dir("ps5_ffpfsc");
+    let ff_path = dir.join("astro.ffpfsc");
+
+    let param_json = br#"{
+        "titleId": "PPSA21564",
+        "contentId": "UP9000-PPSA21564_00-ASTROBOTGAME0000",
+        "contentVersion": "01.006.000",
+        "masterVersion": "01.00",
+        "requiredSystemSoftwareVersion": "0x09400000",
+        "applicationCategoryType": 0,
+        "localizedParameters": {
+            "defaultLanguage": "en-US",
+            "en-US": { "titleName": "ASTRO BOT" }
+        }
+    }"#;
+    let icon = build_synthetic_png(64, 64, [37, 99, 235]);
+    let exfat = build_minimal_ps5_exfat(param_json, &icon);
+
+    // 打包为 PFSC 压缩块流（位于 0x1000 对齐偏移，单块 65536 字节 zlib 压缩）
+    let block_sz: usize = 65536;
+    let mut comp_blocks: Vec<Vec<u8>> = Vec::new();
+    for chunk in exfat.chunks(block_sz) {
+        let mut enc = ZlibEncoder::new(Vec::new(), Compression::default());
+        enc.write_all(chunk).unwrap();
+        comp_blocks.push(enc.finish().unwrap());
+    }
+
+    let pfsc_base = 0x1000usize;
+    let ptr_table_off = 0x400usize;
+    let data_rel_start = ptr_table_off + (comp_blocks.len() + 1) * 8;
+    let mut pfsc = vec![0u8; pfsc_base + data_rel_start];
+    pfsc[pfsc_base..pfsc_base + 4].copy_from_slice(b"PFSC");
+    pfsc[pfsc_base + 12..pfsc_base + 16].copy_from_slice(&(block_sz as u32).to_le_bytes());
+    pfsc[pfsc_base + 24..pfsc_base + 32].copy_from_slice(&(ptr_table_off as u64).to_le_bytes());
+    pfsc[pfsc_base + 40..pfsc_base + 48].copy_from_slice(&(exfat.len() as u64).to_le_bytes());
+
+    let mut cur_rel = data_rel_start as u64;
+    for (idx, blk) in comp_blocks.iter().enumerate() {
+        let tp = pfsc_base + ptr_table_off + idx * 8;
+        pfsc[tp..tp + 8].copy_from_slice(&cur_rel.to_le_bytes());
+        pfsc.extend_from_slice(blk);
+        cur_rel += blk.len() as u64;
+    }
+    let end_tp = pfsc_base + ptr_table_off + comp_blocks.len() * 8;
+    pfsc[end_tp..end_tp + 8].copy_from_slice(&cur_rel.to_le_bytes());
+    fs::write(&ff_path, &pfsc).unwrap();
+
+    let info = applook_core::inspect_path(&ff_path).expect("应成功解析 .ffpfsc");
+    assert_eq!(info.kind, PackageKind::Ps5Ffpfsc);
+    assert_eq!(info.badge, "PFSC");
+    assert_eq!(info.app_name.as_deref(), Some("ASTRO BOT"));
+    assert_eq!(info.game.as_ref().unwrap().title_id.as_deref(), Some("PPSA21564"));
+    assert!(info.icon_png_bytes.is_some());
+
+    // 流式图标提取与 FFI 徽章识别
+    let icon_fast = applook_core::extract_icon_png(&ff_path, 128).unwrap();
+    assert!(icon_fast.is_some(), ".ffpfsc 流式图标提取应成功");
+
+    let c_path = CString::new(ff_path.to_str().unwrap()).unwrap();
+    unsafe {
+        let b_ptr = applook_core::ffi::applook_detect_badge(c_path.as_ptr());
+        assert!(!b_ptr.is_null());
+        assert_eq!(CStr::from_ptr(b_ptr).to_str().unwrap(), "PFSC");
+        applook_core::ffi::applook_free_string(b_ptr);
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// 构造 ISO9660 目录项字节流（单扇区）
+fn build_iso_dir_sector(entries: &[(&str, u32, u32, bool)]) -> Vec<u8> {
+    let mut sec = vec![0u8; 2048];
+    let mut pos = 0usize;
+    for &(name, lba, size, is_dir) in entries {
+        let nb = name.as_bytes();
+        let rec_len = (33 + nb.len() + 1) & !1;
+        sec[pos] = rec_len as u8;
+        sec[pos + 2..pos + 6].copy_from_slice(&lba.to_le_bytes());
+        sec[pos + 6..pos + 10].copy_from_slice(&lba.to_be_bytes());
+        sec[pos + 10..pos + 14].copy_from_slice(&size.to_le_bytes());
+        sec[pos + 14..pos + 18].copy_from_slice(&size.to_be_bytes());
+        sec[pos + 25] = if is_dir { 0x02 } else { 0x00 };
+        sec[pos + 32] = nb.len() as u8;
+        sec[pos + 33..pos + 33 + nb.len()].copy_from_slice(nb);
+        pos += rec_len;
+    }
+    sec
+}
+
+/// 构造最小 ISO9660 镜像：Sector 16=PVD，Sector 18=Root Dir，其余数据扇区紧随其后
+fn build_minimal_iso(vol_id: &str, root_dir: &[u8], extra_sectors: &[(u32, &[u8])]) -> Vec<u8> {
+    let max_sec = extra_sectors
+        .iter()
+        .map(|(lba, data)| *lba as usize + data.len().div_ceil(2048).max(1))
+        .max()
+        .unwrap_or(20)
+        .max(20);
+    let mut img = vec![0u8; max_sec * 2048];
+
+    // Sector 16: Primary Volume Descriptor
+    let pvd = 16 * 2048;
+    img[pvd] = 1;
+    img[pvd + 1..pvd + 6].copy_from_slice(b"CD001");
+    img[pvd + 6] = 1;
+    let vb = vol_id.as_bytes();
+    let vlen = vb.len().min(32);
+    img[pvd + 40..pvd + 40 + vlen].copy_from_slice(&vb[..vlen]);
+    // Root Directory Record @ PVD+156
+    img[pvd + 156] = 34;
+    img[pvd + 156 + 2..pvd + 156 + 6].copy_from_slice(&18u32.to_le_bytes());
+    img[pvd + 156 + 10..pvd + 156 + 14].copy_from_slice(&2048u32.to_le_bytes());
+    img[pvd + 156 + 25] = 0x02;
+
+    // Sector 18: Root Dir
+    img[18 * 2048..18 * 2048 + root_dir.len().min(2048)]
+        .copy_from_slice(&root_dir[..root_dir.len().min(2048)]);
+
+    for &(lba, data) in extra_sectors {
+        let off = (lba as usize) * 2048;
+        img[off..off + data.len()].copy_from_slice(data);
+    }
+    img
+}
+
+#[test]
+fn test_ps2_ps3_xbox360_isos_and_generic_iso_rejection() {
+    let dir = temp_dir("game_isos");
+
+    // 1. PS2 ISO
+    let ps2_path = dir.join("ShadowOfTheColossus.iso");
+    let cnf = b"BOOT2 = cdrom0:\\SLUS_211.38;1\r\nVER = 1.01\r\nVMODE = NTSC\r\n";
+    let ps2_root = build_iso_dir_sector(&[("SYSTEM.CNF;1", 19, cnf.len() as u32, false)]);
+    let ps2_img = build_minimal_iso("SLUS_21138", &ps2_root, &[(19, cnf)]);
+    fs::write(&ps2_path, &ps2_img).unwrap();
+
+    assert!(applook_core::is_supported_path(&ps2_path));
+    let ps2_info = applook_core::inspect_path(&ps2_path).unwrap();
+    assert_eq!(ps2_info.kind, PackageKind::Ps2Iso);
+    assert_eq!(ps2_info.game.as_ref().unwrap().title_id.as_deref(), Some("SLUS-21138"));
+    assert_eq!(ps2_info.version_name.as_deref(), Some("1.01"));
+    assert_eq!(ps2_info.game.as_ref().unwrap().region_short.as_deref(), Some("US"));
+
+    // 2. PS3 ISO
+    let ps3_path = dir.join("TheLastOfUs_PS3.iso");
+    let sfo = build_sfo_blob(
+        &[
+            ("TITLE", "The Last of Us"),
+            ("TITLE_ID", "BCUS98174"),
+            ("VERSION", "01.11"),
+            ("PS3_SYSTEM_VER", "04.4100"),
+        ],
+        &[],
+    );
+    let icon = build_synthetic_png(64, 64, [200, 120, 40]);
+    let ps3_sub = build_iso_dir_sector(&[
+        ("PARAM.SFO;1", 21, sfo.len() as u32, false),
+        ("ICON0.PNG;1", 22, icon.len() as u32, false),
+    ]);
+    let ps3_root = build_iso_dir_sector(&[
+        ("PS3_DISC.SFB;1", 20, 16, false),
+        ("PS3_GAME", 19, 2048, true),
+    ]);
+    let ps3_img = build_minimal_iso(
+        "PS3VOLUME",
+        &ps3_root,
+        &[(19, &ps3_sub), (20, b".SFB012345678901"), (21, &sfo), (22, &icon)],
+    );
+    fs::write(&ps3_path, &ps3_img).unwrap();
+
+    let ps3_info = applook_core::inspect_path(&ps3_path).unwrap();
+    assert_eq!(ps3_info.kind, PackageKind::Ps3Iso);
+    assert_eq!(ps3_info.app_name.as_deref(), Some("The Last of Us"));
+    assert_eq!(ps3_info.game.as_ref().unwrap().title_id.as_deref(), Some("BCUS98174"));
+    assert!(ps3_info.icon_png_bytes.is_some());
+    assert!(applook_core::extract_icon_png(&ps3_path, 128).unwrap().is_some());
+
+    // 3. Xbox 360 XDVDFS ISO
+    let x360_path = dir.join("Halo3.iso");
+    let mut xiso = vec![0u8; 40 * 2048];
+    let pvd32 = 32 * 2048;
+    xiso[pvd32..pvd32 + 20].copy_from_slice(b"MICROSOFT*XBOX*MEDIA");
+    xiso[pvd32 + 0x14..pvd32 + 0x18].copy_from_slice(&33u32.to_le_bytes()); // root sector 33
+    xiso[pvd32 + 0x18..pvd32 + 0x1C].copy_from_slice(&64u32.to_le_bytes()); // root size 64
+
+    // Root dir @ sector 33: 单节点 default.xex -> sector 34
+    let r33 = 33 * 2048;
+    xiso[r33 + 4..r33 + 8].copy_from_slice(&34u32.to_le_bytes());
+    xiso[r33 + 8..r33 + 12].copy_from_slice(&256u32.to_le_bytes());
+    xiso[r33 + 12] = 0x20;
+    xiso[r33 + 13] = 11;
+    xiso[r33 + 14..r33 + 25].copy_from_slice(b"default.xex");
+
+    // 最小 XEX2 头 @ sector 34（含 Execution Info header 0x00040006）
+    let x34 = 34 * 2048;
+    xiso[x34..x34 + 4].copy_from_slice(b"XEX2");
+    xiso[x34 + 0x14..x34 + 0x18].copy_from_slice(&1u32.to_be_bytes()); // 1 optional header
+    xiso[x34 + 0x18..x34 + 0x1C].copy_from_slice(&0x0004_0006u32.to_be_bytes());
+    xiso[x34 + 0x1C..x34 + 0x20].copy_from_slice(&0x40u32.to_be_bytes()); // exec info @ +0x40
+    let ex = x34 + 0x40;
+    xiso[ex..ex + 4].copy_from_slice(&0xAABB_CCDDu32.to_be_bytes()); // MediaID
+    xiso[ex + 4..ex + 8].copy_from_slice(&0x1002_0300u32.to_be_bytes()); // Version
+    xiso[ex + 8..ex + 12].copy_from_slice(&0x1000_0000u32.to_be_bytes()); // BaseVersion
+    xiso[ex + 12..ex + 16].copy_from_slice(&0x4D53_07E6u32.to_be_bytes()); // TitleID Halo 3
+    fs::write(&x360_path, &xiso).unwrap();
+
+    let x360_info = applook_core::inspect_path(&x360_path).unwrap();
+    assert_eq!(x360_info.kind, PackageKind::Xbox360Iso);
+    assert_eq!(x360_info.game.as_ref().unwrap().title_id.as_deref(), Some("4D5307E6"));
+    assert_eq!(x360_info.game.as_ref().unwrap().media_id.as_deref(), Some("AABBCCDD"));
+
+    // 4. 普通非游戏 ISO 严禁被误识别劫持
+    let plain_iso = dir.join("ubuntu-installer.iso");
+    let plain_root = build_iso_dir_sector(&[("README.TXT;1", 19, 12, false)]);
+    let plain_img = build_minimal_iso("UBUNTU_24", &plain_root, &[(19, b"hello ubuntu")]);
+    fs::write(&plain_iso, &plain_img).unwrap();
+    assert!(!applook_core::is_supported_path(&plain_iso));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_extracted_game_folders_ps5_ps3_wiiu_x360god() {
+    let dir = temp_dir("game_folders");
+    let icon = build_synthetic_png(64, 64, [24, 144, 255]);
+
+    // 1. PS5 App Folder
+    let ps5_dir = dir.join("PPSA10001_Game");
+    fs::create_dir_all(ps5_dir.join("sce_sys")).unwrap();
+    fs::write(
+        ps5_dir.join("sce_sys/param.json"),
+        br#"{"titleId":"PPSA10001","contentId":"UP0001-PPSA10001_00-DEMO000000000001","contentVersion":"01.002.000","localizedParameters":{"defaultLanguage":"en-US","en-US":{"titleName":"PS5 Folder Demo"}}}"#,
+    )
+    .unwrap();
+    fs::write(ps5_dir.join("sce_sys/icon0.png"), &icon).unwrap();
+    assert!(applook_core::is_supported_path(&ps5_dir));
+    let ps5_info = applook_core::inspect_path(&ps5_dir).unwrap();
+    assert_eq!(ps5_info.kind, PackageKind::Ps5Folder);
+    assert_eq!(ps5_info.app_name.as_deref(), Some("PS5 Folder Demo"));
+    assert!(ps5_info.icon_png_bytes.is_some());
+
+    // 2. PS3 Game Folder
+    let ps3_dir = dir.join("BLUS30001_Game");
+    fs::create_dir_all(ps3_dir.join("PS3_GAME")).unwrap();
+    let sfo = build_sfo_blob(&[("TITLE", "Metal Gear Solid 4"), ("TITLE_ID", "BLUS30109"), ("VERSION", "02.00")], &[]);
+    fs::write(ps3_dir.join("PS3_GAME/PARAM.SFO"), &sfo).unwrap();
+    fs::write(ps3_dir.join("PS3_GAME/ICON0.PNG"), &icon).unwrap();
+    let ps3_info = applook_core::inspect_path(&ps3_dir).unwrap();
+    assert_eq!(ps3_info.kind, PackageKind::Ps3Folder);
+    assert_eq!(ps3_info.app_name.as_deref(), Some("Metal Gear Solid 4"));
+    assert_eq!(ps3_info.game.as_ref().unwrap().title_id.as_deref(), Some("BLUS30109"));
+
+    // 3. Wii U NUS Folder (RSA-2048 sigtype 0x00010004, header @ 0x140)
+    let wiiu_dir = dir.join("BotW_WiiU");
+    fs::create_dir_all(&wiiu_dir).unwrap();
+    let mut tmd = vec![0u8; 0x240];
+    tmd[0..4].copy_from_slice(&0x0001_0004u32.to_be_bytes());
+    let h = 0x140;
+    // Title ID: 00050000101C9400 (Base Game)
+    tmd[h + 0x4C..h + 0x54].copy_from_slice(&0x0005_0000_101C_9400u64.to_be_bytes());
+    tmd[h + 0x9C..h + 0x9E].copy_from_slice(&32u16.to_be_bytes()); // version 32
+    tmd[h + 0x9E..h + 0xA0].copy_from_slice(&12u16.to_be_bytes()); // 12 contents
+    fs::write(wiiu_dir.join("title.tmd"), &tmd).unwrap();
+    let wiiu_info = applook_core::inspect_path(&wiiu_dir).unwrap();
+    assert_eq!(wiiu_info.kind, PackageKind::WiiuFolder);
+    assert_eq!(wiiu_info.game.as_ref().unwrap().title_id.as_deref(), Some("00050000101C9400"));
+    assert_eq!(wiiu_info.game.as_ref().unwrap().category.as_deref(), Some("Base Game (NUS)"));
+
+    // 4. Xbox 360 GOD Folder
+    let god_dir = dir.join("4D5307E6");
+    let god_sub = god_dir.join("00007000");
+    fs::create_dir_all(god_sub.join("AABBCCDD.data")).unwrap();
+    let mut stfs = vec![0u8; 0x2000];
+    stfs[0..4].copy_from_slice(b"LIVE");
+    stfs[0x344..0x348].copy_from_slice(&0x0000_7000u32.to_be_bytes());
+    stfs[0x360..0x364].copy_from_slice(&0x4D53_07E6u32.to_be_bytes());
+    let t_u16: Vec<u8> = "Halo 3 GOD".encode_utf16().flat_map(|u| u.to_be_bytes()).collect();
+    stfs[0x411..0x411 + t_u16.len()].copy_from_slice(&t_u16);
+    fs::write(god_sub.join("AABBCCDD"), &stfs).unwrap();
+    fs::write(god_sub.join("AABBCCDD.data/Data0000"), vec![0u8; 4096]).unwrap();
+
+    let god_info = applook_core::inspect_path(&god_dir).unwrap();
+    assert_eq!(god_info.kind, PackageKind::Xbox360Pkg);
+    assert_eq!(god_info.app_name.as_deref(), Some("Halo 3 GOD"));
+    assert_eq!(god_info.game.as_ref().unwrap().container.as_deref(), Some("Xbox 360 GOD Folder"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_batch_rename_ffi_and_14_lang_game_html() {
+    let dir = temp_dir("batch_ffi_i18n");
+    let nsp_path = dir.join("messy_name.nsp");
+    let cnmt_xml = br#"<ContentMeta><Type>Application</Type><Id>0x0100123456789000</Id><Version>131072</Version></ContentMeta>"#;
+    let strtab = b"meta.cnmt.xml\0";
+    let mut nsp = Vec::new();
+    nsp.extend_from_slice(b"PFS0");
+    nsp.extend_from_slice(&1u32.to_le_bytes());
+    nsp.extend_from_slice(&(strtab.len() as u32).to_le_bytes());
+    nsp.extend_from_slice(&0u32.to_le_bytes());
+    nsp.extend_from_slice(&0u64.to_le_bytes());
+    nsp.extend_from_slice(&(cnmt_xml.len() as u64).to_le_bytes());
+    nsp.extend_from_slice(&0u32.to_le_bytes());
+    nsp.extend_from_slice(&0u32.to_le_bytes());
+    nsp.extend_from_slice(strtab);
+    nsp.extend_from_slice(cnmt_xml);
+    fs::write(&nsp_path, &nsp).unwrap();
+
+    // 1. 验证全部 14 种语言渲染游戏 HTML 无异常且包含各自语种标签
+    let info = applook_core::inspect_path(&nsp_path).unwrap();
+    let cases = [
+        (applook_core::i18n::Lang::En, "lang=\"en\"", "dir=\"ltr\"", "Export Card PNG"),
+        (applook_core::i18n::Lang::ZhHans, "lang=\"zh-CN\"", "dir=\"ltr\"", "生成分享卡片 PNG"),
+        (applook_core::i18n::Lang::ZhHant, "lang=\"zh-Hant\"", "dir=\"ltr\"", "產生分享卡片 PNG"),
+        (applook_core::i18n::Lang::Ja, "lang=\"ja\"", "dir=\"ltr\"", "共有カード PNG"),
+        (applook_core::i18n::Lang::Ko, "lang=\"ko\"", "dir=\"ltr\"", "공유 카드 PNG"),
+        (applook_core::i18n::Lang::De, "lang=\"de\"", "dir=\"ltr\"", "Karte als PNG"),
+        (applook_core::i18n::Lang::Es, "lang=\"es\"", "dir=\"ltr\"", "Exportar tarjeta PNG"),
+        (applook_core::i18n::Lang::Fr, "lang=\"fr\"", "dir=\"ltr\"", "Exporter carte PNG"),
+        (applook_core::i18n::Lang::Pt, "lang=\"pt\"", "dir=\"ltr\"", "Exportar card PNG"),
+        (applook_core::i18n::Lang::Ru, "lang=\"ru\"", "dir=\"ltr\"", "Карточка PNG"),
+        (applook_core::i18n::Lang::Ar, "lang=\"ar\"", "dir=\"rtl\"", "تصدير بطاقة PNG"),
+        (applook_core::i18n::Lang::It, "lang=\"it\"", "dir=\"ltr\"", "Esporta scheda PNG"),
+        (applook_core::i18n::Lang::Tr, "lang=\"tr\"", "dir=\"ltr\"", "Kart PNG Dışa Aktar"),
+        (applook_core::i18n::Lang::Vi, "lang=\"vi\"", "dir=\"ltr\"", "Xuất thẻ PNG"),
+    ];
+    for (lang, exp_lang, exp_dir, exp_btn) in cases {
+        let html = applook_core::render::render_package_html_localized(&info, None, lang);
+        assert!(html.contains(exp_lang), "missing {exp_lang}");
+        assert!(html.contains(exp_dir), "missing {exp_dir}");
+        assert!(html.contains(exp_btn), "missing {exp_btn}");
+    }
+
+    // 2. 验证批量重命名 3 个 C FFI：plan -> apply -> revert
+    let c_dir = CString::new(dir.to_str().unwrap()).unwrap();
+    let c_pat = CString::new("{orig} [{tid}]").unwrap();
+    unsafe {
+        let plan_ptr = applook_core::ffi::applook_plan_batch_rename_json(c_dir.as_ptr(), 0, c_pat.as_ptr());
+        assert!(!plan_ptr.is_null());
+        let plan_str = CStr::from_ptr(plan_ptr).to_str().unwrap().to_string();
+        applook_core::ffi::applook_free_string(plan_ptr);
+
+        let plan_v: serde_json::Value = serde_json::from_str(&plan_str).unwrap();
+        assert!(plan_v["error"].is_null());
+        let items_json = serde_json::to_string(&plan_v["items"]).unwrap();
+        assert_eq!(plan_v["items"].as_array().unwrap().len(), 1);
+        assert!(plan_v["items"][0]["new_path"].as_str().unwrap().ends_with("messy_name [0100123456789000].nsp"));
+
+        let c_items = CString::new(items_json).unwrap();
+        let apply_ptr = applook_core::ffi::applook_apply_batch_rename_json(c_items.as_ptr(), c_dir.as_ptr());
+        assert!(!apply_ptr.is_null());
+        let apply_str = CStr::from_ptr(apply_ptr).to_str().unwrap().to_string();
+        applook_core::ffi::applook_free_string(apply_ptr);
+
+        let apply_v: serde_json::Value = serde_json::from_str(&apply_str).unwrap();
+        assert_eq!(apply_v["applied"].as_u64(), Some(1));
+        let log_path = apply_v["log_path"].as_str().expect("应生成回滚日志");
+        assert!(dir.join("messy_name [0100123456789000].nsp").exists());
+
+        let c_log = CString::new(log_path).unwrap();
+        let rev_ptr = applook_core::ffi::applook_revert_rename_log_json(c_log.as_ptr(), 0);
+        assert!(!rev_ptr.is_null());
+        let rev_str = CStr::from_ptr(rev_ptr).to_str().unwrap().to_string();
+        applook_core::ffi::applook_free_string(rev_ptr);
+
+        let rev_v: serde_json::Value = serde_json::from_str(&rev_str).unwrap();
+        assert!(rev_v["error"].is_null());
+        assert!(nsp_path.exists(), "FFI 撤销后应还原原始文件名");
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+}
