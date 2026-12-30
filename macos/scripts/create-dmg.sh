@@ -43,6 +43,7 @@ fi
 
 echo "[1/4] Copying AppLook.app to /Applications..."
 echo "      正在复制 AppLook.app 到 /Applications..."
+killall AppLook 2>/dev/null || true
 rm -rf "$DST_APP"
 cp -R "$SRC_APP" "$DST_APP"
 

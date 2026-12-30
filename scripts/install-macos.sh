@@ -107,6 +107,7 @@ fi
 
 DST_APP="/Applications/AppLook.app"
 msg "==> 安装到 $DST_APP..." "==> Installing to $DST_APP..."
+killall AppLook 2>/dev/null || true
 rm -rf "$DST_APP"
 cp -R "$SRC_APP" "$DST_APP"
 
