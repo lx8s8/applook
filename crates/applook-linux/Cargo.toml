@@ -1,0 +1,15 @@
+[package]
+name = "applook-linux"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Linux freedesktop thumbnailer and standalone local preview workbench for AppLook"
+
+[[bin]]
+name = "applook-linux"
+path = "src/main.rs"
+
+[dependencies]
+applook-core = { path = "../applook-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
