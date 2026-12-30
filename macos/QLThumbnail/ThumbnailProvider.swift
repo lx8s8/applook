@@ -25,6 +25,14 @@ final class ThumbnailProvider: QLThumbnailProvider {
         _ handler: @escaping (QLThumbnailReply?, Error?) -> Void
     ) {
         let fileURL = request.fileURL
+        // 对 .iso 仅接管魔数确认为 PS2 / PS3 / Xbox 360 的主机游戏光盘，普通系统 ISO 交回系统原生光盘图标
+        if fileURL.pathExtension.lowercased() == "iso" {
+            let detected = AppLookBridge.detectBadge(for: fileURL)
+            if detected != "PS3" && detected != "PS2" && detected != "X360" {
+                handler(nil, NSError(domain: "com.applook.thumbnail", code: 1))
+                return
+            }
+        }
         let badge = badgeStyle(for: fileURL)
         let maxSide = UInt32(max(request.maximumSize.width, request.maximumSize.height) * request.scale)
         let targetPx = max(128, min(512, maxSide))
@@ -202,6 +210,16 @@ final class ThumbnailProvider: QLThumbnailProvider {
             return BadgeStyle(text: "PFSC", color: colorFromHex(0x1D4ED8))
         case "xex":
             return BadgeStyle(text: "X360", color: colorFromHex(0x16A34A))
+        case "iso":
+            if let badge = AppLookBridge.detectBadge(for: url) {
+                switch badge {
+                case "PS3": return BadgeStyle(text: "PS3", color: colorFromHex(0x4F46E5))
+                case "PS2": return BadgeStyle(text: "PS2", color: colorFromHex(0x1E40AF))
+                case "X360": return BadgeStyle(text: "X360", color: colorFromHex(0x16A34A))
+                default: break
+                }
+            }
+            return BadgeStyle(text: "ISO", color: colorFromHex(0x475569))
         case "msix", "msixbundle":
             return BadgeStyle(text: "MSIX", color: colorFromHex(0x0284C7))
         case "appx", "appxbundle":
