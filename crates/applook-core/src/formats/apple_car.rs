@@ -1,7 +1,7 @@
 //! iOS / macOS `Assets.car` (Apple BOM / CoreUI CAR) 纯 Rust 图标提取器
-//! 专门作为现代 Xcode 15/16+ `.ipa`（仅把 AppIcon 打包进 `Assets.car` 而无散落 PNG）的高清图标提取方案。
+//! 专门作为现代 Xcode 15/16+ `.ipa`（仅把 AppIcon 打包进 `Assets.car` 而无散落 PNG）的高清图标提取方案
 //! 支持解析 BOM 块表、小端 `ISTC` (CTSI) 元数据、`MLEC` (CELM) 像素流、分块 `KCBC` (CBCK)
-//! 以及无压缩 / zlib / LZFSE (`bvx2`/`bvxn`) 与 `RAWD` 内嵌 PNG。
+//! 以及无压缩 / zlib / LZFSE (`bvx2`/`bvxn`) 与 `RAWD` 内嵌 PNG
 
 use std::io::{Cursor, Read};
 

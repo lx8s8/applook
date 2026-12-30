@@ -138,6 +138,7 @@ pub fn format_package_filename(info: &PackageInfo, pattern: Option<&str>) -> Opt
     Some(format!("{stem}{ext}"))
 }
 
+/// 清理模板渲染后的无扩展名主干（去除空括号与多余连字符）
 fn cleanup_rendered_stem(s: &str) -> String {
     let cleaned = sanitize_filename_component(s);
     // 清理因缺失字段产生的空括号或孤立连字符
@@ -204,6 +205,7 @@ pub fn plan_batch_rename(
     Ok(plan)
 }
 
+/// 遍历目录收集所有受支持的应用包与游戏包文件路径（最深递归 8 层）
 fn collect_supported_files(dir: &Path, recursive: bool, depth: u8, out: &mut Vec<PathBuf>) {
     if depth > 8 {
         return;

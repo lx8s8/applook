@@ -1,5 +1,5 @@
 //! 离线 LibChecker-Rules 全量规则引擎（3,053 条精确+正则规则 + 961 套中英文详情）
-//! 同时融合内置加固壳补充规则与 iOS Frameworks 知识库，确保 macOS Quick Look 沙箱内 100% 离线可用。
+//! 同时融合内置加固壳补充规则与 iOS Frameworks 知识库，确保 macOS Quick Look 沙箱内 100% 离线可用
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -365,7 +365,7 @@ impl BuiltinRule {
 }
 
 /// 匹配 Android / HarmonyOS 原生库 (.so) 规则
-/// 优先查询完整 1,636 条离线 LibChecker-Rules，未命中时回退内置加固壳与框架补充规则。
+/// 优先查询完整 1,636 条离线 LibChecker-Rules，未命中时回退内置加固壳与框架补充规则
 pub fn match_android_native_lib(so_name: &str) -> Option<RuleDetail> {
     if let Some(detail) = engine().lookup_type(TYPE_NATIVE, so_name, true) {
         return Some(detail);
@@ -381,7 +381,7 @@ pub fn match_android_native_lib(so_name: &str) -> Option<RuleDetail> {
 }
 
 /// 匹配 Android 四大组件类名规则（activity / service / receiver / provider）
-/// 优先查询完整 1,214 条离线 LibChecker-Rules 组件规则，其次查 DEX 包名规则，最后回退内置前缀知识库。
+/// 优先查询完整 1,214 条离线 LibChecker-Rules 组件规则，其次查 DEX 包名规则，最后回退内置前缀知识库
 pub fn match_android_component(kind: &str, class_name: &str) -> Option<RuleDetail> {
     let lcr_type = match kind {
         "service" => TYPE_SERVICE,

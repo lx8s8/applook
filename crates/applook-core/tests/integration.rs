@@ -87,8 +87,8 @@ fn make_sample_macho(encrypted: bool) -> Vec<u8> {
     bv[0..4].copy_from_slice(&0x32u32.to_le_bytes());
     bv[4..8].copy_from_slice(&24u32.to_le_bytes());
     bv[8..12].copy_from_slice(&2u32.to_le_bytes());
-    bv[12..16].copy_from_slice(&((15u32 << 16) | 0).to_le_bytes());
-    bv[16..20].copy_from_slice(&((18u32 << 16) | 0).to_le_bytes());
+    bv[12..16].copy_from_slice(&(15u32 << 16).to_le_bytes());
+    bv[16..20].copy_from_slice(&(18u32 << 16).to_le_bytes());
     cmds.extend_from_slice(&bv);
 
     let mut hdr = vec![0u8; 32];
@@ -127,12 +127,15 @@ fn make_cgbi_png(r: u8, g: u8, b: u8, a: u8) -> Vec<u8> {
     let pr = ((r as u32 * a as u32) / 255) as u8;
     let pg = ((g as u32 * a as u32) / 255) as u8;
     let pb = ((b as u32 * a as u32) / 255) as u8;
-    let mut raw_scan = Vec::new();
+    let mut line = Vec::with_capacity(1 + (width as usize) * 4);
+    line.push(0u8);
+    let px = [pb, pg, pr, a];
+    for _ in 0..width {
+        line.extend_from_slice(&px);
+    }
+    let mut raw_scan = Vec::with_capacity((height as usize) * line.len());
     for _ in 0..height {
-        raw_scan.push(0u8);
-        for _ in 0..width {
-            raw_scan.extend_from_slice(&[pb, pg, pr, a]);
-        }
+        raw_scan.extend_from_slice(&line);
     }
     let mut enc = DeflateEncoder::new(Vec::new(), Compression::default());
     enc.write_all(&raw_scan).unwrap();
@@ -366,7 +369,7 @@ fn pb_bytes(out: &mut Vec<u8>, field: u32, data: &[u8]) {
     out.extend_from_slice(data);
 }
 fn pb_u32(out: &mut Vec<u8>, field: u32, val: u32) {
-    pb_varint(out, ((field as u64) << 3) | 0);
+    pb_varint(out, (field as u64) << 3);
     pb_varint(out, val as u64);
 }
 
@@ -1180,7 +1183,7 @@ fn build_ucp_blob(meta_json: &[u8], icon_png: &[u8]) -> Vec<u8> {
 
     let meta_off = out.len() as u32;
     out.extend_from_slice(meta_json);
-    while out.len() % 16 != 0 {
+    while !out.len().is_multiple_of(16) {
         out.push(0);
     }
     let icon_off = out.len() as u32;
@@ -1531,7 +1534,7 @@ fn test_switch_nsp_xbox360_and_rename_revert() {
 
     let plan = applook_core::rename::plan_single_rename(&nsp_path, None).unwrap();
     assert!(plan.changed);
-    let (cnt, log_p) = applook_core::rename::apply_rename_plan(&[plan.clone()], Some(&dir)).unwrap();
+    let (cnt, log_p) = applook_core::rename::apply_rename_plan(std::slice::from_ref(&plan), Some(&dir)).unwrap();
     assert_eq!(cnt, 1);
     let log_file = log_p.expect("revert log should be written");
     assert!(std::path::Path::new(&plan.new_path).exists());

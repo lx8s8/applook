@@ -92,6 +92,7 @@ pub fn detect_game_folder_kind(path: &Path) -> Option<PackageKind> {
 // 1. PS5 .ffpfsc 压缩 PFS 镜像（纯 Rust 按需块解压 + 复用 ExfatReader）
 // =========================================================================
 
+/// PS5 压缩 PFS（.ffpfsc）按需块解压虚拟只读流
 struct PfscStream<R: Read + Seek> {
     inner: R,
     pfsc_base: u64,
@@ -104,6 +105,7 @@ struct PfscStream<R: Read + Seek> {
 }
 
 impl<R: Read + Seek> PfscStream<R> {
+    /// 定位并解析 PFSC 压缩头与块偏移索引表
     fn open(mut inner: R, file_size: u64) -> Option<Self> {
         // 在文件前 16 MB 内按 4KB 对齐搜索 "PFSC" 头（标准 PFS v2 在 0x60000 附近）
         let pfsc_base = find_pfsc_offset(&mut inner, file_size)?;
@@ -132,7 +134,7 @@ impl<R: Read + Seek> PfscStream<R> {
         inner.read_exact(&mut raw_tab).ok()?;
         let mut offsets = Vec::with_capacity(nblocks + 1);
         for chunk in raw_tab.chunks_exact(8) {
-            offsets.push(u64::from_le_bytes(chunk.try_into().unwrap()));
+            offsets.push(u64_le(chunk, 0));
         }
         Some(Self {
             inner,
@@ -146,6 +148,7 @@ impl<R: Read + Seek> PfscStream<R> {
         })
     }
 
+    /// 按需读取并解压单个 PFSC 块到内存缓存（自动兼容 zlib / zstd / 原始未压缩块）
     fn load_block(&mut self, idx: usize) -> io::Result<()> {
         if self.cached_block_idx == Some(idx) {
             return Ok(());
@@ -240,6 +243,7 @@ impl<R: Read + Seek> Seek for PfscStream<R> {
     }
 }
 
+/// 在镜像前 16 MB 按 4KB 边界扫描 PFSC 魔数偏移
 fn find_pfsc_offset<R: Read + Seek>(r: &mut R, file_size: u64) -> Option<u64> {
     let scan_limit = file_size.min(16 * 1024 * 1024);
     let mut off = 0u64;
@@ -299,12 +303,14 @@ pub fn extract_ffpfsc_icon_from_reader<R: Read + Seek>(mut reader: R, max_size: 
 // 2. PS2 / PS3 光盘 ISO (ISO9660 只读遍历)
 // =========================================================================
 
+/// ISO9660 主卷描述符（PVD）摘要信息
 struct IsoPvd {
     volume_id: String,
     root_lba: u64,
     root_size: u64,
 }
 
+/// ISO9660 目录项记录
 #[derive(Clone)]
 struct IsoEntry {
     name: String,
@@ -314,6 +320,7 @@ struct IsoEntry {
     is_dir: bool,
 }
 
+/// 读取 ISO9660 Sector 16 主卷描述符并提取卷标与根目录 LBA
 fn read_iso_pvd<R: Read + Seek>(r: &mut R) -> Option<IsoPvd> {
     let pvd = read_exact_at(r, 16 * ISO_SECTOR, ISO_SECTOR as usize)?;
     if pvd[0] != 1 || &pvd[1..6] != b"CD001" || pvd[156] < 34 {
@@ -329,6 +336,7 @@ fn read_iso_pvd<R: Read + Seek>(r: &mut R) -> Option<IsoPvd> {
     })
 }
 
+/// 递归枚举 ISO9660 目录项（限制最大深度与条目数防止异常镜像死循环）
 fn list_iso_dir<R: Read + Seek>(
     r: &mut R,
     lba: u64,
@@ -571,6 +579,7 @@ pub fn inspect_ps3_iso(path: &Path, info: &mut PackageInfo) {
 // 3. Xbox 360 光盘 ISO (XDVDFS)
 // =========================================================================
 
+/// 在常见 XGD2 / XGD3 / XISO 分区偏移中定位 XDVDFS 魔数基址
 fn find_xdvdfs_base<R: Read + Seek>(r: &mut R, img_len: u64) -> Option<u64> {
     // 常见 XDVDFS 分区基址（红盘 / XGD2 / XGD3 / 标准 XISO）
     for base in [0u64, 0x0FD9_0000, 0x0208_0000, 0x1830_0000] {
@@ -604,7 +613,7 @@ pub fn inspect_xbox360_iso(path: &Path, info: &mut PackageInfo) {
     let root_size = u32_le(&sec, 0x18) as u64;
 
     let mut files: Vec<(String, u64, u64)> = Vec::new();
-    walk_xdvdfs(&mut f, base, root_sec, root_size, info.file_size, "", 0, &mut files);
+    walk_xdvdfs(&mut f, base, root_sec, root_size, "", 0, &mut files);
 
     let mut game = GamePackageInfo {
         console: "Xbox 360".to_string(),
@@ -665,13 +674,12 @@ pub fn inspect_xbox360_iso(path: &Path, info: &mut PackageInfo) {
     finalize_common_game_fields(path, info, game);
 }
 
-#[allow(clippy::too_many_arguments)]
+/// 递归遍历 Xbox 360 XDVDFS 二叉目录树并收集文件路径与扇区偏移
 fn walk_xdvdfs<R: Read + Seek>(
     r: &mut R,
     base: u64,
     sector: u64,
     size: u64,
-    img_len: u64,
     prefix: &str,
     depth: u8,
     out: &mut Vec<(String, u64, u64)>,
@@ -722,7 +730,7 @@ fn walk_xdvdfs<R: Read + Seek>(
     }
 
     for (sub_path, ssec, ssz) in subdirs {
-        walk_xdvdfs(r, base, ssec, ssz, img_len, &sub_path, depth + 1, out);
+        walk_xdvdfs(r, base, ssec, ssz, &sub_path, depth + 1, out);
     }
 }
 
@@ -953,6 +961,7 @@ pub fn extract_game_iso_or_folder_icon(path: &Path, max_size: u32) -> Option<Vec
     None
 }
 
+/// 在 Wii U NUS 目录中查找 title.tmd / tmd 元数据文件
 fn find_wiiu_tmd_file(dir: &Path) -> Option<PathBuf> {
     let rd = fs::read_dir(dir).ok()?;
     for ent in rd.flatten() {
@@ -968,6 +977,7 @@ fn find_wiiu_tmd_file(dir: &Path) -> Option<PathBuf> {
     None
 }
 
+/// 解析 Wii U 二进制 TMD 文件提取 Title ID、版本、类型高字与内容数
 fn parse_wiiu_tmd(raw: &[u8]) -> Option<(String, u16, u32, u16)> {
     if raw.len() < 0x200 {
         return None;
@@ -998,6 +1008,7 @@ fn parse_wiiu_tmd(raw: &[u8]) -> Option<(String, u16, u32, u16)> {
     Some((tid, version, title_high, count))
 }
 
+/// 在 Xbox 360 GOD 目录结构（00007000/）中定位 STFS 头文件
 fn find_x360_god_header(dir: &Path) -> Option<PathBuf> {
     let mut candidates = Vec::new();
     if dir.file_name().and_then(|s| s.to_str()) == Some("00007000") {
@@ -1033,6 +1044,7 @@ fn find_x360_god_header(dir: &Path) -> Option<PathBuf> {
     None
 }
 
+/// 收集解包游戏目录内的文件列表用于 Files 标签页展示
 fn collect_dir_game_files(root: &Path, cur: &Path, depth: u8, out: &mut Vec<GameEntryInfo>) {
     if depth > 4 || out.len() >= 400 {
         return;
@@ -1067,6 +1079,7 @@ fn collect_dir_game_files(root: &Path, cur: &Path, depth: u8, out: &mut Vec<Game
     }
 }
 
+/// 根据 PS2 光盘序列号前缀（SLUS/SLES/SLPS 等）推断发行区服
 fn ps2_serial_region(serial: &str) -> Option<(&'static str, &'static str)> {
     let up = serial.to_ascii_uppercase();
     if up.starts_with("SLUS") || up.starts_with("SCUS") {

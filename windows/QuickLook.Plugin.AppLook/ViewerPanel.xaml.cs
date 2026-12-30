@@ -675,9 +675,10 @@ namespace QuickLook.Plugin.AppLook
                 try
                 {
                     var bytes = Convert.FromBase64String(info.IconPngBase64);
+                    using var ms = new MemoryStream(bytes);
                     var bmp = new BitmapImage();
                     bmp.BeginInit();
-                    bmp.StreamSource = new MemoryStream(bytes);
+                    bmp.StreamSource = ms;
                     bmp.CacheOption = BitmapCacheOption.OnLoad;
                     bmp.EndInit();
                     bmp.Freeze();

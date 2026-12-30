@@ -1,5 +1,5 @@
 //! 纯 Rust iOS/macOS Mach-O 与 Fat Universal Binary 静态体检解析器
-//! 参考 BinaryExplorer / IPAAuditor：提取真实架构切片、FairPlay 加密状态、PIE 安全编译选项、链接库与最低系统版本。
+//! 参考 BinaryExplorer / IPAAuditor：提取真实架构切片、FairPlay 加密状态、PIE 安全编译选项、链接库与最低系统版本
 
 use std::collections::BTreeSet;
 

@@ -549,6 +549,7 @@ pub fn render_game_html(
     html
 }
 
+/// 向 HTML 写入单个 Tab 导航按钮（支持可选条目计数徽章）
 fn push_tab_btn(html: &mut String, id: &str, label: &str, count: Option<usize>, active: bool) {
     html.push_str("<button type=\"button\" role=\"tab\" class=\"gp-tab");
     if active {
@@ -566,6 +567,7 @@ fn push_tab_btn(html: &mut String, id: &str, label: &str, count: Option<usize>, 
     html.push_str("</button>");
 }
 
+/// 向规格网格写入单个键值规格项（空值或占位横杠自动忽略）
 fn push_spec(html: &mut String, label: &str, val: &str) {
     if val.trim().is_empty() || val.trim() == "-" {
         return;
@@ -577,6 +579,7 @@ fn push_spec(html: &mut String, label: &str, val: &str) {
     html.push_str("</div></div>");
 }
 
+/// 向 HTML 写入带指定样式类的 span 徽章元素
 fn push_span(html: &mut String, cls: &str, txt: &str) {
     html.push_str("<span class=\"");
     html.push_str(cls);
@@ -585,6 +588,7 @@ fn push_span(html: &mut String, cls: &str, txt: &str) {
     html.push_str("</span>");
 }
 
+/// 汇总底部状态栏摘要文案（类型、区服、版本、固件与条目数）
 fn build_status_bar_text(info: &PackageInfo, game: &GamePackageInfo) -> String {
     let mut parts = Vec::new();
     if let Some(cat) = &game.category {
@@ -614,6 +618,7 @@ fn build_status_bar_text(info: &PackageInfo, game: &GamePackageInfo) -> String {
     }
 }
 
+/// 生成用于剪贴板一键复制的纯文本游戏规格摘要
 fn build_plain_spec_summary(info: &PackageInfo, game: &GamePackageInfo) -> String {
     let mut lines = Vec::new();
     let title = info.app_name.as_deref().unwrap_or(&info.file_name);
@@ -640,6 +645,7 @@ fn build_plain_spec_summary(info: &PackageInfo, game: &GamePackageInfo) -> Strin
     lines.join("\n")
 }
 
+/// 按体积构成段键名返回对应的主题色十六进制值
 fn seg_color(key: &str) -> &'static str {
     match key {
         "binary" => "#3b82f6",
@@ -650,6 +656,7 @@ fn seg_color(key: &str) -> &'static str {
     }
 }
 
+/// 对文本执行基础 HTML 实体转义防止标签注入
 fn escape_html(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for ch in s.chars() {

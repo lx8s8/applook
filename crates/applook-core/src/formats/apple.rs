@@ -1,5 +1,5 @@
 //! Apple 生态应用包解析器（融合 QLAppBundle + BinaryExplorer + IPAAuditor + PrivacyManifest 分析能力）：
-//! 支持 .ipa / .tipa / .xcarchive / .appex / .mobileprovision，含 Mach-O 加密/PIE/架构体检、Frameworks/PlugIns 扫描与 iOS 17+ 隐私清单。
+//! 支持 .ipa / .tipa / .xcarchive / .appex / .mobileprovision，含 Mach-O 加密/PIE/架构体检、Frameworks/PlugIns 扫描与 iOS 17+ 隐私清单
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -536,15 +536,17 @@ pub fn parse_mobileprovision_bytes(bytes: &[u8], info: &mut PackageInfo) {
         return;
     };
 
-    let mut prov = ProvisioningInfo::default();
-    prov.profile_name = get_str(&dict, "Name");
-    prov.uuid = get_str(&dict, "UUID");
-    prov.team_name = get_str(&dict, "TeamName");
-    prov.app_id_name = get_str(&dict, "AppIDName");
-    prov.provisions_all_devices = dict
-        .get("ProvisionsAllDevices")
-        .and_then(|v| v.as_boolean())
-        .unwrap_or(false);
+    let mut prov = ProvisioningInfo {
+        profile_name: get_str(&dict, "Name"),
+        uuid: get_str(&dict, "UUID"),
+        team_name: get_str(&dict, "TeamName"),
+        app_id_name: get_str(&dict, "AppIDName"),
+        provisions_all_devices: dict
+            .get("ProvisionsAllDevices")
+            .and_then(|v| v.as_boolean())
+            .unwrap_or(false),
+        ..Default::default()
+    };
 
     if let Some(arr) = dict.get("TeamIdentifier").and_then(|v| v.as_array()) {
         for item in arr {

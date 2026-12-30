@@ -1,5 +1,5 @@
 //! Android App Bundle (.aab) 专用的 Protobuf Manifest & ResourceTable 纯 Rust 解码器
-//! 严格遵循 AOSP frameworks/base/tools/aapt2/Resources.proto 与 Configuration.proto 官方字段编号。
+//! 严格遵循 AOSP frameworks/base/tools/aapt2/Resources.proto 与 Configuration.proto 官方字段编号
 
 use std::collections::HashMap;
 
@@ -264,11 +264,11 @@ fn parse_proto_primitive(bytes: &[u8]) -> Option<String> {
                     .to_string(),
                 )
             }
-            (9 | 10 | 11 | 12, 0) => {
+            (9..=12, 0) => {
                 let c = read_varint(bytes, &mut pos)? as u32;
                 return Some(format!("#{c:08x}"));
             }
-            (9 | 10 | 11 | 12, 5) => {
+            (9..=12, 5) => {
                 let c = read_fixed32(bytes, &mut pos)?;
                 return Some(format!("#{c:08x}"));
             }
@@ -283,8 +283,8 @@ fn parse_proto_primitive_color(bytes: &[u8]) -> Option<u32> {
     while pos < bytes.len() {
         let (field, wire) = read_tag(bytes, &mut pos)?;
         match (field, wire) {
-            (9 | 10 | 11 | 12, 0) => return Some(read_varint(bytes, &mut pos)? as u32),
-            (9 | 10 | 11 | 12, 5) => return Some(read_fixed32(bytes, &mut pos)?),
+            (9..=12, 0) => return Some(read_varint(bytes, &mut pos)? as u32),
+            (9..=12, 5) => return read_fixed32(bytes, &mut pos),
             _ => skip_field(bytes, &mut pos, wire)?,
         }
     }
@@ -484,8 +484,8 @@ fn scan_pb_entry(
         }
     }
 
-    let id_match = target_id.map_or(false, |tid| (tid & 0xFFFF) == entry_id);
-    let name_match = target_name.map_or(false, |(_, want_name)| entry_name == want_name);
+    let id_match = target_id.is_some_and(|tid| (tid & 0xFFFF) == entry_id);
+    let name_match = target_name.is_some_and(|(_, want_name)| entry_name == want_name);
     if !id_match && !name_match {
         return;
     }
@@ -577,15 +577,16 @@ fn parse_pb_configuration(bytes: &[u8]) -> (String, u32) {
     (locale, density)
 }
 
-fn parse_pb_value(
-    bytes: &[u8],
-) -> (
+/// Protobuf 资源条目值（字符串、文件路径、引用 ID、颜色、整数）
+type PbResourceValue = (
     Option<String>,
     Option<String>,
     Option<u32>,
     Option<String>,
     Option<u32>,
-) {
+);
+
+fn parse_pb_value(bytes: &[u8]) -> PbResourceValue {
     let mut pos = 0usize;
     while pos < bytes.len() {
         let (field, wire) = match read_tag(bytes, &mut pos) {
@@ -609,15 +610,7 @@ fn parse_pb_value(
     (None, None, None, None, None)
 }
 
-fn parse_pb_item_payload(
-    bytes: &[u8],
-) -> (
-    Option<String>,
-    Option<String>,
-    Option<u32>,
-    Option<String>,
-    Option<u32>,
-) {
+fn parse_pb_item_payload(bytes: &[u8]) -> PbResourceValue {
     let mut pos = 0usize;
     while pos < bytes.len() {
         let (field, wire) = match read_tag(bytes, &mut pos) {

@@ -14,6 +14,7 @@ namespace QuickLook.Plugin.AppLook
     /// </summary>
     public partial class ViewerPanel
     {
+        /// 渲染主机游戏包专属左封面右多 Tab 双栏工作台
         private void RenderGame(PackageInfo info, GamePackageInfo game)
         {
             var s = L10n.Current;
@@ -247,6 +248,7 @@ namespace QuickLook.Plugin.AppLook
             RootStack.Children.Add(shellBorder);
         }
 
+        /// 构建游戏概览标签页（ID 复制栏、2 列规格表、状态胶囊、体积构成与快捷动作）
         private UIElement BuildGameInfoTab(PackageInfo info, GamePackageInfo game, bool zh)
         {
             var stack = new StackPanel();
@@ -485,6 +487,7 @@ namespace QuickLook.Plugin.AppLook
             return stack;
         }
 
+        /// 构建游戏内部文件清单标签页（支持实时关键字筛选）
         private UIElement BuildGameFilesTab(GamePackageInfo game, bool zh)
         {
             var sp = new StackPanel();
@@ -545,6 +548,7 @@ namespace QuickLook.Plugin.AppLook
             return sp;
         }
 
+        /// 构建游戏内嵌封面与背景图集画廊标签页
         private UIElement BuildGameImagesTab(GamePackageInfo game)
         {
             var wrap = new WrapPanel();
@@ -584,6 +588,7 @@ namespace QuickLook.Plugin.AppLook
             return new ScrollViewer { MaxHeight = 390, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = wrap };
         }
 
+        /// 构建 PlayStation 奖杯统计与可搜索明细标签页
         private UIElement BuildGameTrophiesTab(TrophySummary tr, bool zh)
         {
             var sp = new StackPanel();
@@ -682,6 +687,7 @@ namespace QuickLook.Plugin.AppLook
             return sp;
         }
 
+        /// 构建原始参数键值对详情标签页（支持实时筛选）
         private UIElement BuildGameDetailsTab(GamePackageInfo game, bool zh)
         {
             var sp = new StackPanel();
@@ -733,6 +739,7 @@ namespace QuickLook.Plugin.AppLook
             return sp;
         }
 
+        /// 构建左侧深色氛围栏内的毛玻璃风格摘要胶囊
         private Border BuildDarkGlassPill(string text) => new Border
         {
             Background = BrushFromHex("#2D3548"),
@@ -745,15 +752,17 @@ namespace QuickLook.Plugin.AppLook
             Child = new TextBlock { Text = text, Foreground = Brushes.White, FontSize = 11, FontWeight = FontWeights.SemiBold }
         };
 
+        /// 将 Base64 PNG/JPEG 数据解码为冻结的 WPF BitmapImage（及时释放内存流）
         private static BitmapImage DecodeBase64Image(string b64)
         {
             if (string.IsNullOrWhiteSpace(b64)) return null;
             try
             {
                 var bytes = Convert.FromBase64String(b64);
+                using var ms = new MemoryStream(bytes);
                 var bmp = new BitmapImage();
                 bmp.BeginInit();
-                bmp.StreamSource = new MemoryStream(bytes);
+                bmp.StreamSource = ms;
                 bmp.CacheOption = BitmapCacheOption.OnLoad;
                 bmp.EndInit();
                 bmp.Freeze();

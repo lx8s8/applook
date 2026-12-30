@@ -17,6 +17,7 @@ using System.Windows.Media;
 
 namespace QuickLook.Plugin.AppLook
 {
+    /// GitHub Release 单个附件资产元数据
     [DataContract]
     internal sealed class GitHubAssetDto
     {
@@ -25,6 +26,7 @@ namespace QuickLook.Plugin.AppLook
         [DataMember(Name = "size")] public long Size { get; set; }
     }
 
+    /// GitHub Release 响应元数据模型
     [DataContract]
     internal sealed class GitHubReleaseDto
     {
@@ -51,6 +53,7 @@ namespace QuickLook.Plugin.AppLook
         public static GitHubReleaseDto AvailableRelease { get; private set; }
         public static event Action<GitHubReleaseDto> UpdateFound;
 
+        /// 获取当前加载插件的语义化版本号
         public static string CurrentVersion
         {
             get
@@ -66,6 +69,7 @@ namespace QuickLook.Plugin.AppLook
         private static string LastCheckFile => Path.Combine(StateDir, "last_update_check.txt");
         private static string SkippedTagFile => Path.Combine(StateDir, "skipped_version.txt");
 
+        /// 后台检查 GitHub Releases 最新版本（manual=false 时遵守 24 小时节流与跳过记录）
         public static void CheckInBackground(bool manual = false, Action<GitHubReleaseDto, string> onManualDone = null)
         {
             lock (StateLock)
@@ -138,6 +142,7 @@ namespace QuickLook.Plugin.AppLook
             });
         }
 
+        /// 记录用户选择跳过的版本标签，后续静默检测不再提示该版本
         public static void SkipVersion(string tag)
         {
             try
@@ -149,6 +154,7 @@ namespace QuickLook.Plugin.AppLook
             catch { }
         }
 
+        /// 异步下载 .qlplugin 与缩略图扩展、校验 SHA-256 并拉起独立 PowerShell 脚本完成覆盖重启
         public static void DownloadAndInstallAsync(
             GitHubReleaseDto release,
             Action<string> onStatus,
@@ -243,6 +249,7 @@ namespace QuickLook.Plugin.AppLook
             });
         }
 
+        /// 生成脱离当前进程的 PowerShell 原地升级脚本
         private static string BuildWindowsUpdateScript(
             string pluginFile, string thumbZip, string currentPluginDir, string quickLookExe, string tmpDir)
         {
@@ -373,6 +380,7 @@ Remove-Item -Path '{Esc(tmpDir)}' -Recurse -Force
             catch { return null; }
         }
 
+        /// 判断远程 Release 标签版本是否高于当前本地版本
         public static bool IsNewer(string latestTag, string currentVer)
         {
             var a = ParseVer(latestTag);

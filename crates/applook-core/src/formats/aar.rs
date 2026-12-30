@@ -1,6 +1,6 @@
 //! Android Library Archive (`.aar`) 解析器
 //! 解析明文/二进制 `AndroidManifest.xml`、`jni/<abi>/*.so`（复用 ELF 16KB 对齐与 LibChecker 规则）、
-//! `classes.jar` 类数量与语言特性、`proguard.txt` 混淆规则、`R.txt` 资源符号及 `prefab/` C++ 预编译库。
+//! `classes.jar` 类数量与语言特性、`proguard.txt` 混淆规则、`R.txt` 资源符号及 `prefab/` C++ 预编译库
 
 use std::collections::BTreeSet;
 use std::io::{Cursor, Read, Seek};

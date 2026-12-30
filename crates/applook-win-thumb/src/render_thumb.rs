@@ -132,7 +132,7 @@ pub fn compose_thumbnail_bgra(
                 }
             }
         }
-        let scale = ((icon_side / 28).max(1)).min(6);
+        let scale = (icon_side / 28).clamp(1, 6);
         let (tw, th) = measure_text(badge_text, scale);
         let tx = margin + icon_side.saturating_sub(tw) / 2;
         let ty = margin + icon_side.saturating_sub(th) / 2;
@@ -158,7 +158,7 @@ fn draw_corner_badge(
     text: &str,
     rgb: [u8; 3],
 ) {
-    let scale = ((icon_side / 52).max(1)).min(4);
+    let scale = (icon_side / 52).clamp(1, 4);
     let (tw, th) = measure_text(text, scale);
     let pad_x = scale * 3 + 2;
     let pad_y = scale * 2 + 1;

@@ -277,7 +277,7 @@ pub fn extract_icon_png(path: &Path, max_size: u32) -> Result<Option<Vec<u8>>, S
 }
 
 /// 直接从 `Read + Seek` 流（例如 Windows AppContainer 沙箱传入的 `IStream`）纯内存提取图标 PNG，
-/// 全程零磁盘临时文件、跳过全包 SHA-256 与体积分解，适配大体积应用包与游戏包毫秒级出图。
+/// 全程零磁盘临时文件、跳过全包 SHA-256 与体积分解，适配大体积应用包与游戏包毫秒级出图
 pub fn extract_icon_png_from_reader<R: Read + std::io::Seek>(
     file_name: &str,
     mut reader: R,

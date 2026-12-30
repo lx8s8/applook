@@ -1,5 +1,5 @@
 //! 跨平台权限风险分级与双语说明库（支持 Android / HarmonyOS / iOS）
-//! 100% 纯离线静态匹配，按 High / Medium / Normal 分级并附简明用途解释。
+//! 100% 纯离线静态匹配，按 High / Medium / Normal 分级并附简明用途解释
 
 use crate::model::PermissionInfo;
 

@@ -54,7 +54,7 @@ pub fn lookup_string(index: &[u8], id: u32) -> Option<String> {
         }
         let key = u32::from_le_bytes(index[p..p + 4].try_into().ok()?);
         let voff = u32::from_le_bytes(index[p + 4..p + 8].try_into().ok()?) as usize;
-        if best.map_or(true, |(bk, _)| key < bk) {
+        if best.is_none_or(|(bk, _)| key < bk) {
             best = Some((key, voff));
         }
     }

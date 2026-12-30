@@ -111,7 +111,7 @@ pub fn inspect_elf_header(buf: &[u8]) -> Option<ElfInspectResult> {
     }
 
     // 16 KB (0x4000) 对齐仅对 64 位原生库（特别是 AArch64 / x86_64）生效
-    let page_16kb_aligned = is_64bit && min_align.map_or(false, |a| a >= 16384);
+    let page_16kb_aligned = is_64bit && min_align.is_some_and(|a| a >= 16384);
 
     Some(ElfInspectResult {
         is_64bit,

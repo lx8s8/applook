@@ -1,6 +1,6 @@
 //! 双包 Diff 对比引擎（Old vs New）与 Markdown 审计报告生成器
 //! 支持对比 APK/AAB/IPA/HAP/MSIX 等任意两版包的体积增量、版本/SDK 变化、签名证书一致性、
-//! 权限增删（含高危标注）、第三方 SDK/框架增删、原生库增删与大小变动、Exported 组件增删。
+//! 权限增删（含高危标注）、第三方 SDK/框架增删、原生库增删与大小变动、Exported 组件增删
 
 use std::collections::{BTreeMap, BTreeSet};
 

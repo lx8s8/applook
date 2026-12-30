@@ -45,6 +45,7 @@ const MAX_MEDIA_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_TROPHY_BYTES: u64 = 32 * 1024 * 1024;
 
 #[derive(Clone, Debug)]
+/// 解析 PS4/PS5 CNT 容器中单个文件条目并提取参数、封面与奖杯
 struct CntEntry {
     id: u32,
     name_off: u32,
@@ -833,7 +834,7 @@ pub fn extract_ps_icon_from_reader<R: Read + Seek>(
             let ns = u32_be(b, 4) as u64;
             let fo = u64_be(b, 8);
             let fs = u64_be(b, 16);
-            if ns == 0 || ns > 256 || no + ns > data_size || fs < 64 || fs > MAX_MEDIA_BYTES {
+            if ns == 0 || ns > 256 || no + ns > data_size || !(64..=MAX_MEDIA_BYTES).contains(&fs) {
                 continue;
             }
             let nm = ps3_decrypt_slice(&mut reader, data_off, is_retail, &keymat, no, ns as usize)
@@ -1047,6 +1048,7 @@ pub(crate) fn apply_param_json_pub(
     apply_param_json(val, hdr_cid, info, game);
 }
 
+/// 对外暴露的二进制 PARAM.SFO 映射函数（供光盘与目录解析复用）
 pub(crate) fn apply_param_sfo_pub(
     sfo: &BTreeMap<String, String>,
     hdr_cid: &str,
@@ -1057,6 +1059,7 @@ pub(crate) fn apply_param_sfo_pub(
     apply_param_sfo(sfo, hdr_cid, path, info, game);
 }
 
+/// 对外暴露的 exFAT 封面快速提取函数（供 .ffpfsc 流复用）
 pub(crate) fn extract_exfat_icon_from_reader<R: Read + Seek>(
     reader: &mut R,
     img_len: u64,
@@ -1276,45 +1279,44 @@ fn apply_param_json(
     flatten_json_params(val, "", &mut game.raw_params);
 }
 
+/// 递归扁平化 JSON 参数树用于 Details 参数明细表展示
 fn flatten_json_params(val: &serde_json::Value, prefix: &str, out: &mut Vec<KeyValue>) {
     if out.len() >= 180 {
         return;
     }
-    match val {
-        serde_json::Value::Object(map) => {
-            for (k, v) in map {
-                let key = if prefix.is_empty() {
-                    k.clone()
-                } else {
-                    format!("{prefix}.{k}")
-                };
-                match v {
-                    serde_json::Value::Object(_) => flatten_json_params(v, &key, out),
-                    serde_json::Value::Array(arr) => {
-                        let joined = arr
-                            .iter()
-                            .take(12)
-                            .map(json_scalar_str)
-                            .filter(|s| !s.is_empty())
-                            .collect::<Vec<_>>()
-                            .join(", ");
-                        if !joined.is_empty() {
-                            out.push(KeyValue { key, value: joined });
-                        }
+    if let serde_json::Value::Object(map) = val {
+        for (k, v) in map {
+            let key = if prefix.is_empty() {
+                k.clone()
+            } else {
+                format!("{prefix}.{k}")
+            };
+            match v {
+                serde_json::Value::Object(_) => flatten_json_params(v, &key, out),
+                serde_json::Value::Array(arr) => {
+                    let joined = arr
+                        .iter()
+                        .take(12)
+                        .map(json_scalar_str)
+                        .filter(|s| !s.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    if !joined.is_empty() {
+                        out.push(KeyValue { key, value: joined });
                     }
-                    _ => {
-                        let s = json_scalar_str(v);
-                        if !s.is_empty() {
-                            out.push(KeyValue { key, value: s });
-                        }
+                }
+                _ => {
+                    let s = json_scalar_str(v);
+                    if !s.is_empty() {
+                        out.push(KeyValue { key, value: s });
                     }
                 }
             }
         }
-        _ => {}
     }
 }
 
+/// 将 JSON 标量值转换为可读字符串
 fn json_scalar_str(v: &serde_json::Value) -> String {
     match v {
         serde_json::Value::String(s) => s.clone(),
@@ -1495,7 +1497,7 @@ pub fn parse_trp_trophies(data: &[u8], np_hint: Option<&str>) -> Option<TrophySu
         let carved = carve_trp_icons(data);
         let mut trophy_idx = 0usize;
         for (off, sz, w, h) in carved {
-            if w == h && w >= 64 && w <= 512 && trophy_idx < 200 {
+            if w == h && (64..=512).contains(&w) && trophy_idx < 200 {
                 if let Some(norm) = normalize_icon_to_png(&data[off..off + sz], 72) {
                     icon_map.insert(
                         format!("trop{trophy_idx:03}.png"),
@@ -1557,7 +1559,7 @@ pub fn parse_trp_trophies(data: &[u8], np_hint: Option<&str>) -> Option<TrophySu
 
 /// 当 TRP 缺失明文 NPWR 时，纯 Rust 无堆分配极速探测 `NPWR00000_00..NPWR99999_00`（单核约 25ms）
 fn bruteforce_trp_npwr(blob: &[u8]) -> Option<(String, Vec<u8>)> {
-    if blob.len() < 32 || blob.len() % 16 != 0 {
+    if blob.len() < 32 || !blob.len().is_multiple_of(16) {
         return None;
     }
     let iv: [u8; 16] = blob[0..16].try_into().ok()?;
@@ -1630,8 +1632,9 @@ fn carve_trp_icons(data: &[u8]) -> Vec<(usize, usize, u32, u32)> {
     out
 }
 
+/// 使用指定 NPWR 通信 ID 派生密钥并解密 TRP 内嵌的 ESFM 奖杯配置
 fn decrypt_trp_esfm(blob: &[u8], npcommid: &str) -> Option<Vec<u8>> {
-    if blob.len() < 32 || blob.len() % 16 != 0 {
+    if blob.len() < 32 || !blob.len().is_multiple_of(16) {
         return None;
     }
     let mut npid = [0u8; 16];
@@ -1761,7 +1764,7 @@ fn ps3_decrypt_slice<R: Read + Seek>(
         let mut rem = raw.as_slice();
         while !rem.is_empty() {
             key_buf[56..64].copy_from_slice(&blk_idx.to_be_bytes());
-            let hash = Sha1::digest(&key_buf);
+            let hash = Sha1::digest(key_buf);
             let take = (16 - pos_in_blk).min(rem.len());
             for i in 0..take {
                 out.push(rem[i] ^ hash[pos_in_blk + i]);
@@ -1831,6 +1834,7 @@ pub fn finalize_common_game_fields(path: &Path, info: &mut PackageInfo, mut game
     info.game = Some(game);
 }
 
+/// 根据游戏标题、Title ID、版本与区服拼装规范建议文件名
 pub fn build_suggested_game_filename(
     title: &str,
     tid: &str,
@@ -1861,6 +1865,7 @@ pub fn build_suggested_game_filename(
     format!("{}{ext}", parts.join(" - "))
 }
 
+/// 清理文件名片段中的非法路径字符并压缩多余空格
 pub fn sanitize_filename_component(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for ch in s.chars() {
@@ -1875,6 +1880,7 @@ pub fn sanitize_filename_component(s: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// 将原始图片缩放并归一化为 Base64 PNG 媒体图集条目
 pub fn encode_media_image(name: &str, raw: &[u8], max_side: u32) -> Option<GameMediaImage> {
     let img = image::load_from_memory(raw).ok()?;
     let (w, h) = (img.width(), img.height());
@@ -1898,6 +1904,7 @@ pub fn encode_media_image(name: &str, raw: &[u8], max_side: u32) -> Option<GameM
     })
 }
 
+/// 按分类聚合字节数并生成包体积构成可视化分片列表
 pub fn finalize_size_breakdown(
     acc: BTreeMap<&'static str, (&'static str, u64)>,
     total: u64,
@@ -2327,7 +2334,7 @@ impl<'a, R: Read + Seek> ExfatReader<'a, R> {
                         }
                     }
                     let expected_name_entries = p.1.saturating_sub(1) as usize;
-                    let cur_name_entries = (p.5.len() + 14) / 15;
+                    let cur_name_entries = p.5.len().div_ceil(15);
                     if cur_name_entries >= expected_name_entries.max(1)
                         || (i + 64 <= raw.len() && raw[i + 32] != 0xC1)
                         || i + 64 > raw.len()

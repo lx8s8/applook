@@ -11,7 +11,7 @@ namespace QuickLook.Plugin.AppLook
 {
     /// <summary>
     /// Windows 当前用户级 (HKCU) 文件格式关联管理弹窗（无需管理员权限，自动备份并可随时恢复原关联）
-    /// 勾选后双击对应应用包文件将直接通过 QuickLook + AppLook 预览打开。
+    /// 勾选后双击对应应用包文件将直接通过 QuickLook + AppLook 预览打开
     /// </summary>
     internal sealed class FileAssociationDialog : Window
     {

@@ -53,6 +53,7 @@ pub struct Aes128 {
 }
 
 impl Aes128 {
+    /// 从 16 字节主密钥初始化 AES-128 实例并展开 11 轮子密钥
     pub fn new(key: &[u8; 16]) -> Self {
         let mut w = [[0u8; 4]; 44];
         for i in 0..4 {
@@ -84,6 +85,7 @@ impl Aes128 {
         Self { round_keys }
     }
 
+    /// 加密单个 16 字节明文分组
     pub fn encrypt_block(&self, block: &[u8; 16]) -> [u8; 16] {
         let mut s = *block;
         add_round_key(&mut s, &self.round_keys[0]);
@@ -99,6 +101,7 @@ impl Aes128 {
         s
     }
 
+    /// 解密单个 16 字节密文分组
     pub fn decrypt_block(&self, block: &[u8; 16]) -> [u8; 16] {
         let mut s = *block;
         add_round_key(&mut s, &self.round_keys[10]);
@@ -118,7 +121,8 @@ impl Aes128 {
     pub fn decrypt_ecb(&self, data: &[u8]) -> Vec<u8> {
         let mut out = Vec::with_capacity(data.len());
         for chunk in data.chunks_exact(16) {
-            let blk: [u8; 16] = chunk.try_into().unwrap();
+            let mut blk = [0u8; 16];
+            blk.copy_from_slice(chunk);
             out.extend_from_slice(&self.decrypt_block(&blk));
         }
         out
@@ -145,7 +149,8 @@ impl Aes128 {
         let mut out = Vec::with_capacity(data.len());
         let mut prev = *iv;
         for chunk in data.chunks_exact(16) {
-            let ct: [u8; 16] = chunk.try_into().unwrap();
+            let mut ct = [0u8; 16];
+            ct.copy_from_slice(chunk);
             let dec = self.decrypt_block(&ct);
             let mut pt = [0u8; 16];
             for i in 0..16 {
@@ -184,8 +189,10 @@ impl Aes128 {
 
 /// Nintendo Switch NCA 头专用 AES-128-XTS 解密（32 字节双密钥 + 16 字节大端扇区号 tweak）
 pub fn aes128_xts_decrypt_sector(key32: &[u8; 32], tweak_be: &[u8; 16], sector: &[u8]) -> Vec<u8> {
-    let k1: [u8; 16] = key32[0..16].try_into().unwrap();
-    let k2: [u8; 16] = key32[16..32].try_into().unwrap();
+    let mut k1 = [0u8; 16];
+    let mut k2 = [0u8; 16];
+    k1.copy_from_slice(&key32[0..16]);
+    k2.copy_from_slice(&key32[16..32]);
     let cipher1 = Aes128::new(&k1);
     let cipher2 = Aes128::new(&k2);
     let mut tweak = cipher2.encrypt_block(tweak_be);
@@ -219,24 +226,28 @@ fn gf128_mul_alpha(t: &mut [u8; 16]) {
     }
 }
 
+/// 轮密钥加变换（AddRoundKey）
 fn add_round_key(s: &mut [u8; 16], rk: &[u8; 16]) {
     for i in 0..16 {
         s[i] ^= rk[i];
     }
 }
 
+/// 字节代换变换（SubBytes）
 fn sub_bytes(s: &mut [u8; 16]) {
     for b in s.iter_mut() {
         *b = SBOX[*b as usize];
     }
 }
 
+/// 逆字节代换变换（InvSubBytes）
 fn inv_sub_bytes(s: &mut [u8; 16]) {
     for b in s.iter_mut() {
         *b = INV_SBOX[*b as usize];
     }
 }
 
+/// 行移位变换（ShiftRows）
 fn shift_rows(s: &mut [u8; 16]) {
     let t = *s;
     s[1] = t[5]; s[5] = t[9]; s[9] = t[13]; s[13] = t[1];
@@ -244,6 +255,7 @@ fn shift_rows(s: &mut [u8; 16]) {
     s[3] = t[15]; s[7] = t[3]; s[11] = t[7]; s[15] = t[11];
 }
 
+/// 逆行移位变换（InvShiftRows）
 fn inv_shift_rows(s: &mut [u8; 16]) {
     let t = *s;
     s[1] = t[13]; s[5] = t[1]; s[9] = t[5]; s[13] = t[9];
@@ -251,10 +263,12 @@ fn inv_shift_rows(s: &mut [u8; 16]) {
     s[3] = t[7]; s[7] = t[11]; s[11] = t[15]; s[15] = t[3];
 }
 
+/// GF(2^8) 有限域乘 2 运算
 fn xtime(a: u8) -> u8 {
     (a << 1) ^ (((a >> 7) & 1) * 0x1b)
 }
 
+/// GF(2^8) 有限域字节乘法
 fn gmul(mut a: u8, mut b: u8) -> u8 {
     let mut p = 0u8;
     for _ in 0..8 {
@@ -267,6 +281,7 @@ fn gmul(mut a: u8, mut b: u8) -> u8 {
     p
 }
 
+/// 列混合变换（MixColumns）
 fn mix_columns(s: &mut [u8; 16]) {
     for c in 0..4 {
         let i = c * 4;
@@ -278,6 +293,7 @@ fn mix_columns(s: &mut [u8; 16]) {
     }
 }
 
+/// 逆列混合变换（InvMixColumns）
 fn inv_mix_columns(s: &mut [u8; 16]) {
     for c in 0..4 {
         let i = c * 4;

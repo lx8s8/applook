@@ -176,7 +176,13 @@ fn main() {
         }
 
         if emit_json {
-            println!("{}", serde_json::to_string_pretty(&diff).unwrap());
+            match serde_json::to_string_pretty(&diff) {
+                Ok(json) => println!("{json}"),
+                Err(e) => {
+                    eprintln!("序列化 Diff JSON 失败: {e}");
+                    process::exit(1);
+                }
+            }
         } else {
             println!("Old: {} ({})", diff.old.file_name, diff.old.file_size_human);
             println!("New: {} ({})", diff.new.file_name, diff.new.file_size_human);
@@ -282,7 +288,13 @@ fn main() {
     }
 
     if emit_json {
-        println!("{}", serde_json::to_string_pretty(&info).unwrap());
+        match serde_json::to_string_pretty(&info) {
+            Ok(json) => println!("{json}"),
+            Err(e) => {
+                eprintln!("序列化 JSON 失败: {e}");
+                process::exit(1);
+            }
+        }
     } else {
         println!("类型: {}", info.kind_label);
         println!("名称: {}", info.app_name.as_deref().unwrap_or("-"));

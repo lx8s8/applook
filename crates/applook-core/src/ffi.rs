@@ -6,6 +6,9 @@ use std::path::Path;
 use std::ptr;
 
 /// 解析应用包并返回 UTF-8 JSON 字符串（需调用 `applook_free_string` 释放）
+///
+/// # Safety
+/// 调用方须保证 `path_utf8` 为空指针或以 NUL 结尾的有效 UTF-8 C 字符串
 #[no_mangle]
 pub unsafe extern "C" fn applook_inspect_json(path_utf8: *const c_char) -> *mut c_char {
     let Some(path) = cstr_to_str(path_utf8) else {
@@ -22,6 +25,9 @@ pub unsafe extern "C" fn applook_inspect_json(path_utf8: *const c_char) -> *mut 
 }
 
 /// 解析应用包并渲染为 HTML 字符串（custom_css_utf8 可传 NULL；自动跟随系统语言；需调用 `applook_free_string` 释放）
+///
+/// # Safety
+/// 调用方须保证非空参数指针均指向以 NUL 结尾的有效 UTF-8 C 字符串
 #[no_mangle]
 pub unsafe extern "C" fn applook_render_html(
     path_utf8: *const c_char,
@@ -31,6 +37,9 @@ pub unsafe extern "C" fn applook_render_html(
 }
 
 /// 解析应用包并按指定 locale（如 "en"、"zh-Hans"、"ja"，传 NULL 自动检测）渲染为本地化 HTML
+///
+/// # Safety
+/// 调用方须保证非空参数指针均指向以 NUL 结尾的有效 UTF-8 C 字符串
 #[no_mangle]
 pub unsafe extern "C" fn applook_render_html_with_lang(
     path_utf8: *const c_char,
@@ -52,6 +61,9 @@ pub unsafe extern "C" fn applook_render_html_with_lang(
 }
 
 /// 提取归一化后的标准 PNG 图标字节（需调用 `applook_free_bytes` 释放）
+///
+/// # Safety
+/// 调用方须保证 `path_utf8` 为有效 C 字符串，且非空 `out_len` 指向可写内存
 #[no_mangle]
 pub unsafe extern "C" fn applook_extract_icon_png(
     path_utf8: *const c_char,
@@ -83,6 +95,9 @@ pub unsafe extern "C" fn applook_extract_icon_png(
 }
 
 /// 解析应用包并按指定语言生成 Markdown 审计报告（需调用 `applook_free_string` 释放）
+///
+/// # Safety
+/// 调用方须保证非空参数指针均指向以 NUL 结尾的有效 UTF-8 C 字符串
 #[no_mangle]
 pub unsafe extern "C" fn applook_render_markdown_with_lang(
     path_utf8: *const c_char,
@@ -102,6 +117,9 @@ pub unsafe extern "C" fn applook_render_markdown_with_lang(
 }
 
 /// 对比两个应用包并返回 UTF-8 JSON 字符串（需调用 `applook_free_string` 释放）
+///
+/// # Safety
+/// 调用方须保证 `old_path_utf8` 与 `new_path_utf8` 为空指针或有效 UTF-8 C 字符串
 #[no_mangle]
 pub unsafe extern "C" fn applook_diff_json(
     old_path_utf8: *const c_char,
@@ -121,6 +139,9 @@ pub unsafe extern "C" fn applook_diff_json(
 }
 
 /// 对比两个应用包并渲染为本地化 HTML 视图（需调用 `applook_free_string` 释放）
+///
+/// # Safety
+/// 调用方须保证所有非空参数指针均指向以 NUL 结尾的有效 UTF-8 C 字符串
 #[no_mangle]
 pub unsafe extern "C" fn applook_diff_html_with_lang(
     old_path_utf8: *const c_char,
@@ -149,6 +170,9 @@ pub unsafe extern "C" fn applook_diff_html_with_lang(
 }
 
 /// 判断路径是否属于支持的应用包类型（1 支持，0 不支持）
+///
+/// # Safety
+/// 调用方须保证 `path_utf8` 为空指针或有效 UTF-8 C 字符串
 #[no_mangle]
 pub unsafe extern "C" fn applook_is_supported_path(path_utf8: *const c_char) -> i32 {
     let Some(path) = cstr_to_str(path_utf8) else {
@@ -162,6 +186,9 @@ pub unsafe extern "C" fn applook_is_supported_path(path_utf8: *const c_char) -> 
 }
 
 /// 快速识别包格式徽章（对 `.pkg` 会通过文件头魔数精确返回 `"PS5"` / `"PS4"` / `"PS3"` / `"PKG"`）
+///
+/// # Safety
+/// 调用方须保证 `path_utf8` 为空指针或有效 UTF-8 C 字符串
 #[no_mangle]
 pub unsafe extern "C" fn applook_detect_badge(path_utf8: *const c_char) -> *mut c_char {
     let Some(path) = cstr_to_str(path_utf8) else {
@@ -178,6 +205,9 @@ pub unsafe extern "C" fn applook_detect_badge(path_utf8: *const c_char) -> *mut 
 }
 
 /// 按模板生成应用包或游戏包的规范建议文件名（pattern_utf8 可传 NULL 使用默认格式）
+///
+/// # Safety
+/// 调用方须保证非空参数指针均指向以 NUL 结尾的有效 UTF-8 C 字符串
 #[no_mangle]
 pub unsafe extern "C" fn applook_suggest_filename(
     path_utf8: *const c_char,
@@ -198,6 +228,9 @@ pub unsafe extern "C" fn applook_suggest_filename(
 }
 
 /// 扫描目录并生成批量重命名计划 JSON：`{"items":[...],"error":null}`（需调用 `applook_free_string` 释放）
+///
+/// # Safety
+/// 调用方须保证非空参数指针均指向以 NUL 结尾的有效 UTF-8 C 字符串
 #[no_mangle]
 pub unsafe extern "C" fn applook_plan_batch_rename_json(
     dir_utf8: *const c_char,
@@ -222,6 +255,9 @@ pub unsafe extern "C" fn applook_plan_batch_rename_json(
 }
 
 /// 执行批量重命名计划并可选写入回滚日志，返回 JSON：`{"applied":N,"log_path":"...","error":null}`
+///
+/// # Safety
+/// 调用方须保证非空参数指针均指向以 NUL 结尾的有效 UTF-8 C 字符串
 #[no_mangle]
 pub unsafe extern "C" fn applook_apply_batch_rename_json(
     plan_json_utf8: *const c_char,
@@ -263,6 +299,9 @@ pub unsafe extern "C" fn applook_apply_batch_rename_json(
 }
 
 /// 按回滚日志还原原始文件名（dry_run != 0 时仅预览），返回 JSON：`{"items":[...],"error":null}`
+///
+/// # Safety
+/// 调用方须保证 `log_path_utf8` 为空指针或有效 UTF-8 C 字符串
 #[no_mangle]
 pub unsafe extern "C" fn applook_revert_rename_log_json(
     log_path_utf8: *const c_char,
@@ -285,6 +324,9 @@ pub unsafe extern "C" fn applook_revert_rename_log_json(
 }
 
 /// 释放由 C API 返回的 UTF-8 字符串
+///
+/// # Safety
+/// `ptr` 必须为空指针，或由本库 C API 返回且尚未释放的有效指针
 #[no_mangle]
 pub unsafe extern "C" fn applook_free_string(ptr: *mut c_char) {
     if !ptr.is_null() {
@@ -293,6 +335,9 @@ pub unsafe extern "C" fn applook_free_string(ptr: *mut c_char) {
 }
 
 /// 释放由 `applook_extract_icon_png` 返回的字节数组
+///
+/// # Safety
+/// `ptr` 与 `len` 必须与 `applook_extract_icon_png` 返回值完全匹配且仅释放一次
 #[no_mangle]
 pub unsafe extern "C" fn applook_free_bytes(ptr: *mut u8, len: usize) {
     if !ptr.is_null() && len > 0 {

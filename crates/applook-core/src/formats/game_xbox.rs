@@ -32,6 +32,7 @@ pub(crate) struct XexExecMeta {
     pub disc_count: u8,
 }
 
+/// 读取指定偏移处的 Xbox 360 XEX2 执行元信息（供独立 .xex 与 XDVDFS ISO 复用）
 pub(crate) fn read_xex2_exec_meta<R: Read + Seek>(reader: &mut R, base_off: u64) -> Option<XexExecMeta> {
     reader.seek(SeekFrom::Start(base_off)).ok()?;
     let mut head = [0u8; 0x20];
@@ -87,7 +88,7 @@ pub fn inspect_xbox360_file(path: &Path, info: &mut PackageInfo) {
 
     if &magic == XEX2_MAGIC {
         inspect_xex2(&mut file, path, info);
-    } else if STFS_MAGICS.iter().any(|&s| s == &magic) {
+    } else if STFS_MAGICS.contains(&&magic) {
         inspect_stfs(&mut file, path, info);
     } else {
         info.warnings.push("未识别的 Xbox 360 文件头魔数".to_string());
@@ -110,6 +111,7 @@ pub fn extract_xbox360_icon_from_reader<R: Read + Seek>(
     normalize_icon_to_png(&png, target_px)
 }
 
+/// 解析 Xbox 360 STFS 容器（CON / LIVE / PIRS）元数据与内嵌封面图
 fn inspect_stfs<R: Read + Seek>(reader: &mut R, path: &Path, info: &mut PackageInfo) {
     let mut raw = vec![0u8; 0x20000];
     let n = reader.read(&mut raw).unwrap_or(0);
@@ -191,6 +193,7 @@ fn inspect_stfs<R: Read + Seek>(reader: &mut R, path: &Path, info: &mut PackageI
     finalize_common_game_fields(path, info, game);
 }
 
+/// 解析 Xbox 360 XEX2 可执行文件头与执行信息
 fn inspect_xex2<R: Read + Seek>(reader: &mut R, path: &Path, info: &mut PackageInfo) {
     let mut head = [0u8; 0x20];
     if reader.read_exact(&mut head).is_err() {
@@ -265,6 +268,7 @@ fn inspect_xex2<R: Read + Seek>(reader: &mut R, path: &Path, info: &mut PackageI
     finalize_common_game_fields(path, info, game);
 }
 
+/// 将 32 位压缩版本号解码为点分四段格式
 fn format_xex_version(v: u32) -> String {
     let major = (v >> 28) & 0x0F;
     let minor = (v >> 24) & 0x0F;
@@ -273,6 +277,7 @@ fn format_xex_version(v: u32) -> String {
     format!("{major}.{minor}.{build}.{qfe}")
 }
 
+/// 从 STFS 头 0x171A 偏移处提取完整 PNG 缩略图（定位 IEND 块结束）
 fn extract_stfs_png(raw: &[u8]) -> Option<Vec<u8>> {
     const OFF: usize = 0x171A;
     if raw.len() < OFF + 8 || &raw[OFF..OFF + 8] != b"\x89PNG\r\n\x1a\n" {
@@ -296,6 +301,7 @@ fn extract_stfs_png(raw: &[u8]) -> Option<Vec<u8>> {
     None
 }
 
+/// 将大端 UTF-16 字节序列解码为去除空字符的 UTF-8 字符串
 fn decode_utf16_be(bytes: &[u8]) -> String {
     let mut units = Vec::with_capacity(bytes.len() / 2);
     for chunk in bytes.chunks_exact(2) {
@@ -308,6 +314,7 @@ fn decode_utf16_be(bytes: &[u8]) -> String {
     String::from_utf16_lossy(&units).trim().to_string()
 }
 
+/// 按大端序读取 32 位无符号整数
 fn u32_be(b: &[u8], o: usize) -> u32 {
     u32::from_be_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
 }

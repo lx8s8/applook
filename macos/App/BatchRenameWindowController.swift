@@ -3,6 +3,7 @@ import Foundation
 
 /// 批量规范重命名文件夹工作台（支持预设与自定义模板、实时逐项预览勾选、自动写入回滚日志与一键撤销）
 final class BatchRenameWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate {
+    /// 表格单行视图模型（包含启用勾选状态与 Rust 返回的重命名计划项）
     private struct RowModel {
         var enabled: Bool
         var item: AppLookBridge.RenamePlanItemDTO
@@ -67,6 +68,7 @@ final class BatchRenameWindowController: NSWindowController, NSTableViewDataSour
         }
     }
 
+    /// 构建目录选择、模板预设、预览表格与底部动作栏界面
     private func buildUI() {
         guard let contentView = window?.contentView else { return }
         let s = L10n.s
@@ -221,6 +223,7 @@ final class BatchRenameWindowController: NSWindowController, NSTableViewDataSour
         updateSummary()
     }
 
+    /// 弹出文件夹选择面板并触发批量扫描
     @objc private func chooseFolder() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
@@ -234,6 +237,7 @@ final class BatchRenameWindowController: NSWindowController, NSTableViewDataSour
         }
     }
 
+    /// 切换命名模板预设并刷新预览列表
     @objc private func onPresetChanged() {
         let idx = presetPopup.indexOfSelectedItem
         if idx >= 0 && idx < patternPresets.count {
@@ -242,6 +246,7 @@ final class BatchRenameWindowController: NSWindowController, NSTableViewDataSour
         rescan()
     }
 
+    /// 在后台线程扫描目录生成批量重命名计划并刷新表格
     @objc func rescan() {
         guard let dir = selectedDirURL else { return }
         let rec = (recursiveCheck.state == .on)
@@ -294,6 +299,7 @@ final class BatchRenameWindowController: NSWindowController, NSTableViewDataSour
         updateSummary()
     }
 
+    /// 执行已勾选条目的批量重命名并自动写入 JSONL 回滚日志
     @objc private func applyBatchRename() {
         guard let dir = selectedDirURL else { return }
         let selectedItems = rows.filter { $0.enabled && $0.item.changed }.map { $0.item }
@@ -337,6 +343,7 @@ final class BatchRenameWindowController: NSWindowController, NSTableViewDataSour
         }
     }
 
+    /// 选择历史 applook_rename_*.log 回滚日志还原原始文件名
     @objc func revertFromLog() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
@@ -370,6 +377,7 @@ final class BatchRenameWindowController: NSWindowController, NSTableViewDataSour
         }
     }
 
+    /// 刷新底部扫描统计文案与执行按钮可用状态
     private func updateSummary() {
         let total = rows.count
         let changed = rows.filter { $0.item.changed }.count

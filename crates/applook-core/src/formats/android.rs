@@ -1,5 +1,5 @@
 //! Android 生态应用包解析器（深度参考 LibChecker & LibChecker-Rules）：
-//! 支持 APK / APK.1 / AAB / APKM / APKS / XAPK，含 ELF 16KB 页对齐、.so 规则识别、加固检测、组件明细与 AGP/Kotlin/Compose 特征。
+//! 支持 APK / APK.1 / AAB / APKM / APKS / XAPK，含 ELF 16KB 页对齐、.so 规则识别、加固检测、组件明细与 AGP/Kotlin/Compose 特征
 
 use std::collections::BTreeSet;
 use std::io::{Cursor, Read, Seek};
@@ -1309,7 +1309,7 @@ fn resolve_aab_layer<R: Read + Seek>(
     }
 
     vals.sort_by_key(|v| {
-        let is_xml = v.file_path.as_deref().map_or(true, |p| p.ends_with(".xml"));
+        let is_xml = v.file_path.as_deref().is_none_or(|p| p.ends_with(".xml"));
         let eff_density = if v.density >= 0xFFFE { 0 } else { v.density };
         (is_xml, std::cmp::Reverse(eff_density))
     });
@@ -1375,7 +1375,7 @@ fn resolve_aab_icon<R: Read + Seek>(
         let is_xml = v
             .file_path
             .as_deref()
-            .map_or(true, |p| p.ends_with(".xml"));
+            .is_none_or(|p| p.ends_with(".xml"));
         let eff_density = if v.density >= 0xFFFE { 0 } else { v.density };
         (is_xml, std::cmp::Reverse(eff_density))
     });

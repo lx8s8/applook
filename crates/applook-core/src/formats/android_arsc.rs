@@ -1,5 +1,5 @@
 //! Android resources.arsc (ResTable) 纯 Rust 资源表解析器
-//! 用于按资源 ID (0xPPTTIIII) 解析多语言应用名与高密度图标路径。
+//! 用于按资源 ID (0xPPTTIIII) 解析多语言应用名与高密度图标路径
 
 use super::android_axml::{parse_string_pool, read_u16, read_u32};
 
@@ -38,7 +38,7 @@ pub fn lookup_resource_values(arsc: &[u8], target_id: u32) -> Vec<ArscEntryValue
 
     let want_pkg = (target_id >> 24) & 0xFF;
     let want_type = ((target_id >> 16) & 0xFF) as u8;
-    let want_entry = (target_id & 0xFFFF) as u32;
+    let want_entry = target_id & 0xFFFF;
 
     let mut global_strings: Vec<String> = Vec::new();
     let mut pos = table_header;

@@ -21,6 +21,7 @@ pub const HFS0_MAGIC: &[u8; 4] = b"HFS0";
 pub const XCI_MAGIC: &[u8; 4] = b"HEAD";
 
 #[derive(Clone, Debug)]
+/// Switch 容器（PFS0 / HFS0）内部单文件索引条目
 struct FsEntry {
     name: String,
     abs_off: u64,
@@ -331,6 +332,7 @@ pub fn extract_switch_icon_from_reader<R: Read + Seek>(
     None
 }
 
+/// 解析 Switch PFS0（.nsp）分区文件表
 fn parse_pfs0_entries<R: Read + Seek>(r: &mut R, base_off: u64, total_size: u64) -> Option<Vec<FsEntry>> {
     r.seek(SeekFrom::Start(base_off)).ok()?;
     let mut hdr = [0u8; 16];
@@ -378,6 +380,7 @@ fn parse_pfs0_entries<R: Read + Seek>(r: &mut R, base_off: u64, total_size: u64)
     Some(out)
 }
 
+/// 解析 Switch HFS0（.xci）分区文件表
 fn parse_hfs0_entries<R: Read + Seek>(
     r: &mut R,
     base_off: u64,
@@ -444,6 +447,7 @@ fn parse_hfs0_entries<R: Read + Seek>(
     out
 }
 
+/// 解析 *.cnmt.xml 并映射 Title ID、版本、系统要求与 NCA 角色
 fn apply_cnmt_xml(
     xml: &str,
     info: &mut PackageInfo,
@@ -512,6 +516,7 @@ fn apply_cnmt_xml(
     }
 }
 
+/// 将 Switch 十进制版本号格式化为含补丁号的可读文本
 fn format_switch_version(raw: &str) -> String {
     if let Ok(v) = raw.parse::<u32>() {
         if v == 0 {
@@ -526,6 +531,7 @@ fn format_switch_version(raw: &str) -> String {
     }
 }
 
+/// 将 Switch 32 位系统版本编码转换为 Horizon OS 版本号
 fn format_switch_sys_ver(raw: &str) -> String {
     if let Ok(n) = raw.parse::<u32>() {
         if n > 0 {
@@ -538,6 +544,7 @@ fn format_switch_sys_ver(raw: &str) -> String {
     raw.to_string()
 }
 
+/// 当容器内未提取到明文元数据时从文件名兜底识别游戏标题、Title ID 与版本
 fn apply_switch_filename_fallback(path: &Path, info: &mut PackageInfo, game: &mut GamePackageInfo) {
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
     // 解析方括号标签 [0100XXXXXXXXXXXX] 和 [v65536]
@@ -592,6 +599,7 @@ fn apply_switch_filename_fallback(path: &Path, info: &mut PackageInfo, game: &mu
     }
 }
 
+/// 汇总 Switch 容器文件列表并统计各类型 NCA 体积构成
 fn populate_switch_files_and_breakdown(
     entries: &[FsEntry],
     info: &mut PackageInfo,
@@ -633,12 +641,14 @@ fn populate_switch_files_and_breakdown(
 
 // ---------- 可选用户自备 prod.keys 的 Control NCA / NACP 解密 ----------
 
+/// 用户自备 Switch prod.keys 解析结果（绝不内置任何密钥）
 struct SwitchKeys {
     header_key: [u8; 32],
     kaek_app: HashMap<u8, [u8; 16]>,
     titlekek: HashMap<u8, [u8; 16]>,
 }
 
+/// 按标准搜索路径加载用户自备 prod.keys 文件
 fn load_user_prod_keys(target_path: &Path) -> Option<SwitchKeys> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Ok(env_p) = std::env::var("APPLOOK_PROD_KEYS") {
@@ -722,6 +732,7 @@ fn try_decrypt_switch_control<R: Read + Seek>(
     }
 }
 
+/// 二进制 .cnmt 解析结果（Title ID、版本、类型、最低系统版本与 NCA 角色表）
 pub(crate) struct BinaryCnmtInfo {
     title_id: String,
     version: String,
@@ -884,15 +895,16 @@ pub(crate) fn parse_binary_cnmt(data: &[u8]) -> Option<BinaryCnmtInfo> {
     })
 }
 
+/// 解密后的 Control NCA 元信息（游戏标题、发布者、封面 JPEG 字节）
+type ControlNcaMeta = (Option<String>, Option<String>, Option<Vec<u8>>);
+
+/// 根据 NCA 头与可选 Ticket 推导分节 AES-128 密钥
 fn resolve_nca_section_key(
     dec_hdr: &[u8],
     tik_bytes: Option<&[u8]>,
     keys: &SwitchKeys,
 ) -> Option<[u8; 16]> {
-    let mut crypto = dec_hdr[0x206].max(dec_hdr[0x220]);
-    if crypto > 0 {
-        crypto -= 1;
-    }
+    let crypto = dec_hdr[0x206].max(dec_hdr[0x220]).saturating_sub(1);
     let rights = &dec_hdr[0x230..0x240];
     if rights.iter().any(|&b| b != 0) {
         let tik = tik_bytes?;
@@ -909,12 +921,13 @@ fn resolve_nca_section_key(
     }
 }
 
+/// 扫描并解密 Control NCA 的 RomFS 分区，提取 NACP 标题、发行商与 JPEG 封面
 fn decrypt_control_nca_meta<R: Read + Seek>(
     reader: &mut R,
     entries: &[FsEntry],
     tik_bytes: Option<&[u8]>,
     keys: &SwitchKeys,
-) -> Option<(Option<String>, Option<String>, Option<Vec<u8>>)> {
+) -> Option<ControlNcaMeta> {
     // 筛选体积适中的 NCA 候选（Control NCA 通常在 200KB ~ 20MB 之间）
     let mut ncas: Vec<&FsEntry> = entries
         .iter()
@@ -948,24 +961,9 @@ fn decrypt_control_nca_meta<R: Read + Seek>(
             continue;
         }
 
-        // 计算 section key
-        let mut crypto = dec_hdr[0x206].max(dec_hdr[0x220]);
-        if crypto > 0 {
-            crypto -= 1;
-        }
-        let rights = &dec_hdr[0x230..0x240];
-        let sec_key: [u8; 16] = if rights.iter().any(|&b| b != 0) {
-            let tik = tik_bytes?;
-            if tik.len() < 0x1CF {
-                return None;
-            }
-            let tk = keys.titlekek.get(&crypto)?;
-            let dec = Aes128::new(tk).decrypt_ecb(&tik[0x1BF..0x1CF]);
-            dec.try_into().ok()?
-        } else {
-            let kak = keys.kaek_app.get(&crypto)?;
-            let dec_area = Aes128::new(kak).decrypt_ecb(&dec_hdr[0x300..0x340]);
-            dec_area[32..48].try_into().ok()?
+        // 复用统一分节密钥推导逻辑（自动区分 TitleKey 与 KeyArea 加密）
+        let Some(sec_key) = resolve_nca_section_key(&dec_hdr, tik_bytes, keys) else {
+            continue;
         };
 
         // 第 0 节为 RomFS
@@ -1000,6 +998,7 @@ fn decrypt_control_nca_meta<R: Read + Seek>(
     None
 }
 
+/// 从解密后的 RomFS 字节中定位并提取首张内嵌 JPEG 封面图
 fn extract_first_jpeg(data: &[u8]) -> Option<Vec<u8>> {
     let start = data.windows(3).position(|w| w == [0xFF, 0xD8, 0xFF])?;
     let end_rel = data[start + 2..].windows(2).position(|w| w == [0xFF, 0xD9])?;
@@ -1011,6 +1010,7 @@ fn extract_first_jpeg(data: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
+/// 从解密后的 RomFS 中启发式解析 control.nacp 多语言标题与发行商
 fn extract_nacp_title_and_pub(romfs: &[u8]) -> (Option<String>, Option<String>) {
     // RomFS 内 control.nacp 为 0x4000 字节结构：前 16 组 0x300 字节为各语言 (Title[0x200], Publisher[0x100])
     // 通常位于 RomFS 数据区头部（在 IVFC 魔数之后按 0x1000 对齐）

@@ -85,7 +85,7 @@ pub fn inspect_deb_file(path: &Path, info: &mut PackageInfo) {
             for entry in &entries {
                 let base = entry.name.trim_start_matches("./");
                 if base == "control" {
-                    parse_debian_control(&entry.data, info);
+                    parse_debian_control(entry.data, info);
                 } else if matches!(
                     base,
                     "preinst" | "postinst" | "prerm" | "postrm" | "extrainst_"
@@ -183,7 +183,7 @@ fn parse_tar_entries<'a>(buf: &'a [u8]) -> Vec<TarEntry<'a>> {
         let data_start = off + 512;
         let data_end = data_start.saturating_add(size as usize).min(buf.len());
         let data = &buf[data_start..data_end];
-        let blocks = ((size as usize) + 511) / 512;
+        let blocks = (size as usize).div_ceil(512);
         off = data_start.saturating_add(blocks * 512);
 
         // GNU LongLink ('L') 覆盖下一个条目的路径

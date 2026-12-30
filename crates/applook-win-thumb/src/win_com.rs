@@ -1,6 +1,6 @@
 //! Windows Shell COM `IThumbnailProvider` 原生实现（支持 `IInitializeWithStream` + `IInitializeWithFile`）
 //! 全程 100% 纯内存按需 Seek 读取 Windows `IStream`（零磁盘临时文件、零全包拷贝），
-//! 完全兼容 Windows 10/11 `dllhost.exe` AppContainer 缩略图隔离沙箱。
+//! 完全兼容 Windows 10/11 `dllhost.exe` AppContainer 缩略图隔离沙箱
 
 #![cfg(windows)]
 

@@ -1,5 +1,5 @@
 //! HarmonyOS Ability Package (`.hap` / `.hap.1`) 解析器
-//! 同时支持 Stage 模型 (`module.json`) 与 FA 模型 (`config.json`)。
+//! 同时支持 Stage 模型 (`module.json`) 与 FA 模型 (`config.json`)
 
 use std::collections::BTreeSet;
 use std::io::{Cursor, Read, Seek};

@@ -255,6 +255,7 @@ final class UpdateManager: NSObject, URLSessionDownloadDelegate {
         }
     }
 
+    /// 使用临时 URLSession 下载远程更新包并回传实时进度
     private func downloadFile(
         from url: URL,
         to destination: URL,
@@ -326,6 +327,7 @@ final class UpdateManager: NSObject, URLSessionDownloadDelegate {
 
     // ---------- 辅助工具 ----------
 
+    /// 确定替换安装目标路径（已位于 Applications 时原地覆盖，否则安装至 /Applications/AppLook.app）
     private static func resolveInstallTargetURL() -> URL {
         let running = Bundle.main.bundleURL.standardizedFileURL
         // 若正运行于 /Applications 或 ~/Applications 内则原地覆盖，否则默认安装至 /Applications/AppLook.app
@@ -335,6 +337,7 @@ final class UpdateManager: NSObject, URLSessionDownloadDelegate {
         return URL(fileURLWithPath: "/Applications/AppLook.app")
     }
 
+    /// 在解压目录中定位 AppLook.app 包路径
     private static func findAppBundle(in dir: URL) -> URL? {
         let direct = dir.appendingPathComponent("AppLook.app")
         if FileManager.default.fileExists(atPath: direct.path) {
@@ -354,6 +357,7 @@ final class UpdateManager: NSObject, URLSessionDownloadDelegate {
         return nil
     }
 
+    /// 生成脱离父进程运行的更新安装脚本（等待退出、覆盖应用、重注册扩展并重启）
     private static func buildInstallScript(
         pid: Int32,
         srcAppPath: String,
@@ -402,10 +406,12 @@ final class UpdateManager: NSObject, URLSessionDownloadDelegate {
         """
     }
 
+    /// 对 Shell 参数执行安全的单引号转义
     private static func shellQuote(_ s: String) -> String {
         "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
+    /// 从 SHA256SUMS.txt 文本中提取指定文件名的预期 SHA-256 哈希
     private static func extractExpectedSha256(from text: String, assetName: String) -> String? {
         for rawLine in text.components(separatedBy: .newlines) {
             let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -422,6 +428,7 @@ final class UpdateManager: NSObject, URLSessionDownloadDelegate {
         return nil
     }
 
+    /// 分块流式计算本地文件 SHA-256 十六进制摘要
     private static func computeFileSHA256(url: URL) -> String? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
@@ -448,6 +455,7 @@ final class UpdateManager: NSObject, URLSessionDownloadDelegate {
         return false
     }
 
+    /// 将语义化版本号解析为可比较的整数数组（区分预发布与正式版）
     private static func parseVersion(_ raw: String) -> [Int] {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if s.lowercased().hasPrefix("v") { s.removeFirst() }

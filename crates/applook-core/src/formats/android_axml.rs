@@ -1,5 +1,5 @@
 //! Android 二进制 AndroidManifest.xml (AXML / ResXMLTree) 纯 Rust 解析器
-//! 兼容 UTF-8 / UTF-16LE StringPool 以及按系统 ResourceMap ID 反查被混淆的属性名。
+//! 兼容 UTF-8 / UTF-16LE StringPool 以及按系统 ResourceMap ID 反查被混淆的属性名
 
 use std::collections::HashMap;
 

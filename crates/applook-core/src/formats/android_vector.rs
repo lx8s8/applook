@@ -1,5 +1,5 @@
 //! Android Adaptive Icon 前景+背景合成与 VectorDrawable (`<vector>`) -> SVG / PNG 渲染器
-//! 兼容 APK (二进制 AXML) 与 AAB (Protobuf XML)，并复用 `resvg` 将纯矢量图标高质量光栅化为 256×256 PNG。
+//! 兼容 APK (二进制 AXML) 与 AAB (Protobuf XML)，并复用 `resvg` 将纯矢量图标高质量光栅化为 256×256 PNG
 
 use std::collections::HashMap;
 use std::io::Cursor;
