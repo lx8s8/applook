@@ -9,6 +9,7 @@ pub mod model;
 pub mod rename;
 pub mod render;
 pub mod render_game;
+pub mod thumb;
 
 use std::fs::{self, File};
 use std::io::{BufReader, Read};
