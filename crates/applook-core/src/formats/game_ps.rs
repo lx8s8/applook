@@ -40,9 +40,10 @@ const TRP_TROPHY_KEY: [u8; 16] = [
     0xca, 0x7a, 0xd5, 0x86, 0xc1, 0x01, 0xb7, 0xa9,
 ];
 
-const MAX_PARAM_BYTES: u64 = 512 * 1024;
-const MAX_MEDIA_BYTES: u64 = 8 * 1024 * 1024;
-const MAX_TROPHY_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_PARAM_BYTES: u64 = 1024 * 1024;
+const MAX_MEDIA_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_TROPHY_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_EXTRACT_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Clone, Debug)]
 /// 解析 PS4/PS5 CNT 容器中单个文件条目并提取参数、封面与奖杯
@@ -287,7 +288,7 @@ fn inspect_cnt_container<R: Read + Seek>(
         }
     }
 
-    // 3. 提取封面 icon0.png 与背景 pic0.png / pic1.png（最多前 6 张媒体图）
+    // 3. 提取封面 icon0.png 与背景 pic0.png / pic1.png / pic2.png（支持 4K 大图，最多前 16 张）
     let mut media_candidates: Vec<&CntEntry> = entries
         .iter()
         .filter(|e| {
@@ -305,12 +306,16 @@ fn inspect_cnt_container<R: Read + Seek>(
             1
         } else if l == "pic0.png" || l.ends_with("/pic0.png") {
             2
-        } else {
+        } else if l == "pic2.png" || l.ends_with("/pic2.png") {
             3
+        } else if l.contains("shareoverlay") {
+            4
+        } else {
+            5
         }
     });
 
-    for e in media_candidates.into_iter().take(6) {
+    for e in media_candidates.into_iter().take(16) {
         if let Some(raw) = read_range(reader, e.abs_off, e.size) {
             let l = e.name.to_ascii_lowercase();
             if (l == "icon0.png" || l.ends_with("/icon0.png") || e.id == 0x1200)
@@ -318,34 +323,62 @@ fn inspect_cnt_container<R: Read + Seek>(
             {
                 info.icon_png_bytes = Some(raw.clone());
             }
-            if let Some(media) = encode_media_image(&e.name, &raw, 960) {
+            if let Some(media) = encode_media_image(&e.name, &raw, 1080) {
                 if game.background_png_base64.is_none()
                     && (l == "pic1.png"
                         || l.ends_with("/pic1.png")
                         || l == "pic0.png"
-                        || l.ends_with("/pic0.png"))
+                        || l.ends_with("/pic0.png")
+                        || l == "pic2.png"
+                        || l.ends_with("/pic2.png"))
                 {
-                    game.background_png_base64 = Some(media.png_base64.clone());
+                    game.background_png_base64 = Some(
+                        encode_media_image(&e.name, &raw, 420)
+                            .map(|bg| bg.png_base64)
+                            .unwrap_or_else(|| media.png_base64.clone()),
+                    );
                 }
                 game.media_images.push(media);
             }
         }
     }
 
-    // 4. 解析奖杯（优先 PS5 trophy00.ucp，其次 PS4/PS5 trophy00.trp）
-    if let Some(ucp_entry) = entries
+    // 4. 解析奖杯（优先 PS5 trophy*.ucp 并避开 uds00.ucp，其次 PS4/PS5 trophy*.trp）
+    let mut ucp_candidates: Vec<&CntEntry> = entries
         .iter()
-        .find(|e| e.name.to_ascii_lowercase().ends_with(".ucp") && e.size > 0 && e.size <= MAX_TROPHY_BYTES)
-    {
-        if let Some(raw) = read_range(reader, ucp_entry.abs_off, ucp_entry.size) {
-            game.trophies = parse_ucp_trophies(&raw);
+        .filter(|e| {
+            let l = e.name.to_ascii_lowercase();
+            (l.ends_with(".ucp") || e.id == 0x1480)
+                && e.size > 0
+                && e.size <= MAX_TROPHY_BYTES
+        })
+        .collect();
+    ucp_candidates.sort_by_key(|e| {
+        let l = e.name.to_ascii_lowercase();
+        if l.contains("trophy") || e.id == 0x1480 {
+            0u8
+        } else if l.contains("uds") {
+            2
+        } else {
+            1
         }
-    } else if let Some(trp_entry) = entries
-        .iter()
-        .find(|e| e.name.to_ascii_lowercase().ends_with(".trp") && e.size > 0 && e.size <= MAX_TROPHY_BYTES)
-    {
-        if let Some(raw) = read_range(reader, trp_entry.abs_off, trp_entry.size) {
-            game.trophies = parse_trp_trophies(&raw, np_comm_hint.as_deref());
+    });
+    for ucp_entry in ucp_candidates {
+        if let Some(raw) = read_range(reader, ucp_entry.abs_off, ucp_entry.size) {
+            if let Some(tr) = parse_ucp_trophies(&raw) {
+                game.trophies = Some(tr);
+                break;
+            }
+        }
+    }
+    if game.trophies.is_none() {
+        if let Some(trp_entry) = entries
+            .iter()
+            .find(|e| e.name.to_ascii_lowercase().ends_with(".trp") && e.size > 0 && e.size <= MAX_TROPHY_BYTES)
+        {
+            if let Some(raw) = read_range(reader, trp_entry.abs_off, trp_entry.size) {
+                game.trophies = parse_trp_trophies(&raw, np_comm_hint.as_deref());
+            }
         }
     }
 
@@ -368,19 +401,36 @@ fn inspect_cnt_container<R: Read + Seek>(
             e.name.clone()
         };
         let lower = display_name.to_ascii_lowercase();
-        let codec = infer_entry_codec(&lower);
+        let codec = if lower.ends_with(".dds") {
+            inspect_dds_codec(reader, e.abs_off, e.size).or_else(|| Some("DDS".to_string()))
+        } else {
+            infer_entry_codec(&lower)
+        };
+        let is_system = e.id < 0x1000 || e.id == 0x2020 || e.id == 0x2021;
         game.files.push(GameEntryInfo {
             path: display_name,
             size: e.size,
             size_human: format_bytes(e.size),
             codec,
+            entry_id: Some(e.id),
+            offset: Some(e.abs_off),
+            is_system,
         });
         if e.size > 0 {
-            let (k, l) = if lower.ends_with(".png") || lower.ends_with(".jpg") || lower.ends_with(".at9") {
+            let (k, l) = if lower.ends_with(".png")
+                || lower.ends_with(".jpg")
+                || lower.ends_with(".jpeg")
+                || lower.ends_with(".dds")
+                || lower.ends_with(".at9")
+            {
                 ("resources", "Artwork / Audio")
             } else if lower.ends_with(".trp") || lower.ends_with(".ucp") {
                 ("assets", "Trophies")
-            } else if lower.contains("param.") || lower.ends_with(".dat") || lower.ends_with(".info") {
+            } else if lower.contains("param.")
+                || lower.ends_with(".dat")
+                || lower.ends_with(".info")
+                || is_system
+            {
                 ("other", "System Metadata")
             } else {
                 ("native", "Container Entries")
@@ -589,6 +639,7 @@ pub fn inspect_ps3_pkg(path: &Path, info: &mut PackageInfo) {
                             size: *fs,
                             size_human: format_bytes(*fs),
                             codec: infer_entry_codec(&nm.to_ascii_lowercase()),
+                            ..Default::default()
                         });
                     }
                     let upper = nm.to_ascii_uppercase();
@@ -728,6 +779,7 @@ pub(crate) fn inspect_exfat_reader<R: Read + Seek>(
                 size: item.size,
                 size_human: format_bytes(item.size),
                 codec: infer_entry_codec(&item.name.to_ascii_lowercase()),
+                ..Default::default()
             });
         }
     }
@@ -745,6 +797,7 @@ pub(crate) fn inspect_exfat_reader<R: Read + Seek>(
                 size: f.size,
                 size_human: format_bytes(f.size),
                 codec: infer_entry_codec(&lower),
+                ..Default::default()
             });
 
             if lower == "param.json" && f.size > 0 && f.size <= MAX_PARAM_BYTES {
@@ -951,14 +1004,33 @@ fn parse_cnt_entries<R: Read + Seek>(
         };
         if nm.is_empty() {
             nm = match e.id {
+                0x0001 => "digests",
+                0x0010 => "entry_keys",
+                0x0020 => "image_key",
+                0x0080 => "general_digests",
+                0x0100 => "metas",
                 0x0400 => "license.dat",
                 0x0401 => "license.info",
                 0x0402 => "nptitle.dat",
+                0x0404 => "selfinfo.dat",
+                0x0406 => "imageinfo.dat",
+                0x0407 => "targetdeltapatch.dat",
+                0x0408 => "origin_deltapatch.dat",
+                0x0409 => "psreserved.dat",
+                0x040a => "pfs_image_digest.dat",
                 0x1000 => "param.sfo",
+                0x1001 => "playgo-chunk.dat",
+                0x1006 => "pic1.png",
+                0x100c => "shareoverlayimage.png",
                 0x1200 => "icon0.png",
                 0x1220 => "pic0.png",
                 0x1240 => "pic1.png",
+                0x1280 => "icon0.dds",
+                0x12a0 => "pic0.dds",
+                0x12c0 => "pic1.dds",
                 0x2000 => "param.json",
+                0x2040 => "pic2.png",
+                0x2060 => "pic2.dds",
                 _ => "",
             }
             .to_string();
@@ -1275,6 +1347,16 @@ fn apply_param_json(
             info.compile_sdk = Some(format!("SDK {sv}"));
         }
     }
+    if let Some(cdate) = val
+        .get("pubtools")
+        .and_then(|v| v.get("creationDate"))
+        .and_then(|v| v.as_str())
+    {
+        let trimmed = cdate.trim();
+        if trimmed.len() >= 10 && !trimmed.starts_with("1970-01-01") {
+            game.build_date = Some(trimmed[..10].to_string());
+        }
+    }
 
     flatten_json_params(val, "", &mut game.raw_params);
 }
@@ -1326,12 +1408,35 @@ fn json_scalar_str(v: &serde_json::Value) -> String {
     }
 }
 
-/// 解析 PS5 `trophy00.ucp` 明文奖杯容器
-pub fn parse_ucp_trophies(data: &[u8]) -> Option<TrophySummary> {
-    if data.len() < 0x80 || &data[0..4] != UCP_MAGIC {
-        return None;
-    }
+/// 解析 PS5 `trophy00.ucp` 容器条目列表（兼容标准 v1 头部 0x60 偏移表与旧版 0x40 合成表）
+fn parse_ucp_entries(data: &[u8]) -> Vec<(String, usize, usize)> {
     let mut files: Vec<(String, usize, usize)> = Vec::new();
+    if data.len() < 0x80 || &data[0..4] != UCP_MAGIC {
+        return files;
+    }
+
+    // 标准 PS5 UCP v1 布局：0x10=entry_count(u32 BE), 0x14=entry_size(0x40), 0x60起每条64B=[32B名 + u64BE偏移 + u64BE大小 + 16B标志]
+    let hdr_count = u32_be(data, 0x10) as usize;
+    let hdr_esize = u32_be(data, 0x14) as usize;
+    if hdr_count > 0 && hdr_count <= 4096 && hdr_esize == 0x40 {
+        let table_end = 0x60usize.saturating_add(hdr_count.saturating_mul(hdr_esize));
+        if table_end <= data.len() {
+            for i in 0..hdr_count {
+                let eo = 0x60 + i * hdr_esize;
+                let nm = read_c_ascii(&data[eo..eo + 32]);
+                let off = u64_be(data, eo + 32) as usize;
+                let size = u64_be(data, eo + 40) as usize;
+                if !nm.is_empty() && size > 0 && off.saturating_add(size) <= data.len() {
+                    files.push((nm, off, size));
+                }
+            }
+            if !files.is_empty() {
+                return files;
+            }
+        }
+    }
+
+    // 兼容回退：0x40 起始的 64 字节条目表（u32BE off @ +4, u32BE size @ +12, 32B name @ +32）
     let mut base = 0x40usize;
     while base + 64 <= data.len() && files.len() < 4096 {
         let off = u32_be(data, base + 4) as usize;
@@ -1351,65 +1456,226 @@ pub fn parse_ucp_trophies(data: &[u8]) -> Option<TrophySummary> {
         }
         base += 64;
     }
+    files
+}
+
+/// 标准化奖杯 ID 为 4 位数字串（如 "0" / "000" -> "0000"）
+fn norm_trophy_id(raw: &str, fallback_idx: usize) -> (usize, String) {
+    let n = raw.trim().parse::<usize>().unwrap_or(fallback_idx);
+    (n, format!("{n:04}"))
+}
+
+/// 解析 PS5 `trophy00.ucp` 明文奖杯容器（联合解析 `tropconf.json` + 多语言 `tropmeta_<lang>.json` + 图标与分组封面）
+pub fn parse_ucp_trophies(data: &[u8]) -> Option<TrophySummary> {
+    let files = parse_ucp_entries(data);
     if files.is_empty() {
         return None;
     }
 
-    // 读取图标映射（TROP000.PNG / trop000.png）
+    // 1. 提取全部奖杯图标（128px 高清预览）与组封面 icon0_*.png / gr0001_*.png
     let mut icon_map: HashMap<String, String> = HashMap::new();
+    let mut group_icon_b64: Option<String> = None;
+    let mut fallback_group_icon_b64: Option<String> = None;
+    let mut meta_langs: Vec<(String, usize, usize)> = Vec::new();
+    let mut tropconf_slice: Option<&[u8]> = None;
+
     for (nm, off, sz) in &files {
         let lower = nm.to_ascii_lowercase();
-        if lower.ends_with(".png") && *sz > 32 && *sz <= 2 * 1024 * 1024 {
-            if let Some(norm) = normalize_icon_to_png(&data[*off..*off + *sz], 72) {
+        if lower.ends_with(".png") && *sz > 32 && *sz <= 4 * 1024 * 1024 {
+            let slice = &data[*off..*off + *sz];
+            if lower.starts_with("icon0") && group_icon_b64.is_none() {
+                if let Some(norm) = normalize_icon_to_png(slice, 192) {
+                    group_icon_b64 = Some(base64::engine::general_purpose::STANDARD.encode(&norm));
+                }
+            } else if lower.starts_with("gr") && fallback_group_icon_b64.is_none() {
+                if let Some(norm) = normalize_icon_to_png(slice, 192) {
+                    fallback_group_icon_b64 =
+                        Some(base64::engine::general_purpose::STANDARD.encode(&norm));
+                }
+            } else if let Some(norm) = normalize_icon_to_png(slice, 96) {
                 icon_map.insert(lower, base64::engine::general_purpose::STANDARD.encode(&norm));
             }
+        } else if lower == "tropconf.json" {
+            tropconf_slice = Some(&data[*off..*off + *sz]);
+        } else if lower.starts_with("tropmeta_") && lower.ends_with(".json") {
+            let lang_tag = &nm[9..nm.len() - 5];
+            meta_langs.push((lang_tag.to_string(), *off, *sz));
         }
     }
-
-    // 优先选择 zh-Hans / en-US / 第一个 tropmeta_*.json 或 TROP.SFM
-    let meta_entry = files
-        .iter()
-        .find(|(n, _, _)| n.to_ascii_lowercase().contains("tropmeta") && n.to_ascii_lowercase().contains("zh"))
-        .or_else(|| {
-            files
-                .iter()
-                .find(|(n, _, _)| n.to_ascii_lowercase().contains("tropmeta") && n.to_ascii_lowercase().contains("en-us"))
-        })
-        .or_else(|| files.iter().find(|(n, _, _)| n.to_ascii_lowercase().contains("tropmeta") && n.ends_with(".json")))
-        .or_else(|| files.iter().find(|(n, _, _)| n.to_ascii_lowercase().ends_with(".sfm")));
+    meta_langs.sort_by(|a, b| a.0.cmp(&b.0));
 
     let mut summary = TrophySummary {
         np_comm_id: find_npwr_id(data),
         format: Some("UCP".to_string()),
+        group_icon_base64: group_icon_b64.or(fallback_group_icon_b64),
+        languages: meta_langs.iter().map(|(l, _, _)| l.clone()).collect(),
         ..Default::default()
     };
 
-    if let Some((nm, off, sz)) = meta_entry {
+    // 2. 解析 tropconf.json（获取精确等级 P/G/S/B、隐藏属性、DLC 分组与 NPWR ID）
+    struct ConfEntry {
+        id_num: usize,
+        id_str: String,
+        grade: String,
+        hidden: bool,
+        group_id: String,
+    }
+    let mut conf_entries: Vec<ConfEntry> = Vec::new();
+    let mut default_lang = String::from("en-US");
+    if let Some(raw_conf) = tropconf_slice {
+        if let Ok(conf_val) = serde_json::from_slice::<serde_json::Value>(raw_conf) {
+            if let Some(np) = conf_val
+                .get("trophyNpCommId")
+                .or_else(|| conf_val.get("udsNpCommId"))
+                .or_else(|| conf_val.get("npCommunicationId"))
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+            {
+                summary.np_comm_id = Some(np.to_string());
+            }
+            if let Some(dl) = conf_val.get("defaultLanguage").and_then(|v| v.as_str()) {
+                default_lang = dl.to_string();
+            }
+            if let Some(arr) = conf_val.get("trophies").and_then(|v| v.as_array()) {
+                for (idx, item) in arr.iter().enumerate() {
+                    let raw_id = item
+                        .get("id")
+                        .or_else(|| item.get("trophyId"))
+                        .map(json_scalar_str)
+                        .unwrap_or_default();
+                    let (id_num, id_str) = norm_trophy_id(&raw_id, idx);
+                    let raw_grade = item
+                        .get("grade")
+                        .or_else(|| item.get("trophyGrade"))
+                        .or_else(|| item.get("trophyType"))
+                        .map(json_scalar_str)
+                        .unwrap_or_default();
+                    let hidden = item
+                        .get("hidden")
+                        .or_else(|| item.get("trophyHidden"))
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false);
+                    let gid = item
+                        .get("groupId")
+                        .map(json_scalar_str)
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or_else(|| "0000".to_string());
+                    conf_entries.push(ConfEntry {
+                        id_num,
+                        id_str,
+                        grade: normalize_trophy_grade(&raw_grade),
+                        hidden,
+                        group_id: gid,
+                    });
+                }
+            }
+        }
+    }
+
+    // 3. 选择优先本地化语言 tropmeta_<lang>.json（简体中文 -> 繁体中文 -> 英文 -> 默认语言 -> 首项）
+    let picked_meta = meta_langs
+        .iter()
+        .find(|(l, _, _)| l.eq_ignore_ascii_case("zh-hans") || l.eq_ignore_ascii_case("zh-cn"))
+        .or_else(|| {
+            meta_langs
+                .iter()
+                .find(|(l, _, _)| l.eq_ignore_ascii_case("zh-hant") || l.eq_ignore_ascii_case("zh-tw"))
+        })
+        .or_else(|| meta_langs.iter().find(|(l, _, _)| l.eq_ignore_ascii_case(&default_lang)))
+        .or_else(|| meta_langs.iter().find(|(l, _, _)| l.eq_ignore_ascii_case("en-us")))
+        .or_else(|| meta_langs.first());
+
+    let mut group_names: HashMap<String, String> = HashMap::new();
+    let mut meta_by_id: HashMap<String, (String, Option<String>)> = HashMap::new();
+    let mut flat_items_parsed = false;
+
+    if let Some((lang_tag, off, sz)) = picked_meta {
+        summary.selected_language = Some(lang_tag.clone());
         let slice = &data[*off..*off + *sz];
-        if nm.to_ascii_lowercase().ends_with(".json") {
-            if let Ok(val) = serde_json::from_slice::<serde_json::Value>(slice) {
-                if let Some(np) = val.get("npCommunicationId").and_then(|v| v.as_str()) {
+        if let Ok(val) = serde_json::from_slice::<serde_json::Value>(slice) {
+            if summary.np_comm_id.is_none() {
+                if let Some(np) = val
+                    .get("trophyNpCommId")
+                    .or_else(|| val.get("npCommunicationId"))
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                {
                     summary.np_comm_id = Some(np.to_string());
                 }
+            }
+            if let Some(md) = val.get("metadata") {
+                if let Some(title) = md
+                    .get("titleMetadata")
+                    .and_then(|t| t.get("name"))
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    group_names.insert("0000".to_string(), title.to_string());
+                    summary.groups.push(KeyValue {
+                        key: "0000".to_string(),
+                        value: title.to_string(),
+                    });
+                }
+                if let Some(garr) = md.get("groupMetadata").and_then(|v| v.as_array()) {
+                    for g in garr {
+                        let gid = g.get("id").map(json_scalar_str).unwrap_or_default();
+                        let gname = g
+                            .get("name")
+                            .and_then(|v| v.as_str())
+                            .map(str::trim)
+                            .unwrap_or("")
+                            .to_string();
+                        if !gid.is_empty() && !gname.is_empty() {
+                            group_names.insert(gid.clone(), gname.clone());
+                            summary.groups.push(KeyValue {
+                                key: gid,
+                                value: gname,
+                            });
+                        }
+                    }
+                }
+                if let Some(tarr) = md.get("trophyMetadata").and_then(|v| v.as_array()) {
+                    for (idx, item) in tarr.iter().enumerate() {
+                        let raw_id = item.get("id").map(json_scalar_str).unwrap_or_default();
+                        let (_, id_str) = norm_trophy_id(&raw_id, idx);
+                        let name = item
+                            .get("name")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .trim()
+                            .to_string();
+                        let detail = item
+                            .get("detail")
+                            .and_then(|v| v.as_str())
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty());
+                        meta_by_id.insert(id_str, (name, detail));
+                    }
+                }
+            }
+
+            // 兼容扁平 JSON 结构（如单文件 trophies / trophyList）
+            if conf_entries.is_empty() && meta_by_id.is_empty() {
                 let arr = val
                     .get("trophies")
                     .and_then(|v| v.as_array())
                     .or_else(|| val.get("trophyList").and_then(|v| v.as_array()));
                 if let Some(list) = arr {
+                    flat_items_parsed = true;
                     for (idx, item) in list.iter().enumerate() {
-                        let id = item
+                        let raw_id = item
                             .get("trophyId")
                             .or_else(|| item.get("id"))
                             .map(json_scalar_str)
-                            .filter(|s| !s.is_empty())
-                            .unwrap_or_else(|| format!("{idx:04}"));
+                            .unwrap_or_default();
+                        let (id_num, id_str) = norm_trophy_id(&raw_id, idx);
                         let raw_grade = item
                             .get("trophyGrade")
                             .or_else(|| item.get("trophyType"))
                             .or_else(|| item.get("grade"))
                             .map(json_scalar_str)
                             .unwrap_or_default();
-                        let grade = normalize_trophy_grade(&raw_grade);
                         let name = item
                             .get("trophyName")
                             .or_else(|| item.get("name"))
@@ -1428,24 +1694,100 @@ pub fn parse_ucp_trophies(data: &[u8]) -> Option<TrophySummary> {
                             .or_else(|| item.get("hidden"))
                             .and_then(|v| v.as_bool())
                             .unwrap_or(false);
-                        let id_num: usize = id.parse().unwrap_or(idx);
                         let icon = icon_map
-                            .get(&format!("trop{id_num:03}.png"))
-                            .or_else(|| icon_map.get(&format!("trop{id_num:04}.png")))
+                            .get(&format!("trop{id_num:04}.png"))
+                            .or_else(|| icon_map.get(&format!("trop{id_num:03}.png")))
                             .cloned();
-                        push_trophy_item(&mut summary, TrophyItem {
-                            id: format!("{id_num:04}"),
-                            grade,
-                            name: if name.is_empty() { format!("Trophy #{id_num:04}") } else { name },
-                            detail,
-                            hidden,
-                            icon_base64: icon,
-                        });
+                        push_trophy_item(
+                            &mut summary,
+                            TrophyItem {
+                                id: id_str,
+                                grade: normalize_trophy_grade(&raw_grade),
+                                name: if name.is_empty() {
+                                    format!("Trophy #{id_num:04}")
+                                } else {
+                                    name
+                                },
+                                detail,
+                                hidden,
+                                icon_base64: icon,
+                                group_id: None,
+                                group_name: None,
+                            },
+                        );
                     }
                 }
             }
-        } else if let Ok(xml) = std::str::from_utf8(slice) {
-            parse_trophy_sfm_xml(xml, &icon_map, &mut summary);
+        }
+    }
+
+    // 4. 合并 tropconf + tropmeta 生成完整奖杯条目
+    if !flat_items_parsed && !conf_entries.is_empty() {
+        for ce in conf_entries {
+            let (name, detail) = meta_by_id
+                .get(&ce.id_str)
+                .cloned()
+                .unwrap_or_else(|| (format!("Trophy #{}", ce.id_str), None));
+            let icon = icon_map
+                .get(&format!("trop{:04}.png", ce.id_num))
+                .or_else(|| icon_map.get(&format!("trop{:03}.png", ce.id_num)))
+                .cloned();
+            let gname = group_names.get(&ce.group_id).cloned();
+            push_trophy_item(
+                &mut summary,
+                TrophyItem {
+                    id: ce.id_str,
+                    grade: ce.grade,
+                    name: if name.is_empty() {
+                        format!("Trophy #{:04}", ce.id_num)
+                    } else {
+                        name
+                    },
+                    detail,
+                    hidden: ce.hidden,
+                    icon_base64: icon,
+                    group_id: Some(ce.group_id),
+                    group_name: gname,
+                },
+            );
+        }
+    } else if !flat_items_parsed && !meta_by_id.is_empty() {
+        let mut keys: Vec<String> = meta_by_id.keys().cloned().collect();
+        keys.sort();
+        for id_str in keys {
+            if let Some((name, detail)) = meta_by_id.remove(&id_str) {
+                let id_num: usize = id_str.parse().unwrap_or(summary.total);
+                let icon = icon_map
+                    .get(&format!("trop{id_num:04}.png"))
+                    .or_else(|| icon_map.get(&format!("trop{id_num:03}.png")))
+                    .cloned();
+                push_trophy_item(
+                    &mut summary,
+                    TrophyItem {
+                        id: id_str,
+                        grade: if id_num == 0 {
+                            "Platinum".to_string()
+                        } else {
+                            "Bronze".to_string()
+                        },
+                        name,
+                        detail,
+                        hidden: false,
+                        icon_base64: icon,
+                        group_id: None,
+                        group_name: None,
+                    },
+                );
+            }
+        }
+    } else if !flat_items_parsed {
+        if let Some((_, off, sz)) = files
+            .iter()
+            .find(|(n, _, _)| n.to_ascii_lowercase().ends_with(".sfm"))
+        {
+            if let Ok(xml) = std::str::from_utf8(&data[*off..*off + *sz]) {
+                parse_trophy_sfm_xml(xml, &icon_map, &mut summary);
+            }
         }
     }
 
@@ -1483,10 +1825,16 @@ pub fn parse_trp_trophies(data: &[u8], np_hint: Option<&str>) -> Option<TrophySu
     }
 
     let mut icon_map: HashMap<String, String> = HashMap::new();
+    let mut group_icon_b64: Option<String> = None;
     for (nm, off, sz) in &entries {
         let lower = nm.to_ascii_lowercase();
-        if lower.ends_with(".png") && *sz > 32 && *sz <= 2 * 1024 * 1024 {
-            if let Some(norm) = normalize_icon_to_png(&data[*off..*off + *sz], 72) {
+        if lower.ends_with(".png") && *sz > 32 && *sz <= 4 * 1024 * 1024 {
+            let slice = &data[*off..*off + *sz];
+            if lower.starts_with("icon0") && group_icon_b64.is_none() {
+                if let Some(norm) = normalize_icon_to_png(slice, 256) {
+                    group_icon_b64 = Some(base64::engine::general_purpose::STANDARD.encode(&norm));
+                }
+            } else if let Some(norm) = normalize_icon_to_png(slice, 128) {
                 icon_map.insert(lower, base64::engine::general_purpose::STANDARD.encode(&norm));
             }
         }
@@ -1498,7 +1846,7 @@ pub fn parse_trp_trophies(data: &[u8], np_hint: Option<&str>) -> Option<TrophySu
         let mut trophy_idx = 0usize;
         for (off, sz, w, h) in carved {
             if w == h && (64..=512).contains(&w) && trophy_idx < 200 {
-                if let Some(norm) = normalize_icon_to_png(&data[off..off + sz], 72) {
+                if let Some(norm) = normalize_icon_to_png(&data[off..off + sz], 128) {
                     icon_map.insert(
                         format!("trop{trophy_idx:03}.png"),
                         base64::engine::general_purpose::STANDARD.encode(&norm),
@@ -1512,6 +1860,7 @@ pub fn parse_trp_trophies(data: &[u8], np_hint: Option<&str>) -> Option<TrophySu
     let mut summary = TrophySummary {
         np_comm_id: np_hint.map(str::to_string).or_else(|| find_npwr_id(data)),
         format: Some("TRP".to_string()),
+        group_icon_base64: group_icon_b64,
         ..Default::default()
     };
 
@@ -1710,6 +2059,8 @@ fn parse_trophy_sfm_xml(xml: &str, icons: &HashMap<String, String>, summary: &mu
             detail,
             hidden,
             icon_base64: icon,
+            group_id: None,
+            group_name: None,
         });
     }
 }
@@ -1720,6 +2071,9 @@ fn push_trophy_item(summary: &mut TrophySummary, item: TrophyItem) {
         "Gold" => summary.gold += 1,
         "Silver" => summary.silver += 1,
         _ => summary.bronze += 1,
+    }
+    if item.icon_base64.is_some() {
+        summary.icon_count += 1;
     }
     summary.total += 1;
     summary.items.push(item);
@@ -1880,11 +2234,24 @@ pub fn sanitize_filename_component(s: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// 将原始图片缩放并归一化为 Base64 PNG 媒体图集条目
+/// 将原始图片缩放并归一化为 Base64 媒体图集条目（保留原始文件大小元数据；4K/高清不透明背景图使用高质量 JPEG 预览以压缩 10x+ 体积）
 pub fn encode_media_image(name: &str, raw: &[u8], max_side: u32) -> Option<GameMediaImage> {
     let img = image::load_from_memory(raw).ok()?;
     let (w, h) = (img.width(), img.height());
-    let norm = if w > max_side || h > max_side {
+    let has_alpha = img.color().has_alpha();
+    let use_jpeg = (w > 640 || h > 640) && (!has_alpha || is_opaque_image(&img));
+    let norm = if use_jpeg {
+        let target = if w > max_side || h > max_side {
+            img.thumbnail(max_side, max_side)
+        } else {
+            img
+        };
+        let rgb = target.to_rgb8();
+        let mut buf = Vec::new();
+        let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, 86);
+        enc.encode_image(&rgb).ok()?;
+        buf
+    } else if w > max_side || h > max_side {
         let resized = img.thumbnail(max_side, max_side);
         let mut buf = std::io::Cursor::new(Vec::new());
         resized.write_to(&mut buf, image::ImageFormat::Png).ok()?;
@@ -1896,12 +2263,232 @@ pub fn encode_media_image(name: &str, raw: &[u8], max_side: u32) -> Option<GameM
         img.write_to(&mut buf, image::ImageFormat::Png).ok()?;
         buf.into_inner()
     };
+    let raw_len = raw.len() as u64;
     Some(GameMediaImage {
         name: name.to_string(),
         width: w,
         height: h,
         png_base64: base64::engine::general_purpose::STANDARD.encode(&norm),
+        size: Some(raw_len),
+        size_human: Some(format_bytes(raw_len)),
     })
+}
+
+/// 快速采样检查带 Alpha 通道的大图是否完全不透明（用于判断能否用高质量 JPEG 预览节省体积）
+fn is_opaque_image(img: &image::DynamicImage) -> bool {
+    let rgba = img.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    if w == 0 || h == 0 {
+        return true;
+    }
+    let step_x = (w / 16).max(1);
+    let step_y = (h / 16).max(1);
+    let mut y = 0;
+    while y < h {
+        let mut x = 0;
+        while x < w {
+            if rgba.get_pixel(x, y)[3] < 250 {
+                return false;
+            }
+            x += step_x;
+        }
+        y += step_y;
+    }
+    true
+}
+
+/// 轻量化读取 DDS 头部 148 字节以解析像素格式与分辨率（无需解码 8MB 纹理载荷）
+fn inspect_dds_codec<R: Read + Seek>(reader: &mut R, off: u64, size: u64) -> Option<String> {
+    if size < 128 {
+        return None;
+    }
+    let want = (size as usize).min(148);
+    let hdr = read_range(reader, off, want as u64)?;
+    if hdr.len() < 128 || &hdr[0..4] != b"DDS " {
+        return None;
+    }
+    let h = u32_le(&hdr, 12);
+    let w = u32_le(&hdr, 16);
+    let pf_flags = u32_le(&hdr, 80);
+    let fmt = if (pf_flags & 0x4) != 0 {
+        let fourcc = &hdr[84..88];
+        if fourcc == b"DX10" && hdr.len() >= 132 {
+            match u32_le(&hdr, 128) {
+                70..=72 => "BC1",
+                73..=75 => "BC2",
+                76..=78 => "BC3",
+                79..=81 => "BC4",
+                82..=84 => "BC5",
+                94..=96 => "BC6H",
+                97..=99 => "BC7",
+                28 | 29 => "RGBA8",
+                87 | 91 => "BGRA8",
+                _ => "DX10",
+            }
+        } else {
+            match fourcc {
+                b"DXT1" => "DXT1",
+                b"DXT3" => "DXT3",
+                b"DXT5" => "DXT5",
+                _ => "DDS",
+            }
+        }
+    } else {
+        "RGBA"
+    };
+    if w > 0 && h > 0 && w <= 16384 && h <= 16384 {
+        Some(format!("DDS · {fmt} {w}×{h}"))
+    } else {
+        Some(format!("DDS · {fmt}"))
+    }
+}
+
+/// 按条目名从 PS4/PS5 PKG 中按需提取原始未压缩字节（支持单文件导出、原图保存与实时预览）
+pub fn extract_ps_pkg_entry_bytes(path: &Path, entry_path: &str) -> Option<Vec<u8>> {
+    let mut file = File::open(path).ok()?;
+    let mut head = [0u8; 256];
+    let n = file.read(&mut head).ok()?;
+    if n < 0x80 {
+        return None;
+    }
+    let (base, chdr) = locate_cnt_header(&mut file, &head)?;
+    let entry_count = (u32_be(&chdr, 0x10) as usize).min(20_000);
+    let entry_table_off = u32_be(&chdr, 0x18) as u64;
+    let entries = parse_cnt_entries(&mut file, base, entry_count, entry_table_off);
+
+    let target = entries.iter().find(|e| {
+        let disp = if e.name.is_empty() {
+            format!("entry_{:#06x}", e.id)
+        } else {
+            e.name.clone()
+        };
+        disp.eq_ignore_ascii_case(entry_path)
+    })?;
+    if target.size == 0 || target.size > MAX_EXTRACT_ENTRY_BYTES {
+        return None;
+    }
+    read_range(&mut file, target.abs_off, target.size)
+}
+
+/// 将 PS4/PS5 PKG 内置的全部高清原始奖杯图标（含封面与分组图）导出至目标目录，返回成功写出文件数
+pub fn export_ps_pkg_trophy_icons(path: &Path, out_dir: &Path) -> Result<usize, String> {
+    let mut file = File::open(path).map_err(|e| format!("无法打开 PKG 文件: {e}"))?;
+    let mut head = [0u8; 256];
+    let n = file.read(&mut head).map_err(|e| format!("读取 PKG 头部失败: {e}"))?;
+    if n < 0x80 {
+        return Err("PKG 文件不完整".to_string());
+    }
+    let (base, chdr) = locate_cnt_header(&mut file, &head)
+        .ok_or_else(|| "当前 PKG 不包含明文 CNT 容器".to_string())?;
+    let entry_count = (u32_be(&chdr, 0x10) as usize).min(20_000);
+    let entry_table_off = u32_be(&chdr, 0x18) as u64;
+    let entries = parse_cnt_entries(&mut file, base, entry_count, entry_table_off);
+
+    fs::create_dir_all(out_dir).map_err(|e| format!("创建输出目录失败: {e}"))?;
+    let mut exported = 0usize;
+
+    // 优先导出 UCP 中的原始 PNG
+    let mut ucp_candidates: Vec<&CntEntry> = entries
+        .iter()
+        .filter(|e| {
+            let l = e.name.to_ascii_lowercase();
+            (l.ends_with(".ucp") || e.id == 0x1480)
+                && e.size > 0
+                && e.size <= MAX_TROPHY_BYTES
+        })
+        .collect();
+    ucp_candidates.sort_by_key(|e| {
+        let l = e.name.to_ascii_lowercase();
+        if l.contains("trophy") || e.id == 0x1480 { 0u8 } else { 1 }
+    });
+    for ucp_e in ucp_candidates {
+        if let Some(raw) = read_range(&mut file, ucp_e.abs_off, ucp_e.size) {
+            for (nm, off, sz) in parse_ucp_entries(&raw) {
+                if nm.to_ascii_lowercase().ends_with(".png") && sz > 32 {
+                    let safe_name = sanitize_filename_component(
+                        Path::new(&nm)
+                            .file_name()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or("icon.png"),
+                    );
+                    if !safe_name.is_empty() && fs::write(out_dir.join(safe_name), &raw[off..off + sz]).is_ok() {
+                        exported += 1;
+                    }
+                }
+            }
+            if exported > 0 {
+                return Ok(exported);
+            }
+        }
+    }
+
+    // 回退导出 TRP 中的原始 PNG（或雕刻 PNG）
+    if let Some(trp_e) = entries
+        .iter()
+        .find(|e| e.name.to_ascii_lowercase().ends_with(".trp") && e.size > 0 && e.size <= MAX_TROPHY_BYTES)
+    {
+        if let Some(raw) = read_range(&mut file, trp_e.abs_off, trp_e.size) {
+            if raw.len() >= 0x38 && &raw[0..4] == TRP_MAGIC {
+                let count = (u32_be(&raw, 4) as usize).min(10_000);
+                let esize = u32_be(&raw, 0x14) as usize;
+                if esize == 0x40 {
+                    for i in 0..count {
+                        let eo = 0x38 + i * esize;
+                        if eo + esize > raw.len() {
+                            break;
+                        }
+                        let off = u64_be(&raw, eo + 8) as usize;
+                        let sz = u64_be(&raw, eo + 16) as usize;
+                        let nm = read_c_ascii(&raw[eo + 40..eo + 64]);
+                        if nm.to_ascii_lowercase().ends_with(".png")
+                            && sz > 32
+                            && off.saturating_add(sz) <= raw.len()
+                        {
+                            let safe_name = sanitize_filename_component(&nm);
+                            if !safe_name.is_empty()
+                                && fs::write(out_dir.join(safe_name), &raw[off..off + sz]).is_ok()
+                            {
+                                exported += 1;
+                            }
+                        }
+                    }
+                }
+                if exported == 0 {
+                    for (idx, (off, sz, _, _)) in carve_trp_icons(&raw).into_iter().enumerate() {
+                        if fs::write(out_dir.join(format!("trop{idx:04}.png")), &raw[off..off + sz]).is_ok() {
+                            exported += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(exported)
+}
+
+/// 定位 PS4/PS5 PKG 内的 CNT 头部基址与 0x80 字节头内容
+fn locate_cnt_header<R: Read + Seek>(reader: &mut R, head: &[u8]) -> Option<(u64, [u8; 0x80])> {
+    if head.len() < 0x80 {
+        return None;
+    }
+    let magic = &head[0..4];
+    if magic == FIH_MAGIC || magic == LIH_MAGIC {
+        let emb_off = u64_le(head, if magic == LIH_MAGIC { 0x30 } else { 0x58 });
+        reader.seek(SeekFrom::Start(emb_off)).ok()?;
+        let mut chdr = [0u8; 0x80];
+        reader.read_exact(&mut chdr).ok()?;
+        if &chdr[0..4] == CNT_MAGIC {
+            return Some((emb_off, chdr));
+        }
+        return None;
+    }
+    if magic == CNT_MAGIC {
+        let mut chdr = [0u8; 0x80];
+        chdr.copy_from_slice(&head[0..0x80]);
+        return Some((0, chdr));
+    }
+    None
 }
 
 /// 按分类聚合字节数并生成包体积构成可视化分片列表
@@ -1929,6 +2516,8 @@ fn infer_entry_codec(lower: &str) -> Option<String> {
         Some("PNG".to_string())
     } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
         Some("JPEG".to_string())
+    } else if lower.ends_with(".dds") {
+        Some("DDS".to_string())
     } else if lower.ends_with(".json") {
         Some("JSON".to_string())
     } else if lower.ends_with(".sfo") {
@@ -1937,12 +2526,14 @@ fn infer_entry_codec(lower: &str) -> Option<String> {
         Some("TRP".to_string())
     } else if lower.ends_with(".ucp") {
         Some("UCP".to_string())
-    } else if lower.ends_with(".at9") || lower.ends_with(".at3") {
-        Some("Audio".to_string())
+    } else if lower.ends_with(".at9") {
+        Some("ATRAC9".to_string())
+    } else if lower.ends_with(".at3") {
+        Some("ATRAC3".to_string())
     } else if lower.ends_with(".xml") {
         Some("XML".to_string())
     } else if lower.ends_with(".dat") || lower.ends_with(".info") {
-        Some("License".to_string())
+        Some("System".to_string())
     } else {
         None
     }

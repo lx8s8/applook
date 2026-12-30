@@ -164,6 +164,9 @@ namespace QuickLook.Plugin.AppLook
         [DataMember(Name = "size")] public long Size { get; set; }
         [DataMember(Name = "size_human")] public string SizeHuman { get; set; }
         [DataMember(Name = "codec")] public string Codec { get; set; }
+        [DataMember(Name = "entry_id")] public uint? EntryId { get; set; }
+        [DataMember(Name = "offset")] public long? Offset { get; set; }
+        [DataMember(Name = "is_system")] public bool IsSystem { get; set; }
     }
 
     [DataContract]
@@ -173,6 +176,8 @@ namespace QuickLook.Plugin.AppLook
         [DataMember(Name = "width")] public int Width { get; set; }
         [DataMember(Name = "height")] public int Height { get; set; }
         [DataMember(Name = "png_base64")] public string PngBase64 { get; set; }
+        [DataMember(Name = "size")] public long? Size { get; set; }
+        [DataMember(Name = "size_human")] public string SizeHuman { get; set; }
     }
 
     [DataContract]
@@ -184,6 +189,8 @@ namespace QuickLook.Plugin.AppLook
         [DataMember(Name = "detail")] public string Detail { get; set; }
         [DataMember(Name = "hidden")] public bool Hidden { get; set; }
         [DataMember(Name = "icon_base64")] public string IconBase64 { get; set; }
+        [DataMember(Name = "group_id")] public string GroupId { get; set; }
+        [DataMember(Name = "group_name")] public string GroupName { get; set; }
     }
 
     [DataContract]
@@ -196,6 +203,11 @@ namespace QuickLook.Plugin.AppLook
         [DataMember(Name = "gold")] public int Gold { get; set; }
         [DataMember(Name = "silver")] public int Silver { get; set; }
         [DataMember(Name = "bronze")] public int Bronze { get; set; }
+        [DataMember(Name = "icon_count")] public int IconCount { get; set; }
+        [DataMember(Name = "group_icon_base64")] public string GroupIconBase64 { get; set; }
+        [DataMember(Name = "selected_language")] public string SelectedLanguage { get; set; }
+        [DataMember(Name = "languages")] public List<string> Languages { get; set; }
+        [DataMember(Name = "groups")] public List<KeyValueItem> Groups { get; set; }
         [DataMember(Name = "items")] public List<TrophyItem> Items { get; set; }
     }
 
@@ -239,6 +251,7 @@ namespace QuickLook.Plugin.AppLook
         [DataMember(Name = "platform")] public string Platform { get; set; }
 
         [DataMember(Name = "file_name")] public string FileName { get; set; }
+        [DataMember(Name = "file_path")] public string FilePath { get; set; }
         [DataMember(Name = "file_size")] public long FileSize { get; set; }
         [DataMember(Name = "file_size_human")] public string FileSizeHuman { get; set; }
         [DataMember(Name = "file_sha256")] public string FileSha256 { get; set; }

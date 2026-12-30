@@ -53,6 +53,9 @@ namespace QuickLook.Plugin.AppLook
 
         public void RenderError(string message)
         {
+            GameHost.Children.Clear();
+            GameHost.Visibility = Visibility.Collapsed;
+            DefaultScroll.Visibility = Visibility.Visible;
             RootStack.Children.Clear();
             var card = CreateCard();
             card.Child = new TextBlock
@@ -69,14 +72,20 @@ namespace QuickLook.Plugin.AppLook
         {
             var s = L10n.Current;
             RootStack.Children.Clear();
+            GameHost.Children.Clear();
             _currentRuleDetails = info.RuleDetails ?? new Dictionary<string, RuleDetail>();
 
-            // 主机游戏包走参考 pkg-viewer 的左封面 + 右多 Tab 专属双栏布局
+            // 主机游戏包走全窗自适应双栏多 Tab 工作台
             if (info.Game != null)
             {
+                DefaultScroll.Visibility = Visibility.Collapsed;
+                GameHost.Visibility = Visibility.Visible;
                 RenderGame(info, info.Game);
                 return;
             }
+
+            GameHost.Visibility = Visibility.Collapsed;
+            DefaultScroll.Visibility = Visibility.Visible;
 
             // 1. 头部核心卡片（含文件关联与更新快捷按钮）
             RootStack.Children.Add(BuildHeroCard(info));

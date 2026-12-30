@@ -1512,6 +1512,13 @@ pub struct GameStrings {
     pub btn_copy_image: &'static str,
     pub btn_save_png: &'static str,
     pub btn_close: &'static str,
+    pub btn_hide_cover: &'static str,
+    pub btn_show_cover: &'static str,
+    pub btn_expand_all: &'static str,
+    pub btn_collapse_all: &'static str,
+    pub btn_save_icons: &'static str,
+    pub btn_export_images: &'static str,
+    pub lbl_system_entries: &'static str,
 }
 
 const GAME_EN: GameStrings = GameStrings {
@@ -1539,6 +1546,13 @@ const GAME_EN: GameStrings = GameStrings {
     btn_copy_image: "📋 Copy Image",
     btn_save_png: "⬇ Save PNG",
     btn_close: "Close",
+    btn_hide_cover: "Hide cover",
+    btn_show_cover: "Show cover",
+    btn_expand_all: "Expand all",
+    btn_collapse_all: "Collapse all",
+    btn_save_icons: "Save icons…",
+    btn_export_images: "Export all images…",
+    lbl_system_entries: "System Metadata Entries",
 };
 
 const GAME_ZH_HANS: GameStrings = GameStrings {
@@ -1566,6 +1580,13 @@ const GAME_ZH_HANS: GameStrings = GameStrings {
     btn_copy_image: "📋 复制图片",
     btn_save_png: "⬇ 保存 PNG",
     btn_close: "关闭",
+    btn_hide_cover: "收起封面",
+    btn_show_cover: "展开封面",
+    btn_expand_all: "全部展开",
+    btn_collapse_all: "全部折叠",
+    btn_save_icons: "导出奖杯图标…",
+    btn_export_images: "导出全部图片…",
+    lbl_system_entries: "系统内部条目",
 };
 
 const GAME_ZH_HANT: GameStrings = GameStrings {
@@ -1593,6 +1614,13 @@ const GAME_ZH_HANT: GameStrings = GameStrings {
     btn_copy_image: "📋 複製圖片",
     btn_save_png: "⬇ 儲存 PNG",
     btn_close: "關閉",
+    btn_hide_cover: "收合封面",
+    btn_show_cover: "展開封面",
+    btn_expand_all: "全部展開",
+    btn_collapse_all: "全部折疊",
+    btn_save_icons: "匯出獎盃圖示…",
+    btn_export_images: "匯出全部圖片…",
+    lbl_system_entries: "系統內部項目",
 };
 
 const GAME_JA: GameStrings = GameStrings {
@@ -1620,6 +1648,13 @@ const GAME_JA: GameStrings = GameStrings {
     btn_copy_image: "📋 画像をコピー",
     btn_save_png: "⬇ PNG を保存",
     btn_close: "閉じる",
+    btn_hide_cover: "カバーを隠す",
+    btn_show_cover: "カバーを表示",
+    btn_expand_all: "すべて展開",
+    btn_collapse_all: "すべて折りたたむ",
+    btn_save_icons: "アイコンを保存…",
+    btn_export_images: "すべての画像を保存…",
+    lbl_system_entries: "システム内部項目",
 };
 
 const GAME_KO: GameStrings = GameStrings {
@@ -1647,6 +1682,13 @@ const GAME_KO: GameStrings = GameStrings {
     btn_copy_image: "📋 이미지 복사",
     btn_save_png: "⬇ PNG 저장",
     btn_close: "닫기",
+    btn_hide_cover: "커버 숨기기",
+    btn_show_cover: "커버 표시",
+    btn_expand_all: "모두 펼치기",
+    btn_collapse_all: "모두 접기",
+    btn_save_icons: "아이콘 저장…",
+    btn_export_images: "모든 이미지 저장…",
+    lbl_system_entries: "시스템 내부 항목",
 };
 
 const GAME_DE: GameStrings = GameStrings {
@@ -1674,6 +1716,13 @@ const GAME_DE: GameStrings = GameStrings {
     btn_copy_image: "📋 Bild kopieren",
     btn_save_png: "⬇ PNG speichern",
     btn_close: "Schließen",
+    btn_hide_cover: "Cover ausblenden",
+    btn_show_cover: "Cover einblenden",
+    btn_expand_all: "Alle ausklappen",
+    btn_collapse_all: "Alle einklappen",
+    btn_save_icons: "Icons speichern…",
+    btn_export_images: "Alle Bilder speichern…",
+    lbl_system_entries: "Systemeinträge",
 };
 
 const GAME_ES: GameStrings = GameStrings {
@@ -1701,6 +1750,13 @@ const GAME_ES: GameStrings = GameStrings {
     btn_copy_image: "📋 Copiar imagen",
     btn_save_png: "⬇ Guardar PNG",
     btn_close: "Cerrar",
+    btn_hide_cover: "Ocultar portada",
+    btn_show_cover: "Mostrar portada",
+    btn_expand_all: "Expandir todo",
+    btn_collapse_all: "Contraer todo",
+    btn_save_icons: "Guardar iconos…",
+    btn_export_images: "Exportar imágenes…",
+    lbl_system_entries: "Entradas del sistema",
 };
 
 const GAME_FR: GameStrings = GameStrings {
@@ -1728,6 +1784,13 @@ const GAME_FR: GameStrings = GameStrings {
     btn_copy_image: "📋 Copier l'image",
     btn_save_png: "⬇ Enregistrer PNG",
     btn_close: "Fermer",
+    btn_hide_cover: "Masquer la jaquette",
+    btn_show_cover: "Afficher la jaquette",
+    btn_expand_all: "Tout déplier",
+    btn_collapse_all: "Tout replier",
+    btn_save_icons: "Enregistrer les icônes…",
+    btn_export_images: "Exporter les images…",
+    lbl_system_entries: "Entrées système",
 };
 
 const GAME_PT: GameStrings = GameStrings {
@@ -1755,6 +1818,13 @@ const GAME_PT: GameStrings = GameStrings {
     btn_copy_image: "📋 Copiar imagem",
     btn_save_png: "⬇ Salvar PNG",
     btn_close: "Fechar",
+    btn_hide_cover: "Ocultar capa",
+    btn_show_cover: "Mostrar capa",
+    btn_expand_all: "Expandir tudo",
+    btn_collapse_all: "Recolher tudo",
+    btn_save_icons: "Salvar ícones…",
+    btn_export_images: "Exportar imagens…",
+    lbl_system_entries: "Entradas do sistema",
 };
 
 const GAME_RU: GameStrings = GameStrings {
@@ -1782,6 +1852,13 @@ const GAME_RU: GameStrings = GameStrings {
     btn_copy_image: "📋 Копировать",
     btn_save_png: "⬇ Сохранить PNG",
     btn_close: "Закрыть",
+    btn_hide_cover: "Скрыть обложку",
+    btn_show_cover: "Показать обложку",
+    btn_expand_all: "Развернуть всё",
+    btn_collapse_all: "Свернуть всё",
+    btn_save_icons: "Сохранить иконки…",
+    btn_export_images: "Экспорт изображений…",
+    lbl_system_entries: "Системные записи",
 };
 
 const GAME_AR: GameStrings = GameStrings {
@@ -1809,6 +1886,13 @@ const GAME_AR: GameStrings = GameStrings {
     btn_copy_image: "📋 نسخ الصورة",
     btn_save_png: "⬇ حفظ PNG",
     btn_close: "إغلاق",
+    btn_hide_cover: "إخفاء الغلاف",
+    btn_show_cover: "إظهار الغلاف",
+    btn_expand_all: "توسيع الكل",
+    btn_collapse_all: "طي الكل",
+    btn_save_icons: "حفظ الأيقونات…",
+    btn_export_images: "تصدير كل الصور…",
+    lbl_system_entries: "عناصر النظام",
 };
 
 const GAME_IT: GameStrings = GameStrings {
@@ -1836,6 +1920,13 @@ const GAME_IT: GameStrings = GameStrings {
     btn_copy_image: "📋 Copia immagine",
     btn_save_png: "⬇ Salva PNG",
     btn_close: "Chiudi",
+    btn_hide_cover: "Nascondi copertina",
+    btn_show_cover: "Mostra copertina",
+    btn_expand_all: "Espandi tutto",
+    btn_collapse_all: "Comprimi tutto",
+    btn_save_icons: "Salva icone…",
+    btn_export_images: "Esporta immagini…",
+    lbl_system_entries: "Voci di sistema",
 };
 
 const GAME_TR: GameStrings = GameStrings {
@@ -1863,6 +1954,13 @@ const GAME_TR: GameStrings = GameStrings {
     btn_copy_image: "📋 Görseli Kopyala",
     btn_save_png: "⬇ PNG Kaydet",
     btn_close: "Kapat",
+    btn_hide_cover: "Kapağı gizle",
+    btn_show_cover: "Kapağı göster",
+    btn_expand_all: "Tümünü aç",
+    btn_collapse_all: "Tümünü daralt",
+    btn_save_icons: "Simgeleri kaydet…",
+    btn_export_images: "Tüm görselleri kaydet…",
+    lbl_system_entries: "Sistem öğeleri",
 };
 
 const GAME_VI: GameStrings = GameStrings {
@@ -1890,4 +1988,11 @@ const GAME_VI: GameStrings = GameStrings {
     btn_copy_image: "📋 Sao chép ảnh",
     btn_save_png: "⬇ Lưu PNG",
     btn_close: "Đóng",
+    btn_hide_cover: "Ẩn ảnh bìa",
+    btn_show_cover: "Hiện ảnh bìa",
+    btn_expand_all: "Mở rộng tất cả",
+    btn_collapse_all: "Thu gọn tất cả",
+    btn_save_icons: "Lưu biểu tượng…",
+    btn_export_images: "Xuất tất cả ảnh…",
+    lbl_system_entries: "Mục hệ thống",
 };

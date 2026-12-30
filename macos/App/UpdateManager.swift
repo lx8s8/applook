@@ -43,7 +43,7 @@ final class UpdateManager: NSObject, URLSessionDownloadDelegate {
 
     /// 当前安装版本号（读取 Info.plist `CFBundleShortVersionString`）
     var currentVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.4.0"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.4.1"
     }
 
     var skippedTag: String? {

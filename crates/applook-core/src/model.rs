@@ -355,15 +355,28 @@ pub struct GameEntryInfo {
     pub size_human: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub codec: Option<String>,
+    /// 容器内部条目 ID（例如 PS4/PS5 CNT Entry ID: 0x1200）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry_id: Option<u32>,
+    /// 条目在包体内的绝对字节偏移（供随机寻址预览与单文件提取）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<u64>,
+    /// 是否属于容器内部系统元数据条目（Files Tab 可默认折叠归类）
+    #[serde(default)]
+    pub is_system: bool,
 }
 
-/// 游戏包内嵌媒体图片（icon0 / pic0 / pic1 等，供 Images Tab 画廊展示）
+/// 游戏包内嵌媒体图片（icon0 / pic0 / pic1 / pic2 等，供 Images Tab 画廊展示）
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct GameMediaImage {
     pub name: String,
     pub width: u32,
     pub height: u32,
     pub png_base64: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size_human: Option<String>,
 }
 
 /// PlayStation 奖杯条目（来自 trophy00.ucp 或 trophy00.trp）
@@ -378,6 +391,10 @@ pub struct TrophyItem {
     pub hidden: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon_base64: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_name: Option<String>,
 }
 
 /// PlayStation 奖杯集合汇总
@@ -392,6 +409,16 @@ pub struct TrophySummary {
     pub gold: usize,
     pub silver: usize,
     pub bronze: usize,
+    #[serde(default)]
+    pub icon_count: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_icon_base64: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_language: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub languages: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<KeyValue>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<TrophyItem>,
 }

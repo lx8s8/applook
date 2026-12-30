@@ -4,12 +4,17 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Runtime.InteropServices;
+using System.Runtime.Serialization.Json;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Xml.Linq;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Win32;
 
@@ -330,23 +335,200 @@ namespace AppLook.App
             try
             {
                 var msg = e.TryGetWebMessageAsString();
-                if (!string.Equals(msg, "applook:drop", StringComparison.Ordinal))
-                    return;
-
-                var dropped = new List<string>();
-                if (e.AdditionalObjects != null)
+                if (string.Equals(msg, "applook:drop", StringComparison.Ordinal))
                 {
-                    foreach (var obj in e.AdditionalObjects)
+                    var dropped = new List<string>();
+                    if (e.AdditionalObjects != null)
                     {
-                        if (obj is CoreWebView2File f && !string.IsNullOrWhiteSpace(f.Path))
-                            dropped.Add(f.Path);
+                        foreach (var obj in e.AdditionalObjects)
+                        {
+                            if (obj is CoreWebView2File f && !string.IsNullOrWhiteSpace(f.Path))
+                                dropped.Add(f.Path);
+                        }
                     }
+
+                    if (dropped.Count > 0)
+                        Dispatcher.BeginInvoke(new Action(() => HandleDroppedPaths(dropped)));
+                    return;
                 }
 
-                if (dropped.Count > 0)
-                    Dispatcher.BeginInvoke(new Action(() => HandleDroppedPaths(dropped)));
+                if (!string.IsNullOrWhiteSpace(msg) && msg.StartsWith("{", StringComparison.Ordinal))
+                {
+                    var raw = Encoding.UTF8.GetBytes(msg);
+                    using var reader = JsonReaderWriterFactory.CreateJsonReader(
+                        raw, 0, raw.Length, Encoding.UTF8, System.Xml.XmlDictionaryReaderQuotas.Max, null);
+                    var root = XElement.Load(reader);
+                    var type = root.Element("type")?.Value;
+
+                    if (type == "applook:card")
+                    {
+                        var action = root.Element("action")?.Value;
+                        var filename = root.Element("filename")?.Value ?? "applook-image.png";
+                        var b64 = root.Element("base64")?.Value;
+                        if (!string.IsNullOrWhiteSpace(b64))
+                        {
+                            var bytes = Convert.FromBase64String(b64);
+                            Dispatcher.BeginInvoke(new Action(() =>
+                            {
+                                if (action == "save")
+                                {
+                                    SaveExportBytes(bytes, filename, "PNG Image|*.png|All Files|*.*");
+                                }
+                                else if (action == "copy")
+                                {
+                                    try
+                                    {
+                                        using var ms = new MemoryStream(bytes);
+                                        var bmp = new BitmapImage();
+                                        bmp.BeginInit();
+                                        bmp.StreamSource = ms;
+                                        bmp.CacheOption = BitmapCacheOption.OnLoad;
+                                        bmp.EndInit();
+                                        bmp.Freeze();
+                                        Clipboard.SetImage(bmp);
+                                        StatusText.Text = "✓ Copied image to clipboard";
+                                    }
+                                    catch { }
+                                }
+                            }));
+                        }
+                    }
+                    else if (type == "applook:export_trophy_icons" && !string.IsNullOrWhiteSpace(_currentFilePath))
+                    {
+                        var filePath = _currentFilePath;
+                        Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            var folder = PickExportFolder("Choose folder to save trophy icons");
+                            if (string.IsNullOrWhiteSpace(folder)) return;
+                            Task.Run(() =>
+                            {
+                                int n = CoreBridge.ExportTrophyIcons(filePath, folder);
+                                Dispatcher.Invoke(() =>
+                                {
+                                    StatusText.Text = n > 0
+                                        ? $"✓ Exported {n} trophy icons → {folder}"
+                                        : "No trophy icons exported";
+                                });
+                            });
+                        }));
+                    }
+                    else if (type == "applook:export_images" && !string.IsNullOrWhiteSpace(_currentFilePath))
+                    {
+                        var filePath = _currentFilePath;
+                        Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            var folder = PickExportFolder("Choose folder to export images");
+                            if (string.IsNullOrWhiteSpace(folder)) return;
+                            Task.Run(() =>
+                            {
+                                var json = CoreBridge.InspectJson(filePath);
+                                int count = 0;
+                                if (!string.IsNullOrWhiteSpace(json))
+                                {
+                                    try
+                                    {
+                                        var jb = Encoding.UTF8.GetBytes(json);
+                                        using var jr = JsonReaderWriterFactory.CreateJsonReader(
+                                            jb, 0, jb.Length, Encoding.UTF8, System.Xml.XmlDictionaryReaderQuotas.Max, null);
+                                        var doc = XElement.Load(jr);
+                                        var imgs = doc.Element("game")?.Element("media_images");
+                                        if (imgs != null)
+                                        {
+                                            Directory.CreateDirectory(folder);
+                                            foreach (var it in imgs.Elements("item"))
+                                            {
+                                                var nm = Path.GetFileName(it.Element("name")?.Value ?? $"image_{count}.png");
+                                                var b64 = it.Element("png_base64")?.Value;
+                                                if (!string.IsNullOrWhiteSpace(b64))
+                                                {
+                                                    File.WriteAllBytes(Path.Combine(folder, nm), Convert.FromBase64String(b64));
+                                                    count++;
+                                                }
+                                            }
+                                        }
+                                    }
+                                    catch { }
+                                }
+                                Dispatcher.Invoke(() =>
+                                {
+                                    StatusText.Text = count > 0
+                                        ? $"✓ Exported {count} images → {folder}"
+                                        : "No images exported";
+                                });
+                            });
+                        }));
+                    }
+                }
             }
             catch { }
+        }
+
+        private string PickExportFolder(string title)
+        {
+            IAppFileOpenDialog dlg = null;
+            IAppShellItem item = null;
+            try
+            {
+                dlg = (IAppFileOpenDialog)new AppFileOpenDialogClass();
+                dlg.GetOptions(out uint opts);
+                dlg.SetOptions(opts | 0x00000020u | 0x00000040u | 0x00000800u);
+                if (!string.IsNullOrWhiteSpace(title)) dlg.SetTitle(title);
+                if (dlg.Show(new WindowInteropHelper(this).Handle) != 0) return null;
+                dlg.GetResult(out item);
+                if (item == null) return null;
+                item.GetDisplayName(0x80058000u, out IntPtr psz);
+                if (psz == IntPtr.Zero) return null;
+                try { return Marshal.PtrToStringUni(psz); }
+                finally { Marshal.FreeCoTaskMem(psz); }
+            }
+            catch { return null; }
+            finally
+            {
+                if (item != null) Marshal.ReleaseComObject(item);
+                if (dlg != null) Marshal.ReleaseComObject(dlg);
+            }
+        }
+
+        [ComImport, Guid("DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7")]
+        private class AppFileOpenDialogClass { }
+
+        [ComImport, Guid("42f85136-db7e-439c-85f1-e4075d135fc8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IAppFileOpenDialog
+        {
+            [PreserveSig] int Show(IntPtr parent);
+            void SetFileTypes(uint cFileTypes, IntPtr rgFilterSpec);
+            void SetFileTypeIndex(uint iFileType);
+            void GetFileTypeIndex(out uint piFileType);
+            void Advise(IntPtr pfde, out uint pdwCookie);
+            void Unadvise(uint dwCookie);
+            void SetOptions(uint fos);
+            void GetOptions(out uint pfos);
+            void SetDefaultFolder(IAppShellItem psi);
+            void SetFolder(IAppShellItem psi);
+            void GetFolder(out IAppShellItem ppsi);
+            void GetCurrentSelection(out IAppShellItem ppsi);
+            void SetFileName([MarshalAs(UnmanagedType.LPWStr)] string pszName);
+            void GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string pszName);
+            void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string pszTitle);
+            void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string pszText);
+            void SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string pszLabel);
+            void GetResult(out IAppShellItem ppsi);
+            void AddPlace(IAppShellItem psi, int alignment);
+            void SetDefaultExtension([MarshalAs(UnmanagedType.LPWStr)] string pszDefaultExtension);
+            void Close(int hr);
+            void SetClientGuid(ref Guid guid);
+            void ClearClientData();
+            void SetFilter(IntPtr pFilter);
+        }
+
+        [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IAppShellItem
+        {
+            void BindToHandler(IntPtr pbc, ref Guid bhid, ref Guid riid, out IntPtr ppv);
+            void GetParent(out IAppShellItem ppsi);
+            void GetDisplayName(uint sigdnName, out IntPtr ppszName);
+            void GetAttributes(uint sfgaoMask, out uint psfgaoAttribs);
+            void Compare(IAppShellItem psi, uint hint, out int piOrder);
         }
 
         private void LoadHtmlIntoWebView(string html)
@@ -757,7 +939,7 @@ body {{ font-family:'Segoe UI','Microsoft YaHei UI',sans-serif; padding:28px; ba
             const string repoUrl = "https://github.com/lx8s8/applook";
             var s = L10n.Current;
             var verObj = typeof(MainWindow).Assembly.GetName().Version;
-            var ver = verObj != null ? $"{verObj.Major}.{verObj.Minor}.{verObj.Build}" : "0.4.0";
+            var ver = verObj != null ? $"{verObj.Major}.{verObj.Minor}.{verObj.Build}" : "0.4.1";
 
             var bg = ThemeHelper.BrushFromHex(_isDark ? "#1C1D21" : "#F4F5F7");
             var cardBg = ThemeHelper.BrushFromHex(_isDark ? "#26282E" : "#FFFFFF");

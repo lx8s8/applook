@@ -175,6 +175,7 @@ fn inspect_stfs<R: Read + Seek>(reader: &mut R, path: &Path, info: &mut PackageI
             size: png.len() as u64,
             size_human: format_bytes(png.len() as u64),
             codec: Some("PNG".to_string()),
+            ..Default::default()
         });
         if let Some(m) = encode_media_image("thumbnail.png", &png, 512) {
             game.media_images.push(m);

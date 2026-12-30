@@ -98,6 +98,20 @@ char *applook_apply_batch_rename_json(
 char *applook_revert_rename_log_json(const char *log_path_utf8, int32_t dry_run);
 
 /**
+ * 提取 PS4/PS5 PKG 内指定条目的原始字节（需调用 applook_free_bytes 释放）
+ */
+uint8_t *applook_extract_game_entry(
+    const char *path_utf8,
+    const char *entry_path_utf8,
+    size_t *out_len
+);
+
+/**
+ * 批量导出 PS4/PS5 PKG 内置高清奖杯图标至目标目录，返回导出文件数量（失败返回 -1）
+ */
+int32_t applook_export_trophy_icons(const char *path_utf8, const char *out_dir_utf8);
+
+/**
  * 释放由 applook_inspect_json / applook_render_html 返回的字符串
  */
 void applook_free_string(char *ptr);

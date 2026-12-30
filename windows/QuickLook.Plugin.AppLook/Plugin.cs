@@ -87,7 +87,7 @@ namespace QuickLook.Plugin.AppLook
                 && !path.EndsWith(".xcarchive", StringComparison.OrdinalIgnoreCase)
                 && !path.EndsWith(".appex", StringComparison.OrdinalIgnoreCase);
             var isGameExt = isGameDir || ext is ".pkg" or ".nsp" or ".xci" or ".exfat" or ".ffpfsc" or ".iso" or ".xex" or "";
-            context.PreferredSize = isGameExt ? new Size(860, 560) : new Size(820, 600);
+            context.PreferredSize = isGameExt ? new Size(980, 660) : new Size(820, 600);
         }
 
         public void View(string path, ContextObject context)
@@ -101,6 +101,13 @@ namespace QuickLook.Plugin.AppLook
                 try
                 {
                     var info = NativeBridge.Inspect(path);
+                    if (info != null)
+                    {
+                        if (string.IsNullOrWhiteSpace(info.FilePath))
+                            info.FilePath = path;
+                        if (info.Game != null)
+                            PsPkgHelper.EnrichIfNeeded(path, info);
+                    }
                     _panel.Dispatcher.Invoke(() =>
                     {
                         if (info != null)

@@ -323,6 +323,61 @@ pub unsafe extern "C" fn applook_revert_rename_log_json(
     }
 }
 
+/// 提取 PS4/PS5 PKG 内指定条目的原始字节（供按需原图导出与文件预览；需调用 `applook_free_bytes` 释放）
+///
+/// # Safety
+/// 调用方须保证 `path_utf8` 与 `entry_path_utf8` 为有效 C 字符串，且非空 `out_len` 指向可写内存
+#[no_mangle]
+pub unsafe extern "C" fn applook_extract_game_entry(
+    path_utf8: *const c_char,
+    entry_path_utf8: *const c_char,
+    out_len: *mut usize,
+) -> *mut u8 {
+    if !out_len.is_null() {
+        *out_len = 0;
+    }
+    let (Some(path), Some(entry)) = (cstr_to_str(path_utf8), cstr_to_str(entry_path_utf8)) else {
+        return ptr::null_mut();
+    };
+    let result = std::panic::catch_unwind(|| {
+        crate::formats::game_ps::extract_ps_pkg_entry_bytes(Path::new(path), entry)
+    });
+    match result {
+        Ok(Some(mut bytes)) if !bytes.is_empty() => {
+            bytes.shrink_to_fit();
+            let len = bytes.len();
+            let ptr = bytes.as_mut_ptr();
+            std::mem::forget(bytes);
+            if !out_len.is_null() {
+                *out_len = len;
+            }
+            ptr
+        }
+        _ => ptr::null_mut(),
+    }
+}
+
+/// 批量导出 PS4/PS5 PKG 内的原始高清奖杯图标至目标目录，返回导出数量（失败返回 -1）
+///
+/// # Safety
+/// 调用方须保证 `path_utf8` 与 `out_dir_utf8` 为有效 C 字符串
+#[no_mangle]
+pub unsafe extern "C" fn applook_export_trophy_icons(
+    path_utf8: *const c_char,
+    out_dir_utf8: *const c_char,
+) -> i32 {
+    let (Some(path), Some(out_dir)) = (cstr_to_str(path_utf8), cstr_to_str(out_dir_utf8)) else {
+        return -1;
+    };
+    let result = std::panic::catch_unwind(|| {
+        crate::formats::game_ps::export_ps_pkg_trophy_icons(Path::new(path), Path::new(out_dir))
+    });
+    match result {
+        Ok(Ok(count)) => count as i32,
+        _ => -1,
+    }
+}
+
 /// 释放由 C API 返回的 UTF-8 字符串
 ///
 /// # Safety

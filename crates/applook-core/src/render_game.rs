@@ -1,10 +1,12 @@
 //! 主机游戏包专属高颜值 HTML 预览渲染器（深度参考 Loopayeh/pkg-viewer 布局）
-//! - 宽屏双栏（左氛围封面卡 + 右侧多 Tab 工作台），窄屏自适应上下折叠
-//! - 内置 5 个离线交互标签页：Info（概览）/ Files（文件清单）/ Images（内嵌图集）/ Trophies（奖杯列表）/ Details（全量原始参数）
+//! - 宽屏双栏（左封面卡 + 右侧多 Tab 工作台，支持一键折叠封面、浅深色左右完全统一）
+//! - 内置 5 个离线交互标签页：Info（概览）/ Files（可折叠目录树 + 体积占比 + 图片直览）/ Images（全图画廊 + 批量导出）/ Trophies（分组折叠 + 右侧高清图标预览 + 导出）/ Details（前缀自动折叠分组）
 //! - 内置纯离线 Canvas 分享规格卡 PNG 导出（1200x630 玻璃拟态）与摘要/规范文件名一键复制
 
+use std::collections::{BTreeMap, HashMap};
+
 use crate::i18n::Lang;
-use crate::model::{GamePackageInfo, PackageInfo};
+use crate::model::{format_bytes, GameEntryInfo, GamePackageInfo, KeyValue, PackageInfo, TrophyItem};
 
 /// 当 `info.game` 存在时，渲染主机游戏包专属完整 HTML 页面（完整支持 14 国语言）
 pub fn render_game_html(
@@ -15,7 +17,7 @@ pub fn render_game_html(
 ) -> String {
     let t = lang.strings();
     let g = lang.game_strings();
-    let mut html = String::with_capacity(48 * 1024);
+    let mut html = String::with_capacity(64 * 1024);
 
     let title = info
         .app_name
@@ -50,19 +52,19 @@ pub fn render_game_html(
     html.push_str("</style></head><body>");
 
     // 主容器
-    html.push_str("<div class=\"gp-shell\">");
+    html.push_str("<div class=\"gp-shell\" id=\"gp-shell\">");
 
-    // ==================== 左侧：氛围封面卡 ====================
+    // ==================== 左侧：与主题统一的封面栏 ====================
     html.push_str("<aside class=\"gp-cover-pane ");
     html.push_str(platform_cls);
-    html.push_str("\">");
+    html.push_str("\" id=\"gp-cover-pane\">");
     if let Some(bg) = &game.background_png_base64 {
-        html.push_str("<div class=\"gp-ambient-bg\" style=\"background-image:url('data:image/png;base64,");
-        html.push_str(bg);
+        html.push_str("<div class=\"gp-ambient-bg\" style=\"background-image:url('");
+        html.push_str(&data_uri_for_b64(bg));
         html.push_str("')\"></div>");
     } else if let Some(ic) = &info.icon_png_base64 {
-        html.push_str("<div class=\"gp-ambient-bg\" style=\"background-image:url('data:image/png;base64,");
-        html.push_str(ic);
+        html.push_str("<div class=\"gp-ambient-bg\" style=\"background-image:url('");
+        html.push_str(&data_uri_for_b64(ic));
         html.push_str("')\"></div>");
     } else {
         html.push_str("<div class=\"gp-ambient-fallback\"></div>");
@@ -128,7 +130,16 @@ pub fn render_game_html(
     let has_trophies = game.trophies.as_ref().is_some_and(|tr| tr.total > 0);
     let has_details = !game.raw_params.is_empty();
 
-    // Tab 导航栏
+    // 媒体图按小写文件名建索引，方便 Files 列表直接点击预览图片
+    let mut media_index: HashMap<String, usize> = HashMap::new();
+    for (idx, m) in game.media_images.iter().enumerate() {
+        media_index.insert(m.name.to_ascii_lowercase(), idx);
+        if let Some(base) = m.name.rsplit('/').next() {
+            media_index.entry(base.to_ascii_lowercase()).or_insert(idx);
+        }
+    }
+
+    // Tab 导航栏（右侧附带折叠封面开关）
     html.push_str("<nav class=\"gp-tabbar\" role=\"tablist\">");
     push_tab_btn(&mut html, "info", g.tab_info, None, true);
     if has_files {
@@ -144,12 +155,17 @@ pub fn render_game_html(
     if has_details {
         push_tab_btn(&mut html, "details", g.tab_details, Some(game.raw_params.len()), false);
     }
-    html.push_str("</nav>");
+    html.push_str("<button type=\"button\" class=\"gp-btn gp-btn-sm gp-cover-toggle\" id=\"gp-toggle-cover\" data-hide=\"");
+    html.push_str(&escape_html(g.btn_hide_cover));
+    html.push_str("\" data-show=\"");
+    html.push_str(&escape_html(g.btn_show_cover));
+    html.push_str("\">");
+    html.push_str(&escape_html(g.btn_hide_cover));
+    html.push_str("</button></nav>");
 
     // ---------- Tab 1: Info ----------
     html.push_str("<div class=\"gp-tabpanel active\" data-panel=\"info\">");
 
-    // 警告条
     if !info.warnings.is_empty() {
         html.push_str("<div class=\"gp-alert\">");
         for w in &info.warnings {
@@ -160,7 +176,6 @@ pub fn render_game_html(
         html.push_str("</div>");
     }
 
-    // Content ID / Primary ID 独立高亮栏（参考 pkg-viewer 顶部条）
     let primary_id_label = if game.content_id.is_some() {
         "CONTENT ID"
     } else if game.title_id.is_some() {
@@ -188,7 +203,6 @@ pub fn render_game_html(
         html.push_str("</button></div>");
     }
 
-    // 2 列核心规格网格（参考 pkg-viewer）
     html.push_str("<div class=\"gp-spec-grid\">");
     if let Some(tid) = &game.title_id {
         push_spec(&mut html, "TITLE ID", tid);
@@ -242,7 +256,6 @@ pub fn render_game_html(
     }
     html.push_str("</div>");
 
-    // 彩色状态胶囊行（平台 / 区服 / 体积 / 类型 / OFC-FPKG）
     html.push_str("<div class=\"gp-badge-row\">");
     if let Some(container) = &game.container {
         push_span(&mut html, "gp-chip gp-chip-platform", container);
@@ -280,7 +293,6 @@ pub fn render_game_html(
     }
     html.push_str("</div>");
 
-    // 包体积构成条
     if !info.size_breakdown.is_empty() {
         html.push_str("<div class=\"gp-breakdown\">");
         html.push_str("<div class=\"gp-sec-head\"><span>");
@@ -314,7 +326,6 @@ pub fn render_game_html(
         html.push_str("</div></div>");
     }
 
-    // 规范重命名预览与快捷动作栏（复制摘要 / 导出分享卡片 PNG / 复制规范名）
     let plain_summary = build_plain_spec_summary(info, game);
     html.push_str("<div class=\"gp-actions\">");
     html.push_str("<button type=\"button\" class=\"gp-btn\" data-copy=\"");
@@ -348,47 +359,92 @@ pub fn render_game_html(
 
     html.push_str("</div>"); // end Info panel
 
-    // ---------- Tab 2: Files ----------
+    // ---------- Tab 2: Files（按目录/系统条目分组折叠 + ID 列 + 体积占比条 + 图片点击直览）----------
     if has_files {
         html.push_str("<div class=\"gp-tabpanel\" data-panel=\"files\">");
         html.push_str("<div class=\"gp-filter-bar\">");
         html.push_str("<input type=\"search\" class=\"gp-search\" data-scope=\"files\" placeholder=\"");
         html.push_str(g.ph_filter_files);
         html.push_str("\"/>");
-        html.push_str("<span class=\"gp-filter-cnt\" data-cnt=\"files\"></span></div>");
-        html.push_str("<div class=\"gp-table-wrap\"><table class=\"gp-table\" data-list=\"files\"><thead><tr><th>");
-        html.push_str(g.col_path);
-        html.push_str("</th><th>");
-        html.push_str(g.col_type);
-        html.push_str("</th><th class=\"num\">");
-        html.push_str(g.col_size);
-        html.push_str("</th></tr></thead><tbody>");
+        html.push_str("<span class=\"gp-filter-cnt\" data-cnt=\"files\"></span>");
+        html.push_str("<button type=\"button\" class=\"gp-btn gp-btn-sm\" data-fold-scope=\"files\" data-fold=\"open\">");
+        html.push_str(&escape_html(g.btn_expand_all));
+        html.push_str("</button><button type=\"button\" class=\"gp-btn gp-btn-sm\" data-fold-scope=\"files\" data-fold=\"close\">");
+        html.push_str(&escape_html(g.btn_collapse_all));
+        html.push_str("</button></div>");
+
+        let has_entry_ids = game.files.iter().any(|f| f.entry_id.is_some());
+        let max_file_size = game.files.iter().map(|f| f.size).max().unwrap_or(1).max(1);
+
+        let mut dir_groups: BTreeMap<String, Vec<&GameEntryInfo>> = BTreeMap::new();
+        let mut sys_entries: Vec<&GameEntryInfo> = Vec::new();
         for f in game.files.iter().take(500) {
-            html.push_str("<tr><td><code>");
-            html.push_str(&escape_html(&f.path));
-            html.push_str("</code></td><td>");
-            if let Some(c) = &f.codec {
-                html.push_str("<span class=\"gp-codec\">");
-                html.push_str(&escape_html(c));
-                html.push_str("</span>");
+            if f.is_system {
+                sys_entries.push(f);
             } else {
-                html.push_str("<span class=\"gp-muted\">-</span>");
+                let grp = match f.path.rsplit_once('/') {
+                    Some((dir, _)) if !dir.is_empty() => format!("{dir}/"),
+                    _ => "/".to_string(),
+                };
+                dir_groups.entry(grp).or_default().push(f);
             }
-            html.push_str("</td><td class=\"num\">");
-            html.push_str(&escape_html(&f.size_human));
-            html.push_str("</td></tr>");
         }
-        html.push_str("</tbody></table></div></div>");
+
+        html.push_str("<div class=\"gp-groups-scroll\" data-group-scope=\"files\">");
+        for (grp_name, items) in dir_groups {
+            let grp_bytes: u64 = items.iter().map(|x| x.size).sum();
+            render_file_group(
+                &mut html,
+                &grp_name,
+                &items,
+                grp_bytes,
+                true,
+                has_entry_ids,
+                max_file_size,
+                &media_index,
+                g.col_path,
+                g.col_type,
+                g.col_size,
+            );
+        }
+        if !sys_entries.is_empty() {
+            let sys_bytes: u64 = sys_entries.iter().map(|x| x.size).sum();
+            render_file_group(
+                &mut html,
+                g.lbl_system_entries,
+                &sys_entries,
+                sys_bytes,
+                false,
+                has_entry_ids,
+                max_file_size,
+                &media_index,
+                g.col_path,
+                g.col_type,
+                g.col_size,
+            );
+        }
+        html.push_str("</div></div>");
     }
 
-    // ---------- Tab 3: Images ----------
+    // ---------- Tab 3: Images（高清大图预览 + 尺寸/体积标注 + 批量导出）----------
     if has_images {
+        let total_img_bytes: u64 = game.media_images.iter().filter_map(|m| m.size).sum();
         html.push_str("<div class=\"gp-tabpanel\" data-panel=\"images\">");
+        html.push_str("<div class=\"gp-toolbar-row\"><div class=\"gp-muted\">");
+        html.push_str(&format!("{} {}", game.media_images.len(), g.tab_images));
+        if total_img_bytes > 0 {
+            html.push_str(&format!(" · {}", format_bytes(total_img_bytes)));
+        }
+        html.push_str("</div><button type=\"button\" class=\"gp-btn gp-btn-sm\" id=\"gp-export-all-imgs\">⬇ ");
+        html.push_str(&escape_html(g.btn_export_images));
+        html.push_str("</button></div>");
         html.push_str("<div class=\"gp-img-grid\">");
-        for img in &game.media_images {
-            html.push_str("<figure class=\"gp-img-card\">");
-            html.push_str("<img src=\"data:image/png;base64,");
-            html.push_str(&img.png_base64);
+        for (idx, img) in game.media_images.iter().enumerate() {
+            html.push_str("<figure class=\"gp-img-card\" data-img-idx=\"");
+            html.push_str(&idx.to_string());
+            html.push_str("\">");
+            html.push_str("<img src=\"");
+            html.push_str(&data_uri_for_b64(&img.png_base64));
             html.push_str("\" alt=\"");
             html.push_str(&escape_html(&img.name));
             html.push_str("\" class=\"gp-gallery-img\"/>");
@@ -396,41 +452,61 @@ pub fn render_game_html(
             html.push_str(&escape_html(&img.name));
             html.push_str("</code><span>");
             html.push_str(&format!("{} × {}", img.width, img.height));
+            if let Some(sh) = &img.size_human {
+                html.push_str(" · ");
+                html.push_str(&escape_html(sh));
+            }
             html.push_str("</span></figcaption></figure>");
         }
         html.push_str("</div></div>");
     }
 
-    // ---------- Tab 4: Trophies ----------
+    // ---------- Tab 4: Trophies（双栏：左侧可分组折叠列表 + 右侧高清封面/选中奖杯大图 + 图标导出）----------
     if let Some(tr) = game.trophies.as_ref().filter(|x| x.total > 0) {
         html.push_str("<div class=\"gp-tabpanel\" data-panel=\"trophies\">");
         html.push_str("<div class=\"gp-trophy-bar\">");
         html.push_str("<div class=\"gp-trophy-meta\">");
-        html.push_str(&format!(
-            "<b>{} {}</b>",
-            tr.total,
-            g.unit_trophies
-        ));
+        html.push_str(&format!("<b>{} {}</b>", tr.total, g.unit_trophies));
         if let Some(fmt) = &tr.format {
             html.push_str(&format!(" <span class=\"gp-codec\">{}</span>", escape_html(fmt)));
         }
         if let Some(np) = &tr.np_comm_id {
             html.push_str(&format!(" <code>{}</code>", escape_html(np)));
         }
-        html.push_str("</div><div class=\"gp-trophy-grades\">");
+        if tr.icon_count > 0 {
+            html.push_str(&format!(
+                " <span class=\"gp-muted\">icons {}/{}</span>",
+                tr.icon_count, tr.total
+            ));
+        }
+        html.push_str("</div><div class=\"gp-trophy-right-tools\"><div class=\"gp-trophy-grades\">");
         if tr.platinum > 0 {
-            html.push_str(&format!("<span class=\"tg-plat\">🏆 {}</span>", tr.platinum));
+            html.push_str(&format!(
+                "<button type=\"button\" class=\"gp-grade-pill tg-plat\" data-grade-filter=\"Platinum\">🏆 {}</button>",
+                tr.platinum
+            ));
         }
         if tr.gold > 0 {
-            html.push_str(&format!("<span class=\"tg-gold\">🥇 {}</span>", tr.gold));
+            html.push_str(&format!(
+                "<button type=\"button\" class=\"gp-grade-pill tg-gold\" data-grade-filter=\"Gold\">🥇 {}</button>",
+                tr.gold
+            ));
         }
         if tr.silver > 0 {
-            html.push_str(&format!("<span class=\"tg-silver\">🥈 {}</span>", tr.silver));
+            html.push_str(&format!(
+                "<button type=\"button\" class=\"gp-grade-pill tg-silver\" data-grade-filter=\"Silver\">🥈 {}</button>",
+                tr.silver
+            ));
         }
         if tr.bronze > 0 {
-            html.push_str(&format!("<span class=\"tg-bronze\">🥉 {}</span>", tr.bronze));
+            html.push_str(&format!(
+                "<button type=\"button\" class=\"gp-grade-pill tg-bronze\" data-grade-filter=\"Bronze\">🥉 {}</button>",
+                tr.bronze
+            ));
         }
-        html.push_str("</div></div>");
+        html.push_str("</div><button type=\"button\" class=\"gp-btn gp-btn-sm\" id=\"gp-export-trophy-icons\">⬇ ");
+        html.push_str(&escape_html(g.btn_save_icons));
+        html.push_str("</button></div></div>");
 
         html.push_str("<div class=\"gp-filter-bar\">");
         html.push_str("<input type=\"search\" class=\"gp-search\" data-scope=\"trophies\" placeholder=\"");
@@ -438,72 +514,157 @@ pub fn render_game_html(
         html.push_str("\"/>");
         html.push_str("<span class=\"gp-filter-cnt\" data-cnt=\"trophies\"></span></div>");
 
-        html.push_str("<div class=\"gp-table-wrap\"><table class=\"gp-table gp-trophy-table\" data-list=\"trophies\"><thead><tr><th style=\"width:48px\"></th><th style=\"width:52px\">ID</th><th style=\"width:84px\">");
-        html.push_str(g.col_grade);
-        html.push_str("</th><th>");
-        html.push_str(g.col_name_detail);
-        html.push_str("</th></tr></thead><tbody>");
+        // 按奖杯组归类（本体 0000 vs DLC 0001+）
+        let mut trophy_groups: Vec<(String, String, Vec<&TrophyItem>)> = Vec::new();
         for item in &tr.items {
-            let grade_cls = match item.grade.as_str() {
-                "Platinum" => "tg-plat",
-                "Gold" => "tg-gold",
-                "Silver" => "tg-silver",
-                _ => "tg-bronze",
-            };
-            html.push_str("<tr><td>");
-            if let Some(ib) = &item.icon_base64 {
-                html.push_str("<img class=\"gp-tr-icon\" src=\"data:image/png;base64,");
-                html.push_str(ib);
-                html.push_str("\" alt=\"\"/>");
+            let gid = item.group_id.as_deref().unwrap_or("0000").to_string();
+            let gname = item
+                .group_name
+                .clone()
+                .unwrap_or_else(|| if gid == "0000" { title.to_string() } else { format!("DLC #{gid}") });
+            if let Some(existing) = trophy_groups.iter_mut().find(|(k, _, _)| k == &gid) {
+                existing.2.push(item);
             } else {
-                html.push_str("<div class=\"gp-tr-placeholder\">🏆</div>");
+                trophy_groups.push((gid, gname, vec![item]));
             }
-            html.push_str("</td><td><code>");
-            html.push_str(&escape_html(&item.id));
-            html.push_str("</code></td><td><span class=\"gp-grade ");
-            html.push_str(grade_cls);
-            html.push_str("\">");
-            html.push_str(&escape_html(&item.grade));
-            html.push_str("</span></td><td><div class=\"gp-tr-name\">");
-            html.push_str(&escape_html(&item.name));
-            if item.hidden {
-                html.push_str(" <span class=\"gp-hidden-tag\">");
-                html.push_str(g.tag_hidden);
-                html.push_str("</span>");
-            }
-            html.push_str("</div>");
-            if let Some(det) = &item.detail {
-                html.push_str("<div class=\"gp-tr-det\">");
-                html.push_str(&escape_html(det));
-                html.push_str("</div>");
-            }
-            html.push_str("</td></tr>");
         }
-        html.push_str("</tbody></table></div></div>");
+        let multi_group = trophy_groups.len() > 1;
+
+        html.push_str("<div class=\"gp-trophy-split\">");
+        html.push_str("<div class=\"gp-trophy-list-pane\" data-group-scope=\"trophies\">");
+        for (_, gname, items) in &trophy_groups {
+            if multi_group {
+                html.push_str("<details class=\"gp-group\" open><summary class=\"gp-group-sum\"><span>");
+                html.push_str(&escape_html(gname));
+                html.push_str("</span><span class=\"gp-group-meta\">");
+                html.push_str(&items.len().to_string());
+                html.push_str("</span></summary>");
+            }
+            html.push_str("<table class=\"gp-table gp-trophy-table\" data-list=\"trophies\"><thead><tr><th style=\"width:44px\"></th><th style=\"width:48px\">ID</th><th style=\"width:78px\">");
+            html.push_str(g.col_grade);
+            html.push_str("</th><th>");
+            html.push_str(g.col_name_detail);
+            html.push_str("</th></tr></thead><tbody>");
+            for item in items {
+                let grade_cls = match item.grade.as_str() {
+                    "Platinum" => "tg-plat",
+                    "Gold" => "tg-gold",
+                    "Silver" => "tg-silver",
+                    _ => "tg-bronze",
+                };
+                html.push_str("<tr class=\"gp-tr-row\" data-grade=\"");
+                html.push_str(&escape_html(&item.grade));
+                html.push_str("\" data-tr-id=\"");
+                html.push_str(&escape_html(&item.id));
+                html.push_str("\" data-tr-name=\"");
+                html.push_str(&escape_html(&item.name));
+                html.push_str("\" data-tr-detail=\"");
+                html.push_str(&escape_html(item.detail.as_deref().unwrap_or("")));
+                html.push_str("\" data-tr-group=\"");
+                html.push_str(&escape_html(gname));
+                html.push_str("\"><td>");
+                if let Some(ib) = &item.icon_base64 {
+                    html.push_str("<img class=\"gp-tr-icon\" src=\"data:image/png;base64,");
+                    html.push_str(ib);
+                    html.push_str("\" alt=\"\"/>");
+                } else {
+                    html.push_str("<div class=\"gp-tr-placeholder\">🏆</div>");
+                }
+                html.push_str("</td><td><code>");
+                html.push_str(&escape_html(&item.id));
+                html.push_str("</code></td><td><span class=\"gp-grade ");
+                html.push_str(grade_cls);
+                html.push_str("\">");
+                html.push_str(&escape_html(&item.grade));
+                html.push_str("</span></td><td><div class=\"gp-tr-name\">");
+                html.push_str(&escape_html(&item.name));
+                if item.hidden {
+                    html.push_str(" <span class=\"gp-hidden-tag\">");
+                    html.push_str(g.tag_hidden);
+                    html.push_str("</span>");
+                }
+                html.push_str("</div>");
+                if let Some(det) = &item.detail {
+                    html.push_str("<div class=\"gp-tr-det\">");
+                    html.push_str(&escape_html(det));
+                    html.push_str("</div>");
+                }
+                html.push_str("</td></tr>");
+            }
+            html.push_str("</tbody></table>");
+            if multi_group {
+                html.push_str("</details>");
+            }
+        }
+        html.push_str("</div>");
+
+        // 右侧高清奖杯预览栏（对标 PKG Viewer）
+        let first_tr = tr.items.first();
+        html.push_str("<aside class=\"gp-trophy-preview\" id=\"gp-tr-preview\">");
+        if let Some(gicon) = &tr.group_icon_base64 {
+            html.push_str("<img class=\"gp-tr-cover-img\" src=\"data:image/png;base64,");
+            html.push_str(gicon);
+            html.push_str("\" alt=\"Trophy Set\"/>");
+        }
+        html.push_str("<div class=\"gp-tr-sel-box\">");
+        if let Some(first_icon) = first_tr.and_then(|x| x.icon_base64.as_deref()) {
+            html.push_str("<img id=\"gp-tr-sel-img\" class=\"gp-tr-sel-img\" src=\"data:image/png;base64,");
+            html.push_str(first_icon);
+            html.push_str("\" alt=\"Trophy Icon\"/>");
+        } else {
+            html.push_str("<img id=\"gp-tr-sel-img\" class=\"gp-tr-sel-img\" style=\"display:none\" alt=\"Trophy Icon\"/>");
+        }
+        html.push_str("<div class=\"gp-tr-sel-title\" id=\"gp-tr-sel-title\">");
+        html.push_str(&escape_html(first_tr.map(|x| x.name.as_str()).unwrap_or("")));
+        html.push_str("</div><div class=\"gp-tr-sel-meta\" id=\"gp-tr-sel-meta\">");
+        if let Some(ft) = first_tr {
+            html.push_str(&escape_html(&format!("#{} · {}", ft.id, ft.grade)));
+        }
+        html.push_str("</div><div class=\"gp-tr-sel-det\" id=\"gp-tr-sel-det\">");
+        html.push_str(&escape_html(first_tr.and_then(|x| x.detail.as_deref()).unwrap_or("")));
+        html.push_str("</div><button type=\"button\" class=\"gp-btn gp-btn-sm\" id=\"gp-tr-save-one\">");
+        html.push_str(g.btn_save_png);
+        html.push_str("</button></div></aside>");
+
+        html.push_str("</div></div>");
     }
 
-    // ---------- Tab 5: Details ----------
+    // ---------- Tab 5: Details（按前缀自动折叠分组，ageLevel 等超长组默认折叠）----------
     if has_details {
         html.push_str("<div class=\"gp-tabpanel\" data-panel=\"details\">");
         html.push_str("<div class=\"gp-filter-bar\">");
         html.push_str("<input type=\"search\" class=\"gp-search\" data-scope=\"details\" placeholder=\"");
         html.push_str(g.ph_filter_details);
         html.push_str("\"/>");
-        html.push_str("<span class=\"gp-filter-cnt\" data-cnt=\"details\"></span></div>");
-        html.push_str("<div class=\"gp-table-wrap\"><table class=\"gp-table\" data-list=\"details\"><thead><tr><th style=\"width:220px\">Key</th><th>Value</th></tr></thead><tbody>");
+        html.push_str("<span class=\"gp-filter-cnt\" data-cnt=\"details\"></span>");
+        html.push_str("<button type=\"button\" class=\"gp-btn gp-btn-sm\" data-fold-scope=\"details\" data-fold=\"open\">");
+        html.push_str(&escape_html(g.btn_expand_all));
+        html.push_str("</button><button type=\"button\" class=\"gp-btn gp-btn-sm\" data-fold-scope=\"details\" data-fold=\"close\">");
+        html.push_str(&escape_html(g.btn_collapse_all));
+        html.push_str("</button></div>");
+
+        let mut param_groups: BTreeMap<String, Vec<&KeyValue>> = BTreeMap::new();
         for kv in &game.raw_params {
-            html.push_str("<tr><td><code>");
-            html.push_str(&escape_html(&kv.key));
-            html.push_str("</code></td><td class=\"gp-kv-cell\"><code>");
-            html.push_str(&escape_html(&kv.value));
-            html.push_str("</code><button type=\"button\" class=\"gp-copy-tiny\" data-copy=\"");
-            html.push_str(&escape_html(&kv.value));
-            html.push_str("\">📋</button></td></tr>");
+            let grp = match kv.key.split_once('.') {
+                Some((prefix, _)) if !prefix.is_empty() => prefix.to_string(),
+                _ => "General".to_string(),
+            };
+            param_groups.entry(grp).or_default().push(kv);
         }
-        html.push_str("</tbody></table></div></div>");
+
+        html.push_str("<div class=\"gp-groups-scroll\" data-group-scope=\"details\">");
+        // 先展示 General 组，其余按字母序展示；超过 15 条的冗长组（如 ageLevel 68 项）默认折叠
+        if let Some(gen_items) = param_groups.remove("General") {
+            render_param_group(&mut html, "General", &gen_items, true);
+        }
+        for (grp_name, items) in param_groups {
+            let default_open = items.len() <= 15 && !grp_name.eq_ignore_ascii_case("ageLevel");
+            render_param_group(&mut html, &grp_name, &items, default_open);
+        }
+        html.push_str("</div></div>");
     }
 
-    // 底部状态条（参考 pkg-viewer 底部状态行）
+    // 底部状态条
     html.push_str("<footer class=\"gp-statusbar\">");
     html.push_str("<span class=\"gp-dot\" style=\"background:");
     html.push_str(accent_hex);
@@ -511,7 +672,7 @@ pub fn render_game_html(
     html.push_str(&escape_html(&build_status_bar_text(info, game)));
     html.push_str("</span><a class=\"gp-brand\" href=\"https://github.com/lx8s8/applook\" target=\"_blank\" rel=\"noopener\">AppLook</a></footer>");
 
-    html.push_str("</section></div>"); // end gp-main-pane & gp-shell
+    html.push_str("</section></div>");
 
     // 分享卡片预览 Lightbox 弹窗 + 离线数据 JSON
     let card_payload = serde_json::json!({
@@ -535,7 +696,7 @@ pub fn render_game_html(
     html.push_str(&safe_json);
     html.push_str("</script>");
 
-    html.push_str("<div id=\"gp-lightbox\" class=\"gp-lightbox\"><div class=\"gp-lb-inner\"><img id=\"gp-lb-img\" alt=\"Preview\"/><div class=\"gp-lb-bar\"><button type=\"button\" id=\"gp-lb-copy\" class=\"gp-btn\">");
+    html.push_str("<div id=\"gp-lightbox\" class=\"gp-lightbox\"><div class=\"gp-lb-inner\"><div class=\"gp-lb-title\" id=\"gp-lb-title\"></div><img id=\"gp-lb-img\" alt=\"Preview\"/><div class=\"gp-lb-bar\"><button type=\"button\" id=\"gp-lb-prev\" class=\"gp-btn gp-btn-sm\">◀</button><button type=\"button\" id=\"gp-lb-next\" class=\"gp-btn gp-btn-sm\">▶</button><button type=\"button\" id=\"gp-lb-copy\" class=\"gp-btn\">");
     html.push_str(g.btn_copy_image);
     html.push_str("</button><a id=\"gp-lb-dl\" class=\"gp-btn gp-btn-primary\" download=\"applook-card.png\">");
     html.push_str(g.btn_save_png);
@@ -547,6 +708,105 @@ pub fn render_game_html(
     html.push_str(GAME_UI_JS);
     html.push_str("</script></body></html>");
     html
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_file_group(
+    html: &mut String,
+    group_label: &str,
+    items: &[&GameEntryInfo],
+    group_bytes: u64,
+    default_open: bool,
+    has_entry_ids: bool,
+    max_file_size: u64,
+    media_index: &HashMap<String, usize>,
+    col_path: &str,
+    col_type: &str,
+    col_size: &str,
+) {
+    html.push_str("<details class=\"gp-group\"");
+    if default_open {
+        html.push_str(" open");
+    }
+    html.push_str("><summary class=\"gp-group-sum\"><span>");
+    html.push_str(&escape_html(group_label));
+    html.push_str("</span><span class=\"gp-group-meta\">");
+    html.push_str(&format!("{} · {}", items.len(), format_bytes(group_bytes)));
+    html.push_str("</span></summary>");
+    html.push_str("<table class=\"gp-table\" data-list=\"files\"><thead><tr><th>");
+    html.push_str(col_path);
+    html.push_str("</th>");
+    if has_entry_ids {
+        html.push_str("<th style=\"width:72px\">ID</th>");
+    }
+    html.push_str("<th>");
+    html.push_str(col_type);
+    html.push_str("</th><th class=\"num\" style=\"width:110px\">");
+    html.push_str(col_size);
+    html.push_str("</th></tr></thead><tbody>");
+    for f in items {
+        let lower = f.path.to_ascii_lowercase();
+        let img_idx = media_index
+            .get(&lower)
+            .or_else(|| lower.rsplit('/').next().and_then(|b| media_index.get(b)))
+            .copied();
+        let pct = ((f.size as f64 / max_file_size as f64) * 100.0).clamp(0.0, 100.0);
+        html.push_str("<tr");
+        if let Some(idx) = img_idx {
+            html.push_str(&format!(" class=\"gp-file-clickable\" data-open-img=\"{idx}\""));
+        }
+        html.push_str("><td><code>");
+        html.push_str(&escape_html(&f.path));
+        html.push_str("</code>");
+        if img_idx.is_some() {
+            html.push_str(" <span class=\"gp-preview-pill\">👁</span>");
+        }
+        html.push_str("</td>");
+        if has_entry_ids {
+            html.push_str("<td class=\"gp-muted\"><code>");
+            if let Some(id) = f.entry_id {
+                html.push_str(&format!("{id:#06x}"));
+            } else {
+                html.push('-');
+            }
+            html.push_str("</code></td>");
+        }
+        html.push_str("<td>");
+        if let Some(c) = &f.codec {
+            html.push_str("<span class=\"gp-codec\">");
+            html.push_str(&escape_html(c));
+            html.push_str("</span>");
+        } else {
+            html.push_str("<span class=\"gp-muted\">-</span>");
+        }
+        html.push_str(&format!(
+            "</td><td class=\"num\"><div class=\"gp-sz-cell\"><span class=\"gp-sz-bar\" style=\"width:{pct:.1}%\"></span><span>{}</span></div></td></tr>",
+            escape_html(&f.size_human)
+        ));
+    }
+    html.push_str("</tbody></table></details>");
+}
+
+fn render_param_group(html: &mut String, group_label: &str, items: &[&KeyValue], default_open: bool) {
+    html.push_str("<details class=\"gp-group\"");
+    if default_open {
+        html.push_str(" open");
+    }
+    html.push_str("><summary class=\"gp-group-sum\"><span>");
+    html.push_str(&escape_html(group_label));
+    html.push_str("</span><span class=\"gp-group-meta\">");
+    html.push_str(&items.len().to_string());
+    html.push_str("</span></summary><table class=\"gp-table\" data-list=\"details\"><thead><tr><th style=\"width:210px\">Key</th><th>Value</th></tr></thead><tbody>");
+    for kv in items {
+        html.push_str("<tr><td><code>");
+        html.push_str(&escape_html(&kv.key));
+        html.push_str("</code></td><td class=\"gp-kv-cell\"><code>");
+        html.push_str(&escape_html(&kv.value));
+        html.push_str("</code><button type=\"button\" class=\"gp-copy-tiny\" data-copy=\"");
+        html.push_str(&escape_html(&kv.value));
+        html.push_str("\">📋</button></td></tr>");
+    }
+    html.push_str("</tbody></table></details>");
 }
 
 /// 向 HTML 写入单个 Tab 导航按钮（支持可选条目计数徽章）
@@ -645,6 +905,16 @@ fn build_plain_spec_summary(info: &PackageInfo, game: &GamePackageInfo) -> Strin
     lines.join("\n")
 }
 
+/// 根据 Base64 魔数前缀自动拼装 PNG 或 JPEG Data URI
+fn data_uri_for_b64(b64: &str) -> String {
+    let mime = if b64.starts_with("/9j/") {
+        "image/jpeg"
+    } else {
+        "image/png"
+    };
+    format!("data:{mime};base64,{b64}")
+}
+
 /// 按体积构成段键名返回对应的主题色十六进制值
 fn seg_color(key: &str) -> &'static str {
     match key {
@@ -682,9 +952,21 @@ const GAME_CSS: &str = r#"
   --muted: #606b7d;
   --code-bg: #eef2f7;
   --accent: #2563eb;
-  --alert-bg: #fff3e0;
+  --alert-bg: #fff7ed;
   --alert-border: #f59e0b;
   --alert-text: #92400e;
+  /* 浅色模式左侧封面栏：柔和浅灰白，与右侧纯白工作台和谐统一 */
+  --cover-bg: #f5f7fb;
+  --cover-text: #141821;
+  --cover-muted: #5a6577;
+  --cover-pill-bg: rgba(20, 24, 33, 0.06);
+  --cover-pill-border: rgba(20, 24, 33, 0.13);
+  --cover-scrim: linear-gradient(180deg, rgba(245,247,251,0.78) 0%, rgba(245,247,251,0.96) 100%);
+  --cover-ambient-filter: blur(26px) saturate(1.15) opacity(0.30);
+  --cover-shadow: 0 10px 26px rgba(15,23,42,0.16), 0 0 0 1px rgba(15,23,42,0.08);
+  --title-shadow: none;
+  --row-sel: rgba(37, 99, 235, 0.10);
+  --sz-bar-bg: rgba(37, 99, 235, 0.12);
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -699,41 +981,46 @@ const GAME_CSS: &str = r#"
     --alert-bg: #352514;
     --alert-border: #b45309;
     --alert-text: #fde68a;
+    --cover-bg: #141720;
+    --cover-text: #f8fafc;
+    --cover-muted: rgba(226,232,240,0.72);
+    --cover-pill-bg: rgba(255,255,255,0.10);
+    --cover-pill-border: rgba(255,255,255,0.16);
+    --cover-scrim: linear-gradient(180deg, rgba(16,19,26,0.42) 0%, rgba(16,19,26,0.88) 100%);
+    --cover-ambient-filter: blur(22px) saturate(1.25) brightness(0.50);
+    --cover-shadow: 0 14px 32px rgba(0,0,0,0.52), 0 0 0 1px rgba(255,255,255,0.14);
+    --title-shadow: 0 1px 6px rgba(0,0,0,0.45);
+    --row-sel: rgba(59, 130, 246, 0.22);
+    --sz-bar-bg: rgba(59, 130, 246, 0.22);
   }
 }
 * { box-sizing: border-box; }
-html {
-  height: 100%;
-  color-scheme: light dark;
-  background: var(--surface);
-}
+html { height: 100%; color-scheme: light dark; background: var(--surface); }
 body {
-  height: 100%;
-  margin: 0; padding: 0;
-  overflow: hidden;
+  height: 100%; margin: 0; padding: 0; overflow: hidden;
   background: var(--surface); color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   font-size: 13px; line-height: 1.48;
 }
 .gp-shell {
   width: 100%; height: 100vh; max-width: none; margin: 0;
-  display: grid; grid-template-columns: 256px minmax(0, 1fr);
-  background: var(--surface);
-  overflow: hidden;
+  display: grid; grid-template-columns: 252px minmax(0, 1fr);
+  background: var(--surface); overflow: hidden;
 }
+.gp-shell.cover-collapsed { grid-template-columns: minmax(0, 1fr); }
+.gp-shell.cover-collapsed .gp-cover-pane { display: none; }
 @media (max-width: 680px) {
   html, body { height: auto; overflow-y: auto; }
   .gp-shell { height: auto; min-height: 100vh; grid-template-columns: 1fr; overflow: visible; }
 }
 
-/* 左侧氛围封面栏：独立 GPU 合成层锁定，切 Tab 或滚动右侧时零重绘零闪烁 */
+/* 左侧封面栏（浅深色与右侧完全统一） */
 .gp-cover-pane {
   position: relative; overflow: hidden; height: 100%;
   display: flex; flex-direction: column; justify-content: center;
   padding: 20px 18px; border-right: 1px solid var(--border);
-  color: #f8fafc; background: #141824;
-  contain: layout paint style;
-  transform: translateZ(0);
+  color: var(--cover-text); background: var(--cover-bg);
+  contain: layout paint style; transform: translateZ(0);
 }
 @media (max-width: 680px) {
   .gp-cover-pane { height: auto; border-right: none; border-bottom: 1px solid var(--border); }
@@ -741,48 +1028,32 @@ body {
 .gp-ambient-bg {
   position: absolute; inset: -24px;
   background-size: cover; background-position: center;
-  filter: blur(22px) saturate(1.32) brightness(0.55);
+  filter: var(--cover-ambient-filter);
   transform: scale(1.12) translateZ(0);
-  will-change: transform;
-  backface-visibility: hidden;
-  pointer-events: none;
+  will-change: transform; backface-visibility: hidden; pointer-events: none;
 }
 .gp-ambient-fallback {
-  position: absolute; inset: 0;
-  background: radial-gradient(circle at 30% 20%, rgba(59,130,246,0.45), rgba(17,24,39,0.95));
+  position: absolute; inset: 0; opacity: 0.14;
+  background: radial-gradient(circle at 30% 20%, var(--accent), transparent 72%);
 }
-.gp-ps5 .gp-ambient-fallback { background: radial-gradient(circle at 30% 20%, #2563eb, #0f172a 75%); }
-.gp-ps4 .gp-ambient-fallback { background: radial-gradient(circle at 30% 20%, #1d4ed8, #0f172a 75%); }
-.gp-ps2 .gp-ambient-fallback { background: radial-gradient(circle at 30% 20%, #1e40af, #0f172a 75%); }
-.gp-switch .gp-ambient-fallback { background: radial-gradient(circle at 30% 20%, #e11d48, #18181b 75%); }
-.gp-wiiu .gp-ambient-fallback { background: radial-gradient(circle at 30% 20%, #009ac7, #0f172a 75%); }
-.gp-xbox .gp-ambient-fallback { background: radial-gradient(circle at 30% 20%, #16a34a, #0f172a 75%); }
-.gp-ambient-scrim {
-  position: absolute; inset: 0;
-  background: linear-gradient(180deg, rgba(12,15,22,0.28) 0%, rgba(12,15,22,0.86) 100%);
-}
+.gp-ambient-scrim { position: absolute; inset: 0; background: var(--cover-scrim); }
 .gp-cover-inner {
   position: relative; z-index: 2;
   display: flex; flex-direction: column; align-items: center; gap: 14px;
 }
 .gp-art-frame {
-  width: 214px; height: 214px; border-radius: 18px; overflow: hidden;
-  box-shadow: 0 14px 32px rgba(0,0,0,0.52), 0 0 0 1px rgba(255,255,255,0.16);
-  background: rgba(255,255,255,0.06);
+  width: 210px; height: 210px; border-radius: 18px; overflow: hidden;
+  box-shadow: var(--cover-shadow); background: var(--code-bg);
 }
 .gp-cover-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .gp-cover-fallback {
   width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
   font-size: 32px; font-weight: 800; letter-spacing: 1px; color: #fff;
 }
-.gp-title-block {
-  width: 100%; display: flex; align-items: flex-start; gap: 8px;
-}
+.gp-title-block { width: 100%; display: flex; align-items: flex-start; gap: 8px; }
 .gp-fmt-tag {
-  flex: 0 0 auto; margin-top: 2px;
-  padding: 2px 7px; border-radius: 6px;
-  font-size: 11px; font-weight: 800; color: #fff; letter-spacing: 0.4px;
-  background: #3b82f6;
+  flex: 0 0 auto; margin-top: 2px; padding: 2px 7px; border-radius: 6px;
+  font-size: 11px; font-weight: 800; color: #fff; letter-spacing: 0.4px; background: #2563eb;
 }
 .gp-fmt-tag.gp-switch { background: #e11d48; }
 .gp-fmt-tag.gp-wiiu { background: #009ac7; }
@@ -790,32 +1061,28 @@ body {
 .gp-fmt-tag.gp-ps3 { background: #6366f1; }
 .gp-fmt-tag.gp-ps2 { background: #1e40af; }
 .gp-title {
-  margin: 0; font-size: 16.5px; font-weight: 800; line-height: 1.3;
-  color: #ffffff; word-break: break-word;
-  text-shadow: 0 1px 6px rgba(0,0,0,0.45);
+  margin: 0; font-size: 16px; font-weight: 800; line-height: 1.3;
+  color: var(--cover-text); word-break: break-word; text-shadow: var(--title-shadow);
 }
 .gp-filename {
-  width: 100%; font-size: 11px; color: rgba(226,232,240,0.72);
+  width: 100%; font-size: 11px; color: var(--cover-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.gp-left-pills {
-  width: 100%; display: flex; flex-wrap: wrap; gap: 6px;
-}
+.gp-left-pills { width: 100%; display: flex; flex-wrap: wrap; gap: 6px; }
 .gp-mini-pill {
   padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 600;
-  background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.18);
-  color: #f1f5f9; backdrop-filter: blur(6px);
+  background: var(--cover-pill-bg); border: 1px solid var(--cover-pill-border);
+  color: var(--cover-text);
 }
 
-/* 右侧多 Tab 工作台：顶底固定、仅内容区内部滚动，彻底消除下方留白与 Tab 切换跳动 */
+/* 右侧多 Tab 工作台 */
 .gp-main-pane {
   display: flex; flex-direction: column; min-width: 0; height: 100%; min-height: 0;
   overflow: hidden; background: var(--surface);
 }
 .gp-tabbar {
-  flex: 0 0 auto;
-  display: flex; align-items: center; gap: 4px;
+  flex: 0 0 auto; display: flex; align-items: center; gap: 4px;
   padding: 8px 14px; border-bottom: 1px solid var(--border);
   background: var(--surface-2); flex-wrap: nowrap; overflow-x: auto;
 }
@@ -829,18 +1096,17 @@ body {
 .gp-tab:hover { color: var(--text); background: rgba(128,128,128,0.08); }
 .gp-tab.active {
   background: var(--surface); color: var(--text);
-  border-color: var(--border);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  border-color: var(--border); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
 }
 .gp-tab-cnt {
   font-size: 10.5px; font-weight: 700; padding: 0 6px; border-radius: 999px;
   background: var(--code-bg); color: var(--muted);
 }
+.gp-cover-toggle { margin-left: auto; flex: 0 0 auto; }
 
 .gp-tabpanel {
   display: none; padding: 11px 16px;
-  flex: 1 1 auto; min-height: 0; overflow-y: auto;
-  scrollbar-gutter: stable;
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable;
 }
 .gp-tabpanel.active { display: flex; flex-direction: column; gap: 9px; }
 
@@ -849,51 +1115,30 @@ body {
   color: var(--alert-text); border-radius: 9px; padding: 9px 12px;
   font-size: 12px; font-weight: 600;
 }
-
 .gp-id-bar {
-  display: flex; align-items: center; gap: 10px;
-  padding: 8px 11px; border-radius: 9px;
+  display: flex; align-items: center; gap: 10px; padding: 8px 11px; border-radius: 9px;
   background: var(--code-bg); border: 1px solid var(--border);
 }
-.gp-id-lbl {
-  font-size: 10.5px; font-weight: 700; color: var(--muted);
-  letter-spacing: 0.5px; flex: 0 0 auto;
-}
+.gp-id-lbl { font-size: 10.5px; font-weight: 700; color: var(--muted); letter-spacing: 0.5px; flex: 0 0 auto; }
 .gp-id-val {
-  flex: 1 1 auto; min-width: 0; font-size: 12.5px; font-weight: 700;
-  color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  flex: 1 1 auto; min-width: 0; font-size: 12.5px; font-weight: 700; color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-/* 2 列大字规格网格 */
-.gp-spec-grid {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px 16px;
-}
-@media (max-width: 520px) {
-  .gp-spec-grid { grid-template-columns: 1fr; }
-}
+.gp-spec-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 16px; }
+@media (max-width: 520px) { .gp-spec-grid { grid-template-columns: 1fr; } }
 .gp-spec { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.gp-spec-k {
-  font-size: 10.5px; font-weight: 700; color: var(--muted);
-  letter-spacing: 0.5px; text-transform: uppercase;
-}
-.gp-spec-v {
-  font-size: 13.5px; font-weight: 700; color: var(--text);
-  word-break: break-word;
-}
+.gp-spec-k { font-size: 10.5px; font-weight: 700; color: var(--muted); letter-spacing: 0.5px; text-transform: uppercase; }
+.gp-spec-v { font-size: 13.5px; font-weight: 700; color: var(--text); word-break: break-word; }
 
-/* 彩色状态胶囊（参考 pkg-viewer 底部状态丸） */
 .gp-badge-row { display: flex; flex-wrap: wrap; gap: 7px; padding-top: 2px; }
 .gp-chip {
-  display: inline-flex; align-items: center;
-  padding: 3px 10px; border-radius: 999px;
+  display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px;
   font-size: 11.5px; font-weight: 700; letter-spacing: 0.1px;
 }
 .gp-chip-platform { background: #e2e8f0; color: #0f172a; }
-@media (prefers-color-scheme: dark) {
-  .gp-chip-platform { background: #e5e7eb; color: #111827; }
-}
+@media (prefers-color-scheme: dark) { .gp-chip-platform { background: #e5e7eb; color: #111827; } }
 .gp-chip-region { background: #e06c75; color: #fff; }
 .gp-chip-size { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
 .gp-chip-type { background: #22c55e; color: #052e16; }
@@ -901,35 +1146,24 @@ body {
 .gp-chip-fpkg { background: #3b82f6; color: #fff; }
 .gp-chip-trophy { background: #f59e0b; color: #451a03; }
 
-/* 体积构成条 */
-.gp-breakdown {
-  padding: 10px 12px; border-radius: 10px;
-  background: var(--surface-2); border: 1px solid var(--border);
-}
+.gp-breakdown { padding: 10px 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }
 .gp-sec-head {
   display: flex; justify-content: space-between; font-size: 11px; font-weight: 700;
   color: var(--muted); margin-bottom: 6px; letter-spacing: 0.4px;
 }
-.gp-size-bar {
-  display: flex; height: 8px; border-radius: 999px; overflow: hidden;
-  background: var(--code-bg); gap: 1px;
-}
-.gp-size-legend {
-  display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 7px;
-  font-size: 11px; color: var(--muted);
-}
+.gp-size-bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--code-bg); gap: 1px; }
+.gp-size-legend { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 7px; font-size: 11px; color: var(--muted); }
 .gp-size-legend span { display: inline-flex; align-items: center; gap: 4px; }
 .gp-size-legend i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
 .gp-size-legend b { color: var(--text); }
 
-/* 动作栏与建议命名（自动沉底贴合状态栏，消除面板底部死白） */
 .gp-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 6px; }
 .gp-btn {
   appearance: none; border: 1px solid var(--border);
   background: var(--surface-2); color: var(--text);
-  border-radius: 8px; padding: 6px 12px;
-  font-size: 12px; font-weight: 600; cursor: pointer; font-family: inherit;
-  text-decoration: none; display: inline-flex; align-items: center; gap: 5px;
+  border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 600;
+  cursor: pointer; font-family: inherit; text-decoration: none;
+  display: inline-flex; align-items: center; gap: 5px;
   transition: border-color 0.14s ease, background 0.14s ease;
 }
 .gp-btn:hover { border-color: var(--accent); }
@@ -937,40 +1171,55 @@ body {
 .gp-btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .gp-btn-primary:hover { filter: brightness(1.08); }
 .gp-btn.copied { border-color: #22c55e; color: #22c55e; }
-.gp-rename-hint {
-  font-size: 11.5px; color: var(--muted); display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap;
-}
+.gp-rename-hint { font-size: 11.5px; color: var(--muted); display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
 .gp-rename-hint code {
   background: var(--code-bg); padding: 2px 7px; border-radius: 5px; color: var(--text);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px;
-  word-break: break-all;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; word-break: break-all;
 }
 
-/* 搜索栏与表格 */
-.gp-filter-bar { display: flex; align-items: center; gap: 8px; }
+/* 搜索栏、折叠分组与表格 */
+.gp-filter-bar { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.gp-toolbar-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .gp-search {
-  flex: 1 1 auto; padding: 6px 10px; border-radius: 8px;
+  flex: 1 1 180px; padding: 6px 10px; border-radius: 8px;
   border: 1px solid var(--border); background: var(--code-bg); color: var(--text);
   font-size: 12px; outline: none; font-family: inherit;
 }
 .gp-search:focus { border-color: var(--accent); }
 .gp-filter-cnt { font-size: 11px; color: var(--muted); white-space: nowrap; }
-.gp-table-wrap {
+
+.gp-groups-scroll {
   flex: 1 1 auto; min-height: 160px; overflow-y: auto;
-  border: 1px solid var(--border); border-radius: 9px;
+  display: flex; flex-direction: column; gap: 8px;
 }
+.gp-group {
+  border: 1px solid var(--border); border-radius: 9px; overflow: hidden;
+  background: var(--surface);
+}
+.gp-group-sum {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 7px 11px; background: var(--surface-2); color: var(--text);
+  font-size: 12px; font-weight: 700; cursor: pointer; user-select: none; list-style: none;
+}
+.gp-group-sum::before { content: "▸ "; color: var(--muted); margin-right: 4px; display: inline-block; transition: transform .12s; }
+.gp-group[open] > .gp-group-sum::before { content: "▾ "; }
+.gp-group-meta { font-size: 11px; color: var(--muted); font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 600; }
+
 .gp-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .gp-table thead th {
-  position: sticky; top: 0; background: var(--surface-2); color: var(--muted);
-  text-align: left; padding: 7px 9px; font-size: 11px; font-weight: 700;
-  border-bottom: 1px solid var(--border);
+  background: var(--surface-2); color: var(--muted);
+  text-align: left; padding: 6px 9px; font-size: 11px; font-weight: 700;
+  border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
 }
-.gp-table td {
-  padding: 6px 9px; border-bottom: 1px solid var(--border); vertical-align: middle;
-  word-break: break-word;
-}
+.gp-table td { padding: 5px 9px; border-bottom: 1px solid var(--border); vertical-align: middle; word-break: break-word; }
 .gp-table tr:last-child td { border-bottom: none; }
 .gp-table .num { text-align: right; white-space: nowrap; font-family: ui-monospace, Menlo, Consolas, monospace; }
+.gp-file-clickable { cursor: pointer; }
+.gp-file-clickable:hover td { background: var(--row-sel); }
+.gp-preview-pill { font-size: 11px; opacity: 0.72; }
+.gp-sz-cell { position: relative; display: flex; justify-content: flex-end; align-items: center; padding: 1px 4px; }
+.gp-sz-bar { position: absolute; right: 0; top: 0; bottom: 0; background: var(--sz-bar-bg); border-radius: 4px; pointer-events: none; }
+.gp-sz-cell span:last-child { position: relative; z-index: 1; }
 .gp-codec {
   display: inline-block; padding: 1px 6px; border-radius: 4px;
   font-size: 10.5px; font-weight: 700; background: var(--code-bg);
@@ -984,28 +1233,51 @@ body {
 }
 
 /* 图集画廊 */
-.gp-img-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+.gp-img-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 12px; }
 .gp-img-card {
   margin: 0; border: 1px solid var(--border); border-radius: 10px;
   overflow: hidden; background: var(--surface-2); cursor: pointer;
+  transition: border-color .15s, transform .15s;
 }
-.gp-gallery-img { width: 100%; height: 132px; object-fit: contain; background: #0f1218; display: block; }
+.gp-img-card:hover { border-color: var(--accent); transform: translateY(-1px); }
+.gp-gallery-img { width: 100%; height: 138px; object-fit: contain; background: var(--code-bg); display: block; }
 .gp-img-card figcaption {
-  padding: 6px 9px; display: flex; justify-content: space-between; align-items: center;
+  padding: 6px 9px; display: flex; justify-content: space-between; align-items: center; gap: 6px;
   font-size: 11px; color: var(--muted);
 }
+.gp-img-card figcaption code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 
-/* 奖杯栏 */
+/* 奖杯双栏工作台 */
 .gp-trophy-bar {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
   padding: 9px 12px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--border);
 }
-.gp-trophy-meta { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
-.gp-trophy-grades { display: flex; gap: 8px; font-size: 12px; font-weight: 700; }
-.tg-plat { color: #60a5fa; }
-.tg-gold { color: #f59e0b; }
-.tg-silver { color: #94a3b8; }
-.tg-bronze { color: #d97706; }
+.gp-trophy-meta { display: flex; align-items: center; gap: 8px; font-size: 12.5px; flex-wrap: wrap; }
+.gp-trophy-right-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.gp-trophy-grades { display: flex; gap: 5px; }
+.gp-grade-pill {
+  appearance: none; border: 1px solid var(--border); background: var(--surface);
+  border-radius: 999px; padding: 2px 8px; font-size: 11.5px; font-weight: 700; cursor: pointer;
+}
+.gp-grade-pill.active { border-color: var(--accent); background: var(--row-sel); }
+.tg-plat { color: #3b82f6; }
+.tg-gold { color: #d97706; }
+.tg-silver { color: #64748b; }
+.tg-bronze { color: #b45309; }
+
+.gp-trophy-split {
+  flex: 1 1 auto; min-height: 200px;
+  display: grid; grid-template-columns: minmax(0, 1fr) 224px; gap: 10px; overflow: hidden;
+}
+@media (max-width: 760px) {
+  .gp-trophy-split { grid-template-columns: 1fr; overflow: visible; }
+}
+.gp-trophy-list-pane {
+  overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
+  border: 1px solid var(--border); border-radius: 9px; padding: 4px;
+}
+.gp-tr-row { cursor: pointer; }
+.gp-tr-row:hover td, .gp-tr-row.selected td { background: var(--row-sel); }
 .gp-tr-icon { width: 34px; height: 34px; border-radius: 7px; object-fit: cover; display: block; }
 .gp-tr-placeholder {
   width: 34px; height: 34px; border-radius: 7px; background: var(--code-bg);
@@ -1016,10 +1288,21 @@ body {
 .gp-tr-det { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
 .gp-hidden-tag {
   font-size: 10px; padding: 1px 5px; border-radius: 4px;
-  background: rgba(139,92,246,0.16); color: #a78bfa; border: 1px solid rgba(139,92,246,0.35);
+  background: rgba(139,92,246,0.16); color: #8b5cf6; border: 1px solid rgba(139,92,246,0.35);
 }
+.gp-trophy-preview {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: 12px; border: 1px solid var(--border); border-radius: 9px;
+  background: var(--surface-2); overflow-y: auto; text-align: center;
+}
+.gp-tr-cover-img { width: 120px; height: 120px; border-radius: 12px; object-fit: cover; box-shadow: var(--cover-shadow); }
+.gp-tr-sel-box { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; }
+.gp-tr-sel-img { width: 132px; height: 132px; border-radius: 12px; object-fit: contain; background: var(--code-bg); padding: 4px; }
+.gp-tr-sel-title { font-size: 13px; font-weight: 800; color: var(--text); word-break: break-word; }
+.gp-tr-sel-meta { font-size: 11px; color: var(--muted); font-family: ui-monospace, Menlo, Consolas, monospace; }
+.gp-tr-sel-det { font-size: 11.5px; color: var(--muted); line-height: 1.45; word-break: break-word; }
 
-/* 底部状态栏（永远贴紧视口底边） */
+/* 底部状态栏 */
 .gp-statusbar {
   flex: 0 0 auto; padding: 8px 16px;
   border-top: 1px solid var(--border); background: var(--surface-2);
@@ -1040,13 +1323,14 @@ body {
   max-width: 92vw; max-height: 90vh; display: flex; flex-direction: column; gap: 10px;
   background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px;
 }
-.gp-lb-inner img { max-width: 86vw; max-height: 74vh; object-fit: contain; border-radius: 8px; }
-.gp-lb-bar { display: flex; justify-content: flex-end; gap: 8px; }
+.gp-lb-title { font-size: 12px; font-weight: 700; color: var(--muted); font-family: ui-monospace, Menlo, Consolas, monospace; }
+.gp-lb-inner img { max-width: 86vw; max-height: 70vh; object-fit: contain; border-radius: 8px; }
+.gp-lb-bar { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 "#;
 
 const GAME_UI_JS: &str = r#"
 (function() {
-  // Tab 切换
+  // 1. Tab 切换
   var tabs = document.querySelectorAll('.gp-tab');
   var panels = document.querySelectorAll('.gp-tabpanel');
   for (var i = 0; i < tabs.length; i++) {
@@ -1061,7 +1345,32 @@ const GAME_UI_JS: &str = r#"
     });
   }
 
-  // 一键复制
+  // 2. 折叠/展开左侧封面栏
+  var toggleCoverBtn = document.getElementById('gp-toggle-cover');
+  var shell = document.getElementById('gp-shell');
+  if (toggleCoverBtn && shell) {
+    toggleCoverBtn.addEventListener('click', function() {
+      var collapsed = shell.classList.toggle('cover-collapsed');
+      toggleCoverBtn.textContent = collapsed
+        ? (toggleCoverBtn.getAttribute('data-show') || 'Show cover')
+        : (toggleCoverBtn.getAttribute('data-hide') || 'Hide cover');
+    });
+  }
+
+  // 3. 全部展开 / 全部折叠
+  var foldBtns = document.querySelectorAll('[data-fold-scope]');
+  for (var fb = 0; fb < foldBtns.length; fb++) {
+    foldBtns[fb].addEventListener('click', function() {
+      var scope = this.getAttribute('data-fold-scope');
+      var open = this.getAttribute('data-fold') === 'open';
+      var host = document.querySelector('[data-group-scope="' + scope + '"]');
+      if (!host) return;
+      var ds = host.querySelectorAll('details.gp-group');
+      for (var d = 0; d < ds.length; d++) ds[d].open = open;
+    });
+  }
+
+  // 4. 一键复制
   function copyStr(text, btn) {
     var done = function() {
       var prev = btn.textContent;
@@ -1090,60 +1399,155 @@ const GAME_UI_JS: &str = r#"
     }
   });
 
-  // 搜索过滤
+  // 5. 搜索与等级过滤（匹配时自动展开对应折叠分组）
+  var activeGrade = '';
+  function applyScopeFilter(scope) {
+    var searchEl = document.querySelector('.gp-search[data-scope="' + scope + '"]');
+    var q = searchEl ? searchEl.value.trim().toLowerCase() : '';
+    var tables = document.querySelectorAll('[data-list="' + scope + '"]');
+    var shown = 0, total = 0;
+    for (var ti = 0; ti < tables.length; ti++) {
+      var rows = tables[ti].querySelectorAll('tbody tr');
+      var tblShown = 0;
+      for (var r = 0; r < rows.length; r++) {
+        total++;
+        var okQ = !q || (rows[r].textContent || '').toLowerCase().indexOf(q) !== -1;
+        var okG = (scope !== 'trophies') || !activeGrade || rows[r].getAttribute('data-grade') === activeGrade;
+        var ok = okQ && okG;
+        rows[r].style.display = ok ? '' : 'none';
+        if (ok) { shown++; tblShown++; }
+      }
+      var det = tables[ti].closest ? tables[ti].closest('details.gp-group') : null;
+      if (det && (q || (scope === 'trophies' && activeGrade))) {
+        det.style.display = tblShown > 0 ? '' : 'none';
+        if (tblShown > 0) det.open = true;
+      } else if (det) {
+        det.style.display = '';
+      }
+    }
+    var cnt = document.querySelector('[data-cnt="' + scope + '"]');
+    if (cnt) cnt.textContent = (q || (scope === 'trophies' && activeGrade)) ? (shown + ' / ' + total) : '';
+  }
+
   var searches = document.querySelectorAll('.gp-search');
   for (var s = 0; s < searches.length; s++) {
     searches[s].addEventListener('input', function() {
-      var scope = this.getAttribute('data-scope');
-      var q = this.value.trim().toLowerCase();
-      var table = document.querySelector('[data-list="' + scope + '"]');
-      if (!table) return;
-      var rows = table.querySelectorAll('tbody tr');
-      var shown = 0;
-      for (var r = 0; r < rows.length; r++) {
-        var ok = !q || (rows[r].textContent || '').toLowerCase().indexOf(q) !== -1;
-        rows[r].style.display = ok ? '' : 'none';
-        if (ok) shown++;
+      applyScopeFilter(this.getAttribute('data-scope'));
+    });
+  }
+  var gradePills = document.querySelectorAll('.gp-grade-pill');
+  for (var gp = 0; gp < gradePills.length; gp++) {
+    gradePills[gp].addEventListener('click', function() {
+      var g = this.getAttribute('data-grade-filter') || '';
+      activeGrade = (activeGrade === g) ? '' : g;
+      for (var x = 0; x < gradePills.length; x++) {
+        gradePills[x].classList.toggle('active', gradePills[x].getAttribute('data-grade-filter') === activeGrade);
       }
-      var cnt = document.querySelector('[data-cnt="' + scope + '"]');
-      if (cnt) cnt.textContent = q ? (shown + ' / ' + rows.length) : '';
+      applyScopeFilter('trophies');
     });
   }
 
-  // Lightbox 大图预览 & 分享卡片 PNG 保存 / 复制（自动桥接 macOS WKWebView 原生保存与剪贴板）
+  // 6. 奖杯选中同步右侧预览面板 + 单个/全部图标导出
+  var trRows = document.querySelectorAll('.gp-tr-row');
+  var selImg = document.getElementById('gp-tr-sel-img');
+  var selTitle = document.getElementById('gp-tr-sel-title');
+  var selMeta = document.getElementById('gp-tr-sel-meta');
+  var selDet = document.getElementById('gp-tr-sel-det');
+  var selSaveBtn = document.getElementById('gp-tr-save-one');
+  var selectedTrophyDataUrl = selImg ? selImg.src : '';
+  var selectedTrophyFile = 'trop0000.png';
+
+  function selectTrophyRow(row) {
+    for (var i = 0; i < trRows.length; i++) trRows[i].classList.remove('selected');
+    row.classList.add('selected');
+    var im = row.querySelector('.gp-tr-icon');
+    var tid = row.getAttribute('data-tr-id') || '0000';
+    var tname = row.getAttribute('data-tr-name') || '';
+    var tgrade = row.getAttribute('data-grade') || '';
+    var tdet = row.getAttribute('data-tr-detail') || '';
+    selectedTrophyFile = 'trop' + tid + '.png';
+    if (selImg) {
+      if (im && im.src) {
+        selImg.src = im.src;
+        selImg.style.display = '';
+        selectedTrophyDataUrl = im.src;
+      } else {
+        selImg.style.display = 'none';
+        selectedTrophyDataUrl = '';
+      }
+    }
+    if (selTitle) selTitle.textContent = tname;
+    if (selMeta) selMeta.textContent = '#' + tid + ' · ' + tgrade;
+    if (selDet) selDet.textContent = tdet;
+  }
+  for (var trI = 0; trI < trRows.length; trI++) {
+    trRows[trI].addEventListener('click', function() { selectTrophyRow(this); });
+  }
+  if (trRows.length > 0) trRows[0].classList.add('selected');
+
+  // 7. Lightbox 大图预览 & 原生保存/导出桥接（同时兼容 macOS WKWebView 与 Windows WebView2）
   var lb = document.getElementById('gp-lightbox');
+  var lbTitle = document.getElementById('gp-lb-title');
   var lbImg = document.getElementById('gp-lb-img');
   var lbDl = document.getElementById('gp-lb-dl');
   var lbCopy = document.getElementById('gp-lb-copy');
+  var lbPrev = document.getElementById('gp-lb-prev');
+  var lbNext = document.getElementById('gp-lb-next');
   var lbClose = document.getElementById('gp-lb-close');
+  var galleryImgs = Array.prototype.slice.call(document.querySelectorAll('.gp-gallery-img'));
+  var currentLbIdx = -1;
   var currentCardDataUrl = '';
   var currentCardName = 'applook-card.png';
 
-  function openLb(dataUrl, fileName) {
+  function openLb(dataUrl, fileName, idx) {
+    currentLbIdx = (typeof idx === 'number') ? idx : -1;
     currentCardDataUrl = dataUrl;
     currentCardName = fileName || 'applook-card.png';
     lbImg.src = dataUrl;
+    if (lbTitle) lbTitle.textContent = currentCardName;
     lbDl.href = dataUrl;
     lbDl.setAttribute('download', currentCardName);
+    if (lbPrev) lbPrev.style.display = (currentLbIdx >= 0 && galleryImgs.length > 1) ? '' : 'none';
+    if (lbNext) lbNext.style.display = (currentLbIdx >= 0 && galleryImgs.length > 1) ? '' : 'none';
     lb.classList.add('open');
   }
-  function postToNativeCard(action) {
+  function postToNativeCard(action, dataUrl, fileName) {
+    var url = dataUrl || currentCardDataUrl;
+    var fname = fileName || currentCardName;
+    var b64 = (url || '').replace(/^data:image\/[^;]+;base64,/, '');
     if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.applookCard) {
-      var b64 = currentCardDataUrl.replace(/^data:image\/[^;]+;base64,/, '');
       window.webkit.messageHandlers.applookCard.postMessage({
         action: action,
-        filename: currentCardName,
+        filename: fname,
         base64: b64
       });
       return true;
     }
+    if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
+      window.chrome.webview.postMessage(JSON.stringify({
+        type: 'applook:card',
+        action: action,
+        filename: fname,
+        base64: b64
+      }));
+      return true;
+    }
     return false;
   }
+  function triggerDownload(dataUrl, fileName) {
+    if (!dataUrl) return;
+    if (postToNativeCard('save', dataUrl, fileName)) return;
+    var a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = fileName || 'image.png';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
   if (lbDl) {
     lbDl.addEventListener('click', function(ev) {
-      if (postToNativeCard('save')) {
-        ev.preventDefault();
-      }
+      if (postToNativeCard('save')) ev.preventDefault();
     });
   }
   if (lbCopy) {
@@ -1168,17 +1572,74 @@ const GAME_UI_JS: &str = r#"
       }
     });
   }
+  if (lbPrev) lbPrev.addEventListener('click', function() {
+    if (currentLbIdx < 0 || galleryImgs.length < 2) return;
+    var ni = (currentLbIdx - 1 + galleryImgs.length) % galleryImgs.length;
+    openLb(galleryImgs[ni].src, galleryImgs[ni].alt || 'artwork.png', ni);
+  });
+  if (lbNext) lbNext.addEventListener('click', function() {
+    if (currentLbIdx < 0 || galleryImgs.length < 2) return;
+    var ni = (currentLbIdx + 1) % galleryImgs.length;
+    openLb(galleryImgs[ni].src, galleryImgs[ni].alt || 'artwork.png', ni);
+  });
   if (lbClose) lbClose.addEventListener('click', function() { lb.classList.remove('open'); });
   if (lb) lb.addEventListener('click', function(e) { if (e.target === lb) lb.classList.remove('open'); });
 
-  var imgs = document.querySelectorAll('.gp-gallery-img');
-  for (var g = 0; g < imgs.length; g++) {
-    imgs[g].addEventListener('click', function() {
-      openLb(this.src, this.alt || 'artwork.png');
+  for (var gi = 0; gi < galleryImgs.length; gi++) {
+    (function(idx) {
+      galleryImgs[idx].addEventListener('click', function() {
+        openLb(this.src, this.alt || 'artwork.png', idx);
+      });
+    })(gi);
+  }
+  // Files 列表中图片条目点击直接打开 Lightbox 预览
+  var fileClicks = document.querySelectorAll('[data-open-img]');
+  for (var fc = 0; fc < fileClicks.length; fc++) {
+    fileClicks[fc].addEventListener('click', function() {
+      var idx = parseInt(this.getAttribute('data-open-img') || '-1', 10);
+      if (idx >= 0 && galleryImgs[idx]) {
+        openLb(galleryImgs[idx].src, galleryImgs[idx].alt || 'artwork.png', idx);
+      }
     });
   }
 
-  // 离线 Canvas 渲染 1200x630 分享规格卡片 PNG
+  // 单个奖杯图标保存 & 批量导出全部图片/奖杯图标
+  if (selSaveBtn) {
+    selSaveBtn.addEventListener('click', function() {
+      if (selectedTrophyDataUrl) triggerDownload(selectedTrophyDataUrl, selectedTrophyFile);
+    });
+  }
+  var exportAllImgsBtn = document.getElementById('gp-export-all-imgs');
+  if (exportAllImgsBtn) {
+    exportAllImgsBtn.addEventListener('click', function() {
+      if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
+        window.chrome.webview.postMessage(JSON.stringify({ type: 'applook:export_images' }));
+        return;
+      }
+      for (var i = 0; i < galleryImgs.length; i++) {
+        triggerDownload(galleryImgs[i].src, galleryImgs[i].alt || ('image_' + i + '.png'));
+      }
+    });
+  }
+  var exportTrIconsBtn = document.getElementById('gp-export-trophy-icons');
+  if (exportTrIconsBtn) {
+    exportTrIconsBtn.addEventListener('click', function() {
+      if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
+        window.chrome.webview.postMessage(JSON.stringify({ type: 'applook:export_trophy_icons' }));
+        return;
+      }
+      var trImgs = document.querySelectorAll('.gp-tr-row');
+      for (var i = 0; i < trImgs.length; i++) {
+        var im = trImgs[i].querySelector('.gp-tr-icon');
+        if (im && im.src) {
+          var tid = trImgs[i].getAttribute('data-tr-id') || String(i);
+          triggerDownload(im.src, 'trop' + tid + '.png');
+        }
+      }
+    });
+  }
+
+  // 8. 离线 Canvas 渲染 1200x630 分享规格卡片 PNG
   var exportBtn = document.getElementById('gp-export-card');
   if (exportBtn) {
     exportBtn.addEventListener('click', function() {
@@ -1195,14 +1656,12 @@ const GAME_UI_JS: &str = r#"
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, 1200, 630);
 
-      // 右上角光晕
       var rad = ctx.createRadialGradient(980, 100, 20, 980, 100, 520);
       rad.addColorStop(0, (m.accent || '#3b82f6') + '55');
       rad.addColorStop(1, 'transparent');
       ctx.fillStyle = rad;
       ctx.fillRect(0, 0, 1200, 630);
 
-      // 卡片面板
       ctx.fillStyle = 'rgba(24,27,34,0.88)';
       ctx.strokeStyle = 'rgba(255,255,255,0.14)';
       ctx.lineWidth = 2;
@@ -1227,7 +1686,6 @@ const GAME_UI_JS: &str = r#"
         ctx.textAlign = 'left';
       }
 
-      // 右侧文字信息
       ctx.fillStyle = '#ffffff';
       ctx.font = 'bold 42px -apple-system, "PingFang SC", sans-serif';
       ctx.fillText((m.title || 'Game Package').slice(0, 28), 466, 148);
@@ -1261,7 +1719,7 @@ const GAME_UI_JS: &str = r#"
       ctx.font = '600 18px -apple-system, sans-serif';
       ctx.fillText('Generated by AppLook Game Inspector', 84, 540);
       var fname = (m.titleId || 'game') + '-card.png';
-      openLb(c.toDataURL('image/png'), fname);
+      openLb(c.toDataURL('image/png'), fname, -1);
     });
   }
 

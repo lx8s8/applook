@@ -59,6 +59,9 @@ namespace AppLook.App
         private static extern int applook_is_supported_path(byte[] pathUtf8);
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int applook_export_trophy_icons(byte[] pathUtf8, byte[] outDirUtf8);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
         private static extern void applook_free_string(IntPtr ptr);
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
@@ -234,6 +237,24 @@ namespace AppLook.App
             catch
             {
                 return false;
+            }
+        }
+
+        public static int ExportTrophyIcons(string path, string outDir)
+        {
+            if (!EnsureLoaded() || string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(outDir))
+                return -1;
+            try
+            {
+                return applook_export_trophy_icons(ToNullTerminatedUtf8(path), ToNullTerminatedUtf8(outDir));
+            }
+            catch (EntryPointNotFoundException)
+            {
+                return -1;
+            }
+            catch
+            {
+                return -1;
             }
         }
 

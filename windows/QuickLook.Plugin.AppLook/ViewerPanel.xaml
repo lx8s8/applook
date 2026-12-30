@@ -3,7 +3,16 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              SnapsToDevicePixels="True"
              UseLayoutRounding="True">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16">
-        <StackPanel x:Name="RootStack" MaxWidth="880" UseLayoutRounding="True"/>
-    </ScrollViewer>
+    <Grid x:Name="LayoutRoot">
+        <ScrollViewer x:Name="DefaultScroll"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled"
+                      Padding="16">
+            <StackPanel x:Name="RootStack" MaxWidth="880" UseLayoutRounding="True"/>
+        </ScrollViewer>
+        <Grid x:Name="GameHost"
+              Visibility="Collapsed"
+              Margin="14,10,14,12"
+              UseLayoutRounding="True"/>
+    </Grid>
 </UserControl>

@@ -2,6 +2,14 @@
 
 All notable changes to **AppLook** are documented in this file.
 
+## [0.4.1] - 2026-12-30
+
+### Added & Improved
+- **PS5 UCP v1 Trophy Parser & Two-Column Trophy Workbench**: Fixed PS5 `trophy00.ucp` entry table parsing (`0x60` table offset + `tropconf.json` / multi-language `tropmeta_<lang>.json` join), prioritized `trophy*.ucp` over `uds00.ucp`, added Base/DLC trophy group folding, live trophy language switching, grade filters, group cover + large selected trophy icon preview, and one-click export of all full-resolution trophy PNG icons and text lists (`applook_export_trophy_icons`).
+- **4K Artwork Preview, Lightbox & Lossless Export**: Raised PS4/PS5 media extraction limit from 8 MB to 32 MB (unlocking 4K `pic0/pic1/pic2.png`), added fast JPEG preview compression (3.6×–4.5× smaller JSON/HTML payload while keeping lossless original exports), DDS header codec/resolution inspection (`DDS · BC7 3840×2160`), full-screen image Lightbox with keyboard navigation & clipboard copy, and one-click export of single or all original images.
+- **Files & Details Folding, Live File Preview & Raw Extraction**: Added collapsible directory/system groups in `Files`, prefix-based auto-folding in `Details` (collapsing long `ageLevel` sections by default), proportional file size bars, sorting, inline preview (PNG/JPG images, pretty-printed JSON/XML, binary Hex dump), and direct raw file extraction (`applook_extract_game_entry`).
+- **Unified Light/Dark Theme & Collapsible Cover Sidebar**: Unified left cover pane and right workspace colors across both light and dark modes (fixing the dark-left / white-right mismatch in Light mode), added a **Hide/Show Cover** toggle button, and upgraded Windows QuickLook game layout to stretch smoothly across the full window viewport.
+
 ## [0.4.0] - 2026-12-30
 
 ### Added

@@ -8,7 +8,7 @@
     <PlatformTarget>AnyCPU</PlatformTarget>
     <Nullable>disable</Nullable>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <Version>0.4.0.0</Version>
+    <Version>0.4.1.0</Version>
     <Authors>AppLook Contributors</Authors>
     <Description>Cross-platform App Package Preview Plugin for QL-Win/QuickLook &amp; RustyFiles</Description>
   </PropertyGroup>
@@ -19,6 +19,8 @@
 
   <ItemGroup>
     <Reference Include="System.Runtime.Serialization" />
+    <Reference Include="System.Xml" />
+    <Reference Include="System.Xml.Linq" />
   </ItemGroup>
 
   <ItemGroup>

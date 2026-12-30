@@ -2011,3 +2011,167 @@ fn test_batch_rename_ffi_and_14_lang_game_html() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// 构造真实 PS5 UCP v1 格式二进制块（0x10=count, 0x14=0x40, 0x60起 32B名+u64BE偏移+u64BE大小+16B标志）
+fn build_real_ps5_ucp_v1(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let table_off = 0x60usize;
+    let mut data_off = table_off + entries.len() * 0x40;
+    let mut data_blob = Vec::new();
+    let mut table = Vec::with_capacity(entries.len() * 0x40);
+    for (name, bytes) in entries {
+        let mut row = [0u8; 0x40];
+        let nb = name.as_bytes();
+        let take = nb.len().min(31);
+        row[..take].copy_from_slice(&nb[..take]);
+        row[32..40].copy_from_slice(&(data_off as u64).to_be_bytes());
+        row[40..48].copy_from_slice(&(bytes.len() as u64).to_be_bytes());
+        table.extend_from_slice(&row);
+        data_blob.extend_from_slice(bytes);
+        data_off += bytes.len();
+        while !data_off.is_multiple_of(16) {
+            data_blob.push(0);
+            data_off += 1;
+        }
+    }
+    let total = table_off + table.len() + data_blob.len();
+    let mut out = vec![0u8; 0x60];
+    out[0..4].copy_from_slice(b"\xb2(\xc6\x0a");
+    out[4..8].copy_from_slice(&1u32.to_be_bytes());
+    out[8..16].copy_from_slice(&(total as u64).to_be_bytes());
+    out[0x10..0x14].copy_from_slice(&(entries.len() as u32).to_be_bytes());
+    out[0x14..0x18].copy_from_slice(&0x40u32.to_be_bytes());
+    out.extend_from_slice(&table);
+    out.extend_from_slice(&data_blob);
+    out
+}
+
+#[test]
+fn test_ps5_real_ucp_v1_tropconf_tropmeta_dds_and_export() {
+    let dir = temp_dir("ps5_ucp_v1");
+    let pkg_path = dir.join("ps5_real_v1.pkg");
+
+    let param_json = br#"{
+        "titleId": "PPSA04027",
+        "contentId": "EP4497-PPSA04027_00-00000000000000N1",
+        "conceptId": "234567",
+        "contentVersion": "02.310.100",
+        "masterVersion": "01.00",
+        "applicationCategoryType": 0,
+        "applicationDrmType": "standard",
+        "requiredSystemSoftwareVersion": "0x1300000000000000",
+        "sdkVersion": "0x1300000000000000",
+        "pubtools": { "creationDate": "2026-12-17 13:45:37", "toolVersion": "2.79" },
+        "localizedParameters": {
+            "defaultLanguage": "en-US",
+            "en-US": { "titleName": "Cyberpunk 2077" }
+        }
+    }"#;
+    let icon_png = build_synthetic_png(64, 64, [245, 220, 40]);
+    let grp_png = build_synthetic_png(64, 64, [30, 120, 220]);
+    let trop0_png = build_synthetic_png(64, 64, [200, 180, 255]);
+    let trop1_png = build_synthetic_png(64, 64, [180, 120, 60]);
+
+    let tropconf = br#"{
+        "schemaVersion": "1.00",
+        "trophyNpCommId": "NPWR24695_00",
+        "defaultLanguage": "en-US",
+        "groups": [{"id": "0001"}],
+        "trophies": [
+            {"id": "0000", "hidden": false, "grade": "P"},
+            {"id": "0001", "hidden": true, "grade": "G", "groupId": "0001"}
+        ]
+    }"#;
+    let tropmeta_zh = r#"{
+        "schemaVersion": "0.90",
+        "trophyNpCommId": "NPWR24695_00",
+        "metadata": {
+            "titleMetadata": {"name": "赛博朋克 2077"},
+            "groupMetadata": [{"id": "0001", "name": "《往日之影》"}],
+            "trophyMetadata": [
+                {"id": "0000", "name": "永不消逝", "detail": "解锁所有奖杯。"},
+                {"id": "0001", "name": "狗镇传奇", "detail": "完成往日之影主线。"}
+            ]
+        }
+    }"#.as_bytes();
+    let tropmeta_en = br#"{
+        "schemaVersion": "0.90",
+        "trophyNpCommId": "NPWR24695_00",
+        "metadata": {
+            "titleMetadata": {"name": "Cyberpunk 2077"},
+            "groupMetadata": [{"id": "0001", "name": "Phantom Liberty"}],
+            "trophyMetadata": [
+                {"id": "0000", "name": "Never Fade Away", "detail": "Unlock all trophies."},
+                {"id": "0001", "name": "Dogtown Legend", "detail": "Finish Phantom Liberty."}
+            ]
+        }
+    }"#;
+
+    let trophy_ucp = build_real_ps5_ucp_v1(&[
+        ("icon0_en-US.png", &grp_png),
+        ("trop0000.png", &trop0_png),
+        ("trop0001.png", &trop1_png),
+        ("tropconf.json", tropconf),
+        ("tropmeta_en-US.json", tropmeta_en),
+        ("tropmeta_zh-Hans.json", tropmeta_zh),
+    ]);
+    let uds_decoy = build_real_ps5_ucp_v1(&[("uds.json", br#"{"events":[]}"#)]);
+
+    // 合成 DX10 BC7 3840x2160 DDS 头
+    let mut dds_hdr = vec![0u8; 148];
+    dds_hdr[0..4].copy_from_slice(b"DDS ");
+    dds_hdr[12..16].copy_from_slice(&2160u32.to_le_bytes());
+    dds_hdr[16..20].copy_from_slice(&3840u32.to_le_bytes());
+    dds_hdr[80..84].copy_from_slice(&4u32.to_le_bytes());
+    dds_hdr[84..88].copy_from_slice(b"DX10");
+    dds_hdr[128..132].copy_from_slice(&98u32.to_le_bytes());
+
+    let cnt = build_cnt_blob(
+        0x0000_0001,
+        "EP4497-PPSA04027_00-00000000000000N1",
+        &[
+            (0x14a0, "uds/uds00.ucp", uds_decoy),
+            (0x1480, "trophy2/trophy00.ucp", trophy_ucp),
+            (0x2000, "param.json", param_json.to_vec()),
+            (0x1200, "icon0.png", icon_png),
+            (0x12a0, "pic0.dds", dds_hdr),
+        ],
+    );
+
+    let mut fih = vec![0u8; 0x100];
+    fih[0..4].copy_from_slice(b"\x7fFIH");
+    fih[0x58..0x60].copy_from_slice(&0x100u64.to_le_bytes());
+    fih.extend_from_slice(&cnt);
+    fs::write(&pkg_path, &fih).unwrap();
+
+    let info = applook_core::inspect_path(&pkg_path).unwrap();
+    let game = info.game.as_ref().unwrap();
+    assert_eq!(game.build_date.as_deref(), Some("2026-12-17"));
+    assert_eq!(game.required_firmware.as_deref(), Some("13.00"));
+    assert!(game
+        .files
+        .iter()
+        .any(|f| f.path == "pic0.dds" && f.codec.as_deref() == Some("DDS · BC7 3840×2160")));
+
+    let tr = game.trophies.as_ref().expect("real PS5 UCP v1 should parse");
+    assert_eq!(tr.np_comm_id.as_deref(), Some("NPWR24695_00"));
+    assert_eq!(tr.total, 2);
+    assert_eq!(tr.platinum, 1);
+    assert_eq!(tr.gold, 1);
+    assert_eq!(tr.icon_count, 2);
+    assert!(tr.group_icon_base64.is_some());
+    assert_eq!(tr.selected_language.as_deref(), Some("zh-Hans"));
+    assert_eq!(tr.items[0].name, "永不消逝");
+    assert_eq!(tr.items[1].group_name.as_deref(), Some("《往日之影》"));
+    assert!(tr.items[1].hidden);
+
+    let extracted = applook_core::formats::game_ps::extract_ps_pkg_entry_bytes(&pkg_path, "param.json")
+        .expect("should extract param.json");
+    assert!(String::from_utf8_lossy(&extracted).contains("PPSA04027"));
+
+    let icon_out = dir.join("exported_icons");
+    let count = applook_core::formats::game_ps::export_ps_pkg_trophy_icons(&pkg_path, &icon_out).unwrap();
+    assert_eq!(count, 3);
+    assert!(icon_out.join("trop0000.png").is_file());
+
+    let _ = fs::remove_dir_all(&dir);
+}

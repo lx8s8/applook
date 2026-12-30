@@ -493,6 +493,7 @@ pub fn inspect_ps2_iso(path: &Path, info: &mut PackageInfo) {
             size: e.size,
             size_human: format_bytes(e.size),
             codec: None,
+            ..Default::default()
         })
         .collect();
     game.entry_count = Some(files.len());
@@ -567,6 +568,7 @@ pub fn inspect_ps3_iso(path: &Path, info: &mut PackageInfo) {
             size: e.size,
             size_human: format_bytes(e.size),
             codec: None,
+            ..Default::default()
         })
         .collect();
     game.entry_count = Some(files.len());
@@ -665,6 +667,7 @@ pub fn inspect_xbox360_iso(path: &Path, info: &mut PackageInfo) {
             size: sz,
             size_human: format_bytes(sz),
             codec: None,
+            ..Default::default()
         })
         .collect();
 
@@ -759,10 +762,12 @@ pub fn inspect_ps5_folder(path: &Path, info: &mut PackageInfo) {
             game.media_images.push(m);
         }
     }
-    for bg_name in ["pic1.png", "pic0.png"] {
+    for bg_name in ["pic1.png", "pic0.png", "pic2.png", "shareoverlayimage.png"] {
         if let Ok(raw) = fs::read(sys_dir.join(bg_name)) {
-            if let Some(m) = encode_media_image(&format!("sce_sys/{bg_name}"), &raw, 960) {
-                if game.background_png_base64.is_none() || bg_name == "pic1.png" {
+            if let Some(m) = encode_media_image(&format!("sce_sys/{bg_name}"), &raw, 1280) {
+                if (game.background_png_base64.is_none() || bg_name == "pic1.png")
+                    && bg_name != "shareoverlayimage.png"
+                {
                     game.background_png_base64 = Some(m.png_base64.clone());
                 }
                 game.media_images.push(m);
@@ -906,6 +911,7 @@ pub fn inspect_xbox360_god_folder(path: &Path, info: &mut PackageInfo) {
                                 size: sz,
                                 size_human: format_bytes(sz),
                                 codec: Some("GOD Data".to_string()),
+                                ..Default::default()
                             });
                         }
                     }
@@ -1072,6 +1078,7 @@ fn collect_dir_game_files(root: &Path, cur: &Path, depth: u8, out: &mut Vec<Game
                 size: md.len(),
                 size_human: format_bytes(md.len()),
                 codec: None,
+                ..Default::default()
             });
         } else if md.is_dir() {
             collect_dir_game_files(root, &p, depth + 1, out);

@@ -613,6 +613,7 @@ fn populate_switch_files_and_breakdown(
             size: e.size,
             size_human: format_bytes(e.size),
             codec: e.codec.clone(),
+            ..Default::default()
         });
         if e.size > 0 {
             let lower = e.name.to_ascii_lowercase();
