@@ -1,0 +1,90 @@
+<Window x:Class="AppLook.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        Width="980"
+        Height="780"
+        MinWidth="700"
+        MinHeight="500"
+        WindowStartupLocation="CenterScreen"
+        AllowDrop="True"
+        SnapsToDevicePixels="True"
+        UseLayoutRounding="True"
+        Icon="Assets/AppLook.ico">
+    <Grid x:Name="RootGrid">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- 顶部工具栏 -->
+        <Border x:Name="ToolbarBorder" Grid.Row="0" BorderThickness="0,0,0,1" Padding="12,9,12,9">
+            <DockPanel LastChildFill="True">
+                <WrapPanel x:Name="ButtonBar" DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="BtnOpen" Click="OnOpenClick" Margin="0,0,7,0" Padding="11,5,11,5" Cursor="Hand" />
+                    <Button x:Name="BtnDiff" Click="OnDiffClick" Margin="0,0,7,0" Padding="11,5,11,5" Cursor="Hand" />
+                    <Button x:Name="BtnExport" Click="OnExportClick" IsEnabled="False" Margin="0,0,7,0" Padding="11,5,11,5" Cursor="Hand" />
+                    <Button x:Name="BtnAdb" Click="OnAdbInstallClick" Visibility="Collapsed" Margin="0,0,7,0" Padding="11,5,11,5" Cursor="Hand" />
+                    <Button x:Name="BtnAssoc" Click="OnFileAssocClick" Margin="0,0,7,0" Padding="11,5,11,5" Cursor="Hand" />
+                    <Button x:Name="BtnIntegration" Click="OnIntegrationClick" Margin="0,0,10,0" Padding="11,5,11,5" Cursor="Hand" />
+                </WrapPanel>
+
+                <TextBlock x:Name="StatusText"
+                           VerticalAlignment="Center"
+                           HorizontalAlignment="Right"
+                           TextTrimming="CharacterEllipsis"
+                           FontSize="12"
+                           Margin="4,0,2,0" />
+            </DockPanel>
+        </Border>
+
+        <!-- 内容区：WebView2 主渲染 + 缺失运行时回退面板 + 拖拽遮罩 -->
+        <Grid Grid.Row="1">
+            <wv2:WebView2 x:Name="WebView" AllowExternalDrop="True" />
+
+            <!-- WebView2 缺失时的友好回退视图 -->
+            <ScrollViewer x:Name="FallbackPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="24">
+                <StackPanel MaxWidth="760">
+                    <Border x:Name="FallbackCard" CornerRadius="10" BorderThickness="1" Padding="20" Margin="0,0,0,14">
+                        <StackPanel>
+                            <TextBlock x:Name="FallbackTitle" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,8" TextWrapping="Wrap" />
+                            <TextBlock x:Name="FallbackBody" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,14" LineHeight="20" />
+                            <Button x:Name="BtnDownloadWebView" Click="OnDownloadWebViewClick" HorizontalAlignment="Left" Padding="14,6,14,6" Cursor="Hand" />
+                        </StackPanel>
+                    </Border>
+                    <Border x:Name="FallbackReportCard" Visibility="Collapsed" CornerRadius="10" BorderThickness="1" Padding="18">
+                        <TextBox x:Name="FallbackReportText"
+                                 IsReadOnly="True"
+                                 BorderThickness="0"
+                                 Background="Transparent"
+                                 TextWrapping="Wrap"
+                                 FontFamily="Consolas"
+                                 FontSize="12" />
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- 拖拽提示遮罩（拖到工具栏或无 WebView2 时展示） -->
+            <Border x:Name="DropOverlay"
+                    Visibility="Collapsed"
+                    IsHitTestVisible="False"
+                    Background="#CC1C1D21"
+                    Padding="24">
+                <Border BorderBrush="#60A5FA"
+                        BorderThickness="2"
+                        CornerRadius="14"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Padding="32,22,32,22"
+                        Background="#E626282E">
+                    <TextBlock x:Name="DropOverlayText"
+                               Foreground="#EEF0F4"
+                               FontSize="16"
+                               FontWeight="SemiBold"
+                               TextWrapping="Wrap"
+                               TextAlignment="Center" />
+                </Border>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

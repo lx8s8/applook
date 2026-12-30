@@ -238,7 +238,6 @@ pub struct Strings {
     pub modal_contrib_prefix: &'static str,
     pub modal_no_desc: &'static str,
     pub tooltip_rule_detail: &'static str,
-    pub footer_tagline: &'static str,
 }
 
 const STR_EN: Strings = Strings {
@@ -328,7 +327,6 @@ const STR_EN: Strings = Strings {
     modal_contrib_prefix: "Rule contributors: ",
     modal_no_desc: "Matched from offline LibChecker-Rules; no detailed description is listed upstream yet.",
     tooltip_rule_detail: "Click to view library details",
-    footer_tagline: "Cross-platform App Package Inspector",
 };
 
 const STR_ZH_HANS: Strings = Strings {
@@ -418,7 +416,6 @@ const STR_ZH_HANS: Strings = Strings {
     modal_contrib_prefix: "规则贡献者：",
     modal_no_desc: "该规则来自离线 LibChecker-Rules 规则库，上游暂未收录详细文字说明。",
     tooltip_rule_detail: "点击查看库详情",
-    footer_tagline: "跨平台应用包快速预览与深度分析",
 };
 
 const STR_ZH_HANT: Strings = Strings {
@@ -508,7 +505,6 @@ const STR_ZH_HANT: Strings = Strings {
     modal_contrib_prefix: "規則貢獻者：",
     modal_no_desc: "此規則來自離線 LibChecker-Rules，上游暫無詳細文字說明。",
     tooltip_rule_detail: "點擊檢視函式庫詳情",
-    footer_tagline: "跨平台應用安裝包快速預覽與深度分析",
 };
 
 const STR_JA: Strings = Strings {
@@ -598,7 +594,6 @@ const STR_JA: Strings = Strings {
     modal_contrib_prefix: "貢献者：",
     modal_no_desc: "オフライン LibChecker-Rules から一致しましたが、説明文は未登録です。",
     tooltip_rule_detail: "クリックして詳細を表示",
-    footer_tagline: "クロスプラットフォーム アプリパッケージ解析ツール",
 };
 
 const STR_KO: Strings = Strings {
@@ -688,7 +683,6 @@ const STR_KO: Strings = Strings {
     modal_contrib_prefix: "규칙 기여자: ",
     modal_no_desc: "오프라인 LibChecker-Rules에서 일치했으나 상세 설명이 아직 없습니다.",
     tooltip_rule_detail: "클릭하여 라이브러리 상세 보기",
-    footer_tagline: "크로스 플랫폼 앱 패키지 미리보기 및 분석기",
 };
 
 const STR_DE: Strings = Strings {
@@ -778,7 +772,6 @@ const STR_DE: Strings = Strings {
     modal_contrib_prefix: "Mitwirkende: ",
     modal_no_desc: "Aus offline LibChecker-Rules erkannt; bisher ohne Beschreibung.",
     tooltip_rule_detail: "Für Bibliotheksdetails klicken",
-    footer_tagline: "Plattformübergreifender App-Paket-Inspektor",
 };
 
 const STR_ES: Strings = Strings {
@@ -868,7 +861,6 @@ const STR_ES: Strings = Strings {
     modal_contrib_prefix: "Colaboradores: ",
     modal_no_desc: "Coincidencia de LibChecker-Rules sin conexión; aún sin descripción.",
     tooltip_rule_detail: "Clic para ver detalles de la biblioteca",
-    footer_tagline: "Inspector multiplataforma de paquetes de apps",
 };
 
 const STR_FR: Strings = Strings {
@@ -958,7 +950,6 @@ const STR_FR: Strings = Strings {
     modal_contrib_prefix: "Contributeurs : ",
     modal_no_desc: "Identifié via LibChecker-Rules hors ligne ; aucune description disponible.",
     tooltip_rule_detail: "Cliquer pour les détails",
-    footer_tagline: "Inspecteur multiplateforme de paquets d'applications",
 };
 
 const STR_PT: Strings = Strings {
@@ -1048,7 +1039,6 @@ const STR_PT: Strings = Strings {
     modal_contrib_prefix: "Contribuidores: ",
     modal_no_desc: "Identificado pelo LibChecker-Rules offline; sem descrição disponível.",
     tooltip_rule_detail: "Clique para detalhes da biblioteca",
-    footer_tagline: "Inspetor multiplataforma de pacotes de apps",
 };
 
 const STR_RU: Strings = Strings {
@@ -1138,7 +1128,6 @@ const STR_RU: Strings = Strings {
     modal_contrib_prefix: "Участники: ",
     modal_no_desc: "Определено через офлайн LibChecker-Rules; подробное описание отсутствует.",
     tooltip_rule_detail: "Нажмите для описания библиотеки",
-    footer_tagline: "Кроссплатформенный инспектор пакетов приложений",
 };
 
 const STR_AR: Strings = Strings {
@@ -1228,7 +1217,6 @@ const STR_AR: Strings = Strings {
     modal_contrib_prefix: "المساهمون: ",
     modal_no_desc: "تم التطابق من قاعدة LibChecker-Rules دون اتصال؛ لا يوجد وصف مفصل بعد.",
     tooltip_rule_detail: "انقر لعرض تفاصيل المكتبة",
-    footer_tagline: "فاحص حزم التطبيقات متعدد المنصات",
 };
 
 const STR_IT: Strings = Strings {
@@ -1318,7 +1306,6 @@ const STR_IT: Strings = Strings {
     modal_contrib_prefix: "Contributori: ",
     modal_no_desc: "Trovato in LibChecker-Rules offline; nessuna descrizione disponibile.",
     tooltip_rule_detail: "Clicca per i dettagli",
-    footer_tagline: "Ispettore multipiattaforma di pacchetti app",
 };
 
 const STR_TR: Strings = Strings {
@@ -1408,7 +1395,6 @@ const STR_TR: Strings = Strings {
     modal_contrib_prefix: "Katkıda Bulunanlar: ",
     modal_no_desc: "Çevrimdışı LibChecker-Rules ile eşleşti; henüz açıklama eklenmemiş.",
     tooltip_rule_detail: "Kütüphane ayrıntılarını görüntüle",
-    footer_tagline: "Çok Platformlu Uygulama Paketi İnceleyici",
 };
 
 const STR_VI: Strings = Strings {
@@ -1498,7 +1484,6 @@ const STR_VI: Strings = Strings {
     modal_contrib_prefix: "Người đóng góp: ",
     modal_no_desc: "Khớp từ LibChecker-Rules ngoại tuyến; chưa có mô tả chi tiết.",
     tooltip_rule_detail: "Nhấp để xem chi tiết thư viện",
-    footer_tagline: "Trình kiểm tra gói ứng dụng đa nền tảng",
 };
 
 /// 主机游戏包专属预览界面的 14 语言静态文案

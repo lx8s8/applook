@@ -22,7 +22,13 @@ All notable changes to **AppLook** are documented in this file.
 - **macOS Installer & DMG Safety**: Gracefully quits running `AppLook` instances before replacing `/Applications/AppLook.app`.
 - **Code Quality**: Resolved all `cargo clippy --workspace --all-targets -- -D warnings` lints across the workspace.
 
-## [0.3.1] - 2026-12-26
+## [0.3.2] - 2026-12-24
+
+### Added & Fixed
+- **Standalone Windows Desktop App (`AppLook.exe`)**: Added a full Windows WPF + WebView2 standalone app (`windows/AppLook.App`) with drag-and-drop single inspection, two-package Diff, Markdown/JSON/PNG export, ADB Install, file association manager, and integration diagnostics.
+- **Windows Installer Improvements**: Improved `scripts/install-windows.ps1` execution-policy handling and de-elevation; trimmed verbose welcome/promo copy for a cleaner UI.
+
+## [0.3.1] - 2026-12-24
 
 ### Fixed
 - **Windows Explorer Thumbnails in AppContainer Sandbox**: Streamed `IStream` directly in memory inside `applook-win-thumb`, granted `ALL APPLICATION PACKAGES` read/execute ACL automatically, and refreshed Explorer thumbnail cache cleanly.

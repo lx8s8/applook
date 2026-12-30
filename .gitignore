@@ -8,12 +8,15 @@ macos/*.xcodeproj/
 macos/DerivedData/
 *.xcarchive
 *.app
+!windows/AppLook.App/
+!windows/AppLook.App
 *.appex
 .DS_Store
 
 # Windows / .NET
 windows/**/bin/
 windows/**/obj/
+windows/**/native/
 windows/.vs/
 windows/dist/
 *.qlplugin
