@@ -299,17 +299,28 @@ final class BatchRenameWindowController: NSWindowController, NSTableViewDataSour
         updateSummary()
     }
 
-    /// 执行已勾选条目的批量重命名并自动写入 JSONL 回滚日志
+    /// 返回应用专属的重命名历史存放目录（~/Library/Application Support/AppLook/rename-history）
+    private static func historyDirectoryURL() -> URL? {
+        guard let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        let dir = appSupport.appendingPathComponent("AppLook/rename-history", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    /// 执行已勾选条目的批量重命名并自动将撤销记录保存至应用专属目录（标准 JSON，不写入目标文件夹）
     @objc private func applyBatchRename() {
-        guard let dir = selectedDirURL else { return }
+        guard selectedDirURL != nil else { return }
         let selectedItems = rows.filter { $0.enabled && $0.item.changed }.map { $0.item }
         guard !selectedItems.isEmpty else { return }
 
+        let histDir = Self.historyDirectoryURL()
         applyBtn.isEnabled = false
         summaryLabel.stringValue = isZh ? "正在执行批量重命名…" : "Applying batch rename..."
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let resp = AppLookBridge.applyBatchRename(items: selectedItems, logDirURL: dir)
+            let resp = AppLookBridge.applyBatchRename(items: selectedItems, logDirURL: histDir)
             DispatchQueue.main.async {
                 guard let self else { return }
                 guard let resp else {
@@ -334,8 +345,8 @@ final class BatchRenameWindowController: NSWindowController, NSTableViewDataSour
                     : "Renamed \(resp.applied) file(s)"
                 if let lp = resp.log_path {
                     alert.informativeText = self.isZh
-                        ? "已保存撤销日志：\n\(lp)\n可随时通过「从日志撤销…」还原。"
-                        : "Revert log saved to:\n\(lp)\nUse \"Revert from Log…\" anytime to undo."
+                        ? "已保存撤销记录：\n\(lp)\n可随时通过「从日志撤销…」还原。"
+                        : "Undo record saved to:\n\(lp)\nUse \"Revert from Log…\" anytime to undo."
                 }
                 alert.runModal()
                 self.rescan()
@@ -343,18 +354,20 @@ final class BatchRenameWindowController: NSWindowController, NSTableViewDataSour
         }
     }
 
-    /// 选择历史 applook_rename_*.log 回滚日志还原原始文件名
+    /// 选择历史重命名记录文件（.json 或旧版 .log）还原原始文件名
     @objc func revertFromLog() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        if let dir = selectedDirURL {
+        if let histDir = Self.historyDirectoryURL() {
+            panel.directoryURL = histDir
+        } else if let dir = selectedDirURL {
             panel.directoryURL = dir
         }
         panel.message = isZh
-            ? "选择重命名日志文件 (applook_rename_*.log) 以还原"
-            : "Select an applook_rename_*.log file to revert renamed packages"
+            ? "选择重命名记录文件 (applook_rename_*.json) 以还原"
+            : "Select a rename history file (applook_rename_*.json) to revert"
         guard panel.runModal() == .OK, let logURL = panel.url else { return }
 
         guard let resp = AppLookBridge.revertRenameLog(logURL: logURL, dryRun: false) else {

@@ -55,7 +55,7 @@
 
 - **Inspecteur de jeux console** : Prise en charge hors ligne complète PS5/PS4/PS3/PS2, Switch, Wii U NUS et Xbox 360 (jaquette, trophées, galerie et carte de partage).
 - **Support complet de Linux (zéro dépendance GTK/WebKit)** : Binaire unique `applook-linux` combinant thumbnailer freedesktop (Nautilus, Dolphin, Thunar, Nemo, RustyFiles) et fenêtre d'aperçu locale sans scintillement.
-- **Renommage par lot &amp; annulation** : Modèles personnalisables (`{title} [{tid}] [v{version}]`) avec journal JSONL de restauration.
+- **Renommage par lot &amp; annulation** : Modèles personnalisables (`{title} [{tid}] [v{version}]`) avec historique JSON de restauration.
 - **Mise à jour automatique intégrée (macOS &amp; Windows)** : Vérification GitHub Releases avec contrôle `SHA256SUMS.txt` et installation en un clic.
 - **Finitions visuelles &amp; Diff** : Suppression des flashs blancs sur macOS, coins arrondis nets sur Windows HiDPI et comparaison Diff. Voir [CHANGELOG.md](CHANGELOG.md).
 

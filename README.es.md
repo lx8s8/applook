@@ -55,7 +55,7 @@
 
 - **Inspector de juegos de consola**: Soporte offline en Rust puro para PS5/PS4/PS3/PS2, Nintendo Switch, Wii U NUS y Xbox 360 con portada ambiental, trofeos, galería y exportación de tarjeta.
 - **Soporte completo de Linux**: Binario único `applook-linux` (sin dependencias GTK/WebKit) con generador de miniaturas (Nautilus, Dolphin, Thunar, Nemo, RustyFiles) y ventana de vista previa local sin parpadeos.
-- **Renombrado por lotes y reversión**: Plantillas personalizables (`{title} [{tid}] [v{version}]`) con registros JSONL automáticos.
+- **Renombrado por lotes y reversión**: Plantillas personalizables (`{title} [{tid}] [v{version}]`) con historial JSON automático para deshacer.
 - **Actualizador automático integrado (macOS y Windows)**: Comprobación de GitHub Releases con verificación `SHA256SUMS.txt` y actualización en un clic.
 - **Mejoras visuales y Diff**: Cambio sin destellos blancos en macOS, corrección de esquinas redondeadas HiDPI en Windows y comparación Diff de dos paquetes. Consulta [CHANGELOG.md](CHANGELOG.md).
 

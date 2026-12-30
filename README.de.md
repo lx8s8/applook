@@ -55,7 +55,7 @@
 
 - **Konsolenspiel-Inspektor**: Vollständige Offline-Analyse für PS5/PS4/PS3/PS2, Nintendo Switch, Wii U und Xbox 360 inkl. Trophäen, Bildergalerie und Share-Card-Export.
 - **Vollständige Linux-Unterstützung**: Einzelne Rust-Binärdatei `applook-linux` (ohne zusätzliche GUI-Abhängigkeiten) als Dateimanager-Thumbnailer (Nautilus / Dolphin / Thunar / Nemo / RustyFiles) und leichtgewichtiges lokales Vorschaufenster.
-- **Stapel-Umbenennung &amp; Rückgängig-Protokoll**: Frei konfigurierbare Vorlagen (`{title} [{tid}] [v{version}]`) mit automatischen JSONL-Rollback-Logs.
+- **Stapel-Umbenennung &amp; Rückgängig-Protokoll**: Frei konfigurierbare Vorlagen (`{title} [{tid}] [v{version}]`) mit automatischem JSON-Verlauf zum Rückgängigmachen.
 - **Integrierter Auto-Updater (macOS &amp; Windows)**: GitHub-Releases-Prüfung mit `SHA256SUMS.txt`-Verifikation und Ein-Klick-Update.
 - **Visueller Feinschliff &amp; Diff**: Flimmerfreier macOS-Dual-WebView-Wechsel, behobene Windows-HiDPI-Ecken sowie 2-Paket-Diff und Export (PNG/MD/JSON). Vollständiges Protokoll in [CHANGELOG.md](CHANGELOG.md).
 

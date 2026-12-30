@@ -55,7 +55,7 @@
 
 - **فاحص حزم ألعاب الأجهزة المنزلية**: دعم كامل بدون اتصال لـ PS5/PS4/PS3/PS2 وSwitch وWii U NUS وXbox 360 مع الغلاف والجوائز ومعرض الصور.
 - **دعم Linux الكامل (دون تبعيات GTK/WebKit)**: ملف تنفيذي واحد `applook-linux` يوفّر مصغّرات freedesktop (Nautilus وDolphin وThunar وNemo وRustyFiles) ونافذة معاينة محلية بدون وميض.
-- **إعادة التسمية الدفعية وسجل التراجع**: قوالب مخصصة (`{title} [{tid}] [v{version}]`) مع سجلات تراجع JSONL تلقائية.
+- **إعادة التسمية الدفعية وسجل التراجع**: قوالب مخصصة (`{title} [{tid}] [v{version}]`) مع سجل تراجع JSON تلقائي.
 - **تحديث تلقائي مدمج (macOS وWindows)**: فحص GitHub Releases مع التحقق عبر `SHA256SUMS.txt` والتحديث بنقرة واحدة.
 - **تحسينات بصرية ومقارنة Diff**: إزالة الوميض الأبيض على macOS وإصلاح الزوايا المستديرة على Windows HiDPI. طالع [CHANGELOG.md](CHANGELOG.md).
 

@@ -782,8 +782,8 @@ fn handle_rename_api(body: &[u8], state: &Arc<Mutex<AppState>>) -> RenameResp {
         };
     }
 
-    let log_dir = target.parent();
-    match applook_core::rename::apply_rename_plan(std::slice::from_ref(&plan), log_dir) {
+    let log_dir = applook_core::rename::default_history_dir();
+    match applook_core::rename::apply_rename_plan(std::slice::from_ref(&plan), log_dir.as_deref()) {
         Ok((cnt, log_path)) => {
             if let Ok(mut guard) = state.lock() {
                 if cnt > 0 {

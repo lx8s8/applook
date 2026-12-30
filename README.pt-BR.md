@@ -55,7 +55,7 @@
 
 - **Inspetor de jogos de console**: Suporte offline completo para PS5/PS4/PS3/PS2, Nintendo Switch, Wii U NUS e Xbox 360 com capa, troféus, galeria e cartão de compartilhamento.
 - **Suporte completo ao Linux (sem GTK/WebKit)**: Binário único `applook-linux` atuando como thumbnailer freedesktop (Nautilus, Dolphin, Thunar, Nemo, RustyFiles) e painel local sem piscar.
-- **Renomeação em lote e reversão**: Modelos personalizáveis (`{title} [{tid}] [v{version}]`) com logs JSONL de rollback.
+- **Renomeação em lote e reversão**: Modelos personalizáveis (`{title} [{tid}] [v{version}]`) com histórico JSON para desfazer.
 - **Atualizador automático integrado (macOS e Windows)**: Verificação no GitHub Releases com `SHA256SUMS.txt` e atualização em um clique.
 - **Acabamento visual e Diff**: Troca sem flash branco no macOS, cantos arredondados nítidos no Windows HiDPI e modo Diff. Veja [CHANGELOG.md](CHANGELOG.md).
 

@@ -12,27 +12,34 @@ fn main() {
             "Usage:\n  \
              applook-cli <file_path> [--json] [--html <out.html>] [--md <out.md>] [--icon <out.png>] [--lang <locale>]\n  \
              applook-cli --diff <old_pkg> <new_pkg> [--json] [--html <out.html>] [--lang <locale>]\n  \
-             applook-cli --batch-rename <dir_or_file> [--recursive] [--pattern <tpl>] [--apply]\n  \
-             applook-cli --revert <applook_rename_*.log> [--apply]"
+             applook-cli --batch-rename <dir_or_file> [--recursive] [--pattern <tpl>] [--log-dir <dir>] [--no-log] [--apply]\n  \
+             applook-cli --revert <applook_rename_*.json> [--apply]"
         );
         process::exit(1);
     }
 
-    // 批量 / 单文件规范重命名模式（默认 Dry-run，传 --apply 执行并生成回滚日志）
+    // 批量 / 单文件重命名模式（默认 Dry-run，传 --apply 执行并写入标准 JSON 历史记录）
     if args[0] == "--batch-rename" || args[0] == "--rename" {
         if args.len() < 2 {
-            eprintln!("Usage: applook-cli --batch-rename <dir_or_file> [--recursive] [--pattern <tpl>] [--apply]");
+            eprintln!("Usage: applook-cli --batch-rename <dir_or_file> [--recursive] [--pattern <tpl>] [--log-dir <dir>] [--no-log] [--apply]");
             process::exit(2);
         }
         let target = Path::new(&args[1]);
         let mut recursive = false;
         let mut apply = false;
+        let mut no_log = false;
+        let mut custom_log_dir: Option<String> = None;
         let mut pattern: Option<String> = None;
         let mut i = 2;
         while i < args.len() {
             match args[i].as_str() {
                 "--recursive" | "-r" => recursive = true,
                 "--apply" => apply = true,
+                "--no-log" => no_log = true,
+                "--log-dir" if i + 1 < args.len() => {
+                    custom_log_dir = Some(args[i + 1].clone());
+                    i += 1;
+                }
                 "--pattern" | "--name-pattern" if i + 1 < args.len() => {
                     pattern = Some(args[i + 1].clone());
                     i += 1;
@@ -72,16 +79,18 @@ fn main() {
             }
         }
         if apply {
-            let log_dir = if target.is_dir() {
-                Some(target)
+            let log_dir_owned = if no_log {
+                None
+            } else if let Some(d) = custom_log_dir {
+                Some(std::path::PathBuf::from(d))
             } else {
-                target.parent()
+                applook_core::rename::default_history_dir()
             };
-            match applook_core::rename::apply_rename_plan(&plan, log_dir) {
+            match applook_core::rename::apply_rename_plan(&plan, log_dir_owned.as_deref()) {
                 Ok((cnt, log_p)) => {
                     println!("已重命名 {cnt} 个文件。");
                     if let Some(lp) = log_p {
-                        println!("回滚日志已保存: {}", lp.display());
+                        println!("撤销记录已保存: {}", lp.display());
                     }
                 }
                 Err(e) => {
@@ -95,10 +104,10 @@ fn main() {
         return;
     }
 
-    // 回滚重命名日志模式
+    // 还原重命名记录模式
     if args[0] == "--revert" {
         if args.len() < 2 {
-            eprintln!("Usage: applook-cli --revert <applook_rename_*.log> [--apply]");
+            eprintln!("Usage: applook-cli --revert <applook_rename_*.json> [--apply]");
             process::exit(2);
         }
         let log_path = Path::new(&args[1]);

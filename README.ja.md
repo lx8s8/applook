@@ -55,7 +55,7 @@
 
 - **コンソールゲーム完全対応**：PS5/PS4/PS3/PS2・Switch・Wii U・Xbox 360 をオフライン解析し、カバーアート、トロフィー、ギャラリー、共有カード出力を提供。
 - **Linux フルサポート**：単一バイナリ `applook-linux`（追加 GUI 依存なし）でファイルマネージャーのサムネイル（Nautilus / Dolphin / Thunar / Nemo / RustyFiles）と軽量ローカルプレビューウィンドウを提供。
-- **一括クリーンリネーム＆ロールバックログ**：テンプレート指定（`{title} [{tid}] [v{version}]`）と JSONL 復元ログに対応。
+- **一括リネーム＆元に戻す**：テンプレート指定（`{title} [{tid}] [v{version}]`）と JSON 復元履歴に対応。
 - **自動アップデート機能（macOS &amp; Windows）**：GitHub Releases チェック、`SHA256SUMS.txt` 検証、ワンクリック更新＆再起動。
 - **クロスプラットフォーム品質向上**：macOS の切替時ホワイトフラッシュ・下部余白を完全解消、Windows 高 DPI 環境の角丸崩れを修正。詳細は [CHANGELOG.md](CHANGELOG.md) を参照。
 

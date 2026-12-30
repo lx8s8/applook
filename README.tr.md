@@ -55,7 +55,7 @@
 
 - **Konsol Oyunu İnceleyici**: PS5/PS4/PS3/PS2, Nintendo Switch, Wii U NUS ve Xbox 360 için tam çevrimdışı analiz, kupa listesi, galeri ve paylaşım kartı.
 - **Tam Linux Desteği (GTK/WebKit Bağımlılığı Yok)**: Tek `applook-linux` ikilisi ile freedesktop küçük resim üreticisi (Nautilus, Dolphin, Thunar, Nemo, RustyFiles) ve titreşimsiz yerel önizleme paneli.
-- **Toplu Yeniden Adlandırma ve Geri Alma**: Özelleştirilebilir şablonlar (`{title} [{tid}] [v{version}]`) ve otomatik JSONL geri alma günlüğü.
+- **Toplu Yeniden Adlandırma ve Geri Alma**: Özelleştirilebilir şablonlar (`{title} [{tid}] [v{version}]`) ve otomatik JSON geri alma geçmişi.
 - **Yerleşik Otomatik Güncelleyici (macOS ve Windows)**: GitHub Releases denetimi, `SHA256SUMS.txt` doğrulaması ve tek tıkla güncelleme.
 - **Görsel İyileştirmeler ve Diff**: macOS'ta beyaz parlamasız geçiş, Windows HiDPI yuvarlatılmış köşe düzeltmesi ve 2 paketli Diff. Ayrıntılar: [CHANGELOG.md](CHANGELOG.md).
 

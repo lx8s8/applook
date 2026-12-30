@@ -55,7 +55,7 @@
 
 - **कंसोल गेम इंस्पेक्टर**: PS5/PS4/PS3/PS2, Nintendo Switch, Wii U NUS और Xbox 360 के लिए पूर्ण ऑफ़लाइन विश्लेषण।
 - **पूर्ण Linux सपोर्ट (बिना GTK/WebKit)**: एकल Rust बाइनरी `applook-linux` जो freedesktop थंबनेलर (Nautilus, Dolphin, Thunar, Nemo, RustyFiles) और फ़्लिकर-मुक्त लोकल प्रीव्यू वर्कबेंच प्रदान करता है।
-- **बैच रीनेम और रोलबैक लॉग**: कस्टम टेम्पलेट (`{title} [{tid}] [v{version}]`) और स्वचालित JSONL रीवर्ट लॉग।
+- **बैच रीनेम और रोलबैक लॉग**: कस्टम टेम्पलेट (`{title} [{tid}] [v{version}]`) और स्वचालित JSON रीवर्ट इतिहास।
 - **बिल्ट-इन ऑटो-अपडेटर (macOS व Windows)**: GitHub Releases जाँच, `SHA256SUMS.txt` सत्यापन और एक-क्लिक अपडेट।
 - **दृश्य सुधार और Diff**: macOS में व्हाइट-फ़्लैश रहित स्विचिंग, Windows HiDPI गोलाकार कोने ठीक और 2-पैकेज Diff। विवरण: [CHANGELOG.md](CHANGELOG.md)।
 

@@ -1,7 +1,8 @@
-//! 通用安装包与游戏包规范重命名引擎（参考 Loopayeh/pkg-viewer）
+//! 通用安装包与游戏包重命名引擎
 //! - 支持模板占位符：`{title}` `{tid}` `{cid}` `{version}` `{region}` `{type}` `{console}` `{pkg}` `{code}` `{orig}`
-//! - 支持单文件预览/执行、目录批量扫描（可选递归）、自动写入 JSONL 回滚日志与一键还原
+//! - 支持单文件预览/执行、目录批量扫描（可选递归）、标准 JSON 历史记录与一键还原（同时兼容旧版逐行日志）
 
+use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -19,6 +20,44 @@ pub struct RenamePlanItem {
     pub changed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+}
+
+/// 标准 JSON 重命名历史文件结构（避免使用易被安全软件误报的 JSONL 格式）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct RenameHistoryFile {
+    app: String,
+    schema: String,
+    created_at: String,
+    items: Vec<RenamePlanItem>,
+}
+
+/// 返回应用专属的重命名历史存放目录（避免在用户目标目录内创建额外文件触发安全拦截）
+pub fn default_history_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        let home = env::var_os("HOME")?;
+        Some(
+            PathBuf::from(home)
+                .join("Library")
+                .join("Application Support")
+                .join("AppLook")
+                .join("rename-history"),
+        )
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let base = env::var_os("LOCALAPPDATA")
+            .or_else(|| env::var_os("APPDATA"))
+            .map(PathBuf::from)?;
+        Some(base.join("AppLook").join("rename-history"))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let base = env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?;
+        Some(base.join("applook").join("rename-history"))
+    }
 }
 
 /// 根据模板生成建议文件名（含原扩展名）；若 pattern 为 None，使用默认规范格式
@@ -250,17 +289,19 @@ pub fn apply_rename_plan(
 
     let log_path = if !applied.is_empty() {
         if let Some(dir) = log_dir {
-            let ts = Local::now().format("%Y%m%d_%H%M%S");
-            let lp = dir.join(format!("applook_rename_{ts}.log"));
-            let mut lines = String::new();
-            for rec in &applied {
-                if let Ok(line) = serde_json::to_string(rec) {
-                    lines.push_str(&line);
-                    lines.push('\n');
+            if fs::create_dir_all(dir).is_ok() {
+                let ts = Local::now().format("%Y%m%d_%H%M%S");
+                let lp = dir.join(format!("applook_rename_{ts}.json"));
+                let history = RenameHistoryFile {
+                    app: "AppLook".to_string(),
+                    schema: "rename-history-v1".to_string(),
+                    created_at: Local::now().to_rfc3339(),
+                    items: applied.clone(),
+                };
+                match serde_json::to_string_pretty(&history) {
+                    Ok(body) if fs::write(&lp, &body).is_ok() => Some(lp),
+                    _ => None,
                 }
-            }
-            if fs::write(&lp, lines).is_ok() {
-                Some(lp)
             } else {
                 None
             }
@@ -274,12 +315,21 @@ pub fn apply_rename_plan(
     Ok((applied.len(), log_path))
 }
 
-/// 根据回滚日志还原原始文件名（dry_run=true 时仅预览不改盘）
-pub fn revert_rename_log(log_path: &Path, dry_run: bool) -> Result<Vec<RenamePlanItem>, String> {
-    let content =
-        fs::read_to_string(log_path).map_err(|e| format!("读取回滚日志失败: {e}"))?;
-    let mut records: Vec<RenamePlanItem> = Vec::new();
-    for line in content.lines() {
+/// 解析重命名历史文件内容（支持标准 JSON 对象/数组，并向下兼容旧版逐行记录）
+fn parse_rename_history(content: &str) -> Vec<RenamePlanItem> {
+    let trimmed = content.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    if let Ok(doc) = serde_json::from_str::<RenameHistoryFile>(trimmed) {
+        return doc.items;
+    }
+    if let Ok(list) = serde_json::from_str::<Vec<RenamePlanItem>>(trimmed) {
+        return list;
+    }
+    // 兼容历史旧版逐行 JSON 日志
+    let mut records = Vec::new();
+    for line in trimmed.lines() {
         let line = line.trim();
         if line.is_empty() {
             continue;
@@ -288,6 +338,14 @@ pub fn revert_rename_log(log_path: &Path, dry_run: bool) -> Result<Vec<RenamePla
             records.push(rec);
         }
     }
+    records
+}
+
+/// 根据重命名历史文件还原原始文件名（dry_run=true 时仅预览不改盘）
+pub fn revert_rename_log(log_path: &Path, dry_run: bool) -> Result<Vec<RenamePlanItem>, String> {
+    let content =
+        fs::read_to_string(log_path).map_err(|e| format!("读取重命名记录失败: {e}"))?;
+    let mut records = parse_rename_history(&content);
     records.reverse();
 
     let mut result = Vec::new();
@@ -311,4 +369,51 @@ pub fn revert_rename_log(log_path: &Path, dry_run: bool) -> Result<Vec<RenamePla
         });
     }
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_standard_json_history_and_legacy_compat() {
+        let dir = std::env::temp_dir().join(format!("applook_rename_fmt_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let src = dir.join("old.apk");
+        let dst = dir.join("new.apk");
+        fs::write(&src, b"demo").unwrap();
+
+        let item = RenamePlanItem {
+            old_path: src.display().to_string(),
+            new_path: dst.display().to_string(),
+            changed: true,
+            note: None,
+        };
+        let hist_dir = dir.join("history");
+        let (cnt, lp) = apply_rename_plan(std::slice::from_ref(&item), Some(&hist_dir)).unwrap();
+        assert_eq!(cnt, 1);
+        let log_file = lp.expect("应生成标准 JSON 记录文件");
+        assert_eq!(log_file.extension().and_then(|s| s.to_str()), Some("json"));
+        let raw = fs::read_to_string(&log_file).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(parsed["schema"], "rename-history-v1");
+        assert_eq!(parsed["items"].as_array().unwrap().len(), 1);
+
+        let rev = revert_rename_log(&log_file, false).unwrap();
+        assert_eq!(rev.len(), 1);
+        assert!(rev[0].changed);
+        assert!(src.exists());
+
+        // 验证仍兼容旧版逐行记录格式
+        let legacy_path = dir.join("legacy.log");
+        let legacy_line = serde_json::to_string(&item).unwrap();
+        fs::write(&legacy_path, format!("{legacy_line}\n")).unwrap();
+        let legacy_parsed = parse_rename_history(&fs::read_to_string(&legacy_path).unwrap());
+        assert_eq!(legacy_parsed.len(), 1);
+        assert_eq!(legacy_parsed[0].old_path, item.old_path);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

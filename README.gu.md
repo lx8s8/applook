@@ -55,7 +55,7 @@
 
 - **કન્સોલ ગેમ ઇન્સ્પેક્ટર**: PS5/PS4/PS3/PS2, Nintendo Switch, Wii U NUS અને Xbox 360 માટે સંપૂર્ણ ઓફલાઇન વિશ્લેષણ.
 - **સંપૂર્ણ Linux સપોર્ટ (GTK/WebKit વગર)**: એક જ `applook-linux` બાઇનરી દ્વારા freedesktop થંબનેલર (Nautilus, Dolphin, Thunar, Nemo, RustyFiles) અને ફ્લિકર-મુક્ત પ્રિવ્યૂ વર્કબેન્ચ.
-- **બેચ રિનેમ અને રોલબેક લોગ**: કસ્ટમ ટેમ્પ્લેટ્સ (`{title} [{tid}] [v{version}]`) અને ઓટો JSONL રિવર્ટ લોગ.
+- **બેચ રિનેમ અને રોલબેક લોગ**: કસ્ટમ ટેમ્પ્લેટ્સ (`{title} [{tid}] [v{version}]`) અને ઓટો JSON રિવર્ટ ઇતિહાસ.
 - **બિલ્ટ-ઇન ઓટો-અપડેટર (macOS અને Windows)**: GitHub Releases તપાસ, `SHA256SUMS.txt` ચકાસણી અને વન-ક્લિક અપડેટ.
 - **વિઝ્યુઅલ સુધારા અને Diff**: macOS વ્હાઇટ-ફ્લેશ દૂર, Windows HiDPI ગોળાકાર ખૂણા સુધારાયા અને 2-પેકેજ Diff. વિગતો: [CHANGELOG.md](CHANGELOG.md).
 

@@ -157,7 +157,7 @@ enum AppLookBridge {
         return try? JSONDecoder().decode(BatchRenamePlanResponse.self, from: Data(json.utf8))
     }
 
-    /// 执行批量重命名计划并写入 JSONL 回滚日志
+    /// 执行批量重命名计划并写入标准 JSON 撤销记录
     static func applyBatchRename(
         items: [RenamePlanItemDTO],
         logDirURL: URL?

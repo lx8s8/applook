@@ -13,7 +13,7 @@ All notable changes to **AppLook** are documented in this file.
   - New `applook-linux` single binary serving as both freedesktop `applook-thumbnailer` (Nautilus, Dolphin, Thunar, Nemo, Caja, RustyFiles) and a zero-flicker loopback desktop preview workbench (sibling `←`/`→` switching, Diff, clean rename & undo, PNG/MD/JSON export, GitHub release check).
   - freedesktop MIME definitions (`linux/applook-mime.xml`), `.thumbnailer`, `.desktop`, KDE Dolphin ServiceMenu, and rootless `scripts/install-linux.sh` (`--file`, `--from-source`, `--uninstall`).
   - GitHub Actions Linux `x86_64` & `arm64` native release builds (`AppLook-Linux-x86_64.tar.gz`, `AppLook-Linux-arm64.tar.gz`).
-- **Batch Clean Rename & Rollback Logs**: Customizable template engine (`{title} [{tid}] [v{version}]`) in the macOS **Batch Rename Folder** GUI, Linux workbench, and CLI (`--batch-rename` / `--revert`) with automatic JSONL rollback logs.
+- **Batch Clean Rename & Undo History**: Customizable template engine (`{title} [{tid}] [v{version}]`) in the macOS **Batch Rename Folder** GUI, Linux workbench, and CLI (`--batch-rename` / `--revert`) with standard JSON undo history stored in the app data directory.
 - **Built-in Auto-Updater (macOS & Windows)**: Throttled 24-hour GitHub Releases check, release notes dialog, strict `SHA256SUMS.txt` verification, and one-click download/install/relaunch.
 
 ### Fixed & Improved
