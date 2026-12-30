@@ -87,7 +87,7 @@ namespace QuickLook.Plugin.AppLook
                 && !path.EndsWith(".xcarchive", StringComparison.OrdinalIgnoreCase)
                 && !path.EndsWith(".appex", StringComparison.OrdinalIgnoreCase);
             var isGameExt = isGameDir || ext is ".pkg" or ".nsp" or ".xci" or ".exfat" or ".ffpfsc" or ".iso" or ".xex" or "";
-            context.PreferredSize = isGameExt ? new Size(880, 620) : new Size(760, 620);
+            context.PreferredSize = isGameExt ? new Size(860, 560) : new Size(820, 600);
         }
 
         public void View(string path, ContextObject context)

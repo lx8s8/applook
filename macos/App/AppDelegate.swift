@@ -6,7 +6,11 @@ import WebKit
 @main
 final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessageHandler {
     private var window: NSWindow!
+    /// 双 WKWebView 零闪烁缓冲：后台离屏加载新 HTML，首帧就绪后再无缝切换，杜绝深/浅色切包闪白
     private var webView: WKWebView!
+    private var standbyWebView: WKWebView!
+    private var loadGeneration: Int = 0
+    private var pendingSwapGeneration: Int = 0
     private var statusLabel: NSTextField!
     private var exportBtn: NSButton!
     private var renameBtn: NSButton!
@@ -83,6 +87,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         webView.reload()
+    }
+
+    /// 离屏备用 WebView 渲染完毕后瞬间切换显示，实现 0 帧白屏闪烁的无缝切换
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard webView === standbyWebView, pendingSwapGeneration == loadGeneration else { return }
+        standbyWebView.isHidden = false
+        self.webView.isHidden = true
+        swap(&self.webView, &self.standbyWebView)
     }
 
     /// 接收预览页 JS 回传的分享卡片 PNG 数据，实现 macOS 原生保存与图片剪贴板写入
@@ -189,7 +201,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     private func buildWindow() {
         let s = L10n.s
-        let contentRect = NSRect(x: 0, y: 0, width: 980, height: 760)
+        let contentRect = NSRect(x: 0, y: 0, width: 920, height: 600)
         window = NSWindow(
             contentRect: contentRect,
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -197,7 +209,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             defer: false
         )
         window.title = s.windowTitle
-        window.minSize = NSSize(width: 680, height: 480)
+        window.minSize = NSSize(width: 700, height: 480)
+        window.backgroundColor = .windowBackgroundColor
         window.center()
 
         let root = DropContainerView(frame: contentRect) { [weak self] urls in
@@ -292,29 +305,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         toolbar.addArrangedSubview(updateBtn)
         toolbar.addArrangedSubview(statusLabel)
 
-        let config = WKWebViewConfiguration()
-        config.userContentController.add(self, name: "applookCard")
-        webView = WKWebView(frame: .zero, configuration: config)
-        webView.navigationDelegate = self
-        webView.translatesAutoresizingMaskIntoConstraints = false
+        webView = makeWebView()
+        standbyWebView = makeWebView()
+        standbyWebView.isHidden = true
 
         root.addSubview(toolbar)
         root.addSubview(webView)
+        root.addSubview(standbyWebView)
 
         NSLayoutConstraint.activate([
-            toolbar.topAnchor.constraint(equalTo: root.topAnchor, constant: 12),
+            toolbar.topAnchor.constraint(equalTo: root.topAnchor, constant: 10),
             toolbar.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 14),
             toolbar.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -14),
 
-            webView.topAnchor.constraint(equalTo: toolbar.bottomAnchor, constant: 10),
+            webView.topAnchor.constraint(equalTo: toolbar.bottomAnchor, constant: 8),
             webView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             webView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             webView.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+
+            standbyWebView.topAnchor.constraint(equalTo: webView.topAnchor),
+            standbyWebView.leadingAnchor.constraint(equalTo: webView.leadingAnchor),
+            standbyWebView.trailingAnchor.constraint(equalTo: webView.trailingAnchor),
+            standbyWebView.bottomAnchor.constraint(equalTo: webView.bottomAnchor),
         ])
 
         window.contentView = root
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func makeWebView() -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.userContentController.add(self, name: "applookCard")
+        let wv = WKWebView(frame: .zero, configuration: config)
+        // 关闭 WebKit 默认纯白背景绘制，避免深色模式或切页瞬间闪白帧
+        wv.setValue(false, forKey: "drawsBackground")
+        wv.navigationDelegate = self
+        wv.translatesAutoresizingMaskIntoConstraints = false
+        return wv
+    }
+
+    /// 无闪烁加载 HTML：首次直接加载，后续切换均在离屏备用 WebView 就绪后原子交换显示
+    private func loadHTMLSmoothly(_ html: String) {
+        if webView.url == nil && webView.isHidden == false && loadGeneration <= 1 {
+            webView.loadHTMLString(html, baseURL: nil)
+            return
+        }
+        pendingSwapGeneration = loadGeneration
+        standbyWebView.loadHTMLString(html, baseURL: nil)
     }
 
     @objc private func chooseFile() {
@@ -711,6 +749,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     private func previewFile(_ url: URL) {
         let s = L10n.s
         let fileName = url.lastPathComponent
+        loadGeneration += 1
+        let gen = loadGeneration
         updateActionButtons(for: url)
         statusLabel.stringValue = "\(s.parsingPrefix)\(fileName)…"
         window.title = "\(fileName) · AppLook"
@@ -718,14 +758,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let html = AppLookBridge.renderHTML(for: url)
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self, self.loadGeneration == gen else { return }
                 if let html {
                     self.statusLabel.stringValue = url.path
-                    self.webView.loadHTMLString(html, baseURL: nil)
+                    self.loadHTMLSmoothly(html)
                 } else {
                     self.statusLabel.stringValue = "\(s.parseFailedPrefix)\(fileName)"
                     let errHtml = """
-                    <!DOCTYPE html><html><head><meta charset="UTF-8"><style>
+                    <!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="color-scheme" content="light dark"><style>
                     body { font-family:-apple-system,"PingFang SC",sans-serif; padding:28px; color:#c62828; }
                     @media (prefers-color-scheme: dark) { body { background:#1c1d21; color:#f87171; } }
                     </style></head><body>
@@ -734,13 +774,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
                     <p style="opacity:0.75;font-size:12px;">\(s.pathLabel)\(url.path)</p>
                     </body></html>
                     """
-                    self.webView.loadHTMLString(errHtml, baseURL: nil)
+                    self.loadHTMLSmoothly(errHtml)
                 }
             }
         }
     }
 
     private func compareFiles(oldURL: URL, newURL: URL) {
+        loadGeneration += 1
+        let gen = loadGeneration
         updateActionButtons(for: newURL)
         let oldName = oldURL.lastPathComponent
         let newName = newURL.lastPathComponent
@@ -752,10 +794,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let html = AppLookBridge.diffHTML(oldURL: oldURL, newURL: newURL)
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self, self.loadGeneration == gen else { return }
                 if let html {
                     self.statusLabel.stringValue = "\(oldName)  →  \(newName)"
-                    self.webView.loadHTMLString(html, baseURL: nil)
+                    self.loadHTMLSmoothly(html)
                 } else {
                     self.statusLabel.stringValue = self.isZh ? "对比解析失败" : "Diff Failed"
                 }
@@ -766,11 +808,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     private func showWelcomePage() {
         let s = L10n.s
         let html = """
-        <!DOCTYPE html><html><head><meta charset="UTF-8"><style>
+        <!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="color-scheme" content="light dark"><style>
         :root { --bg:#f4f5f7; --card:#fff; --text:#181a1f; --muted:#606774; --border:#e2e5ea; --code:#eff1f5; }
         @media (prefers-color-scheme: dark) {
           :root { --bg:#1c1d21; --card:#26282e; --text:#eef0f4; --muted:#9da4b2; --border:#383b44; --code:#1e2026; }
         }
+        html { color-scheme: light dark; background: var(--bg); }
         body { margin:0; padding:24px; background:var(--bg); color:var(--text);
                font-family:-apple-system,"PingFang SC",sans-serif; font-size:13.5px; line-height:1.6; }
         .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px; margin-bottom:14px; }

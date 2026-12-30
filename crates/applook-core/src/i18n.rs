@@ -1557,11 +1557,11 @@ const GAME_EN: GameStrings = GameStrings {
 };
 
 const GAME_ZH_HANS: GameStrings = GameStrings {
-    tab_info: "概览 Info",
-    tab_files: "文件 Files",
-    tab_images: "图集 Images",
-    tab_trophies: "奖杯 Trophies",
-    tab_details: "参数 Details",
+    tab_info: "概览",
+    tab_files: "文件",
+    tab_images: "图集",
+    tab_trophies: "奖杯",
+    tab_details: "参数",
     btn_copy: "复制",
     btn_copy_info: "复制规格摘要",
     btn_export_card: "生成分享卡片 PNG",
@@ -1584,11 +1584,11 @@ const GAME_ZH_HANS: GameStrings = GameStrings {
 };
 
 const GAME_ZH_HANT: GameStrings = GameStrings {
-    tab_info: "概覽 Info",
-    tab_files: "檔案 Files",
-    tab_images: "圖集 Images",
-    tab_trophies: "獎盃 Trophies",
-    tab_details: "參數 Details",
+    tab_info: "概覽",
+    tab_files: "檔案",
+    tab_images: "圖集",
+    tab_trophies: "獎盃",
+    tab_details: "參數",
     btn_copy: "複製",
     btn_copy_info: "複製規格摘要",
     btn_export_card: "產生分享卡片 PNG",

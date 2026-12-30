@@ -25,6 +25,7 @@ pub fn render_package_html_localized(
     html.push_str("\" dir=\"");
     html.push_str(t.dir);
     html.push_str("\"><head><meta charset=\"UTF-8\">");
+    html.push_str("<meta name=\"color-scheme\" content=\"light dark\">");
     html.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">");
     html.push_str("<style>");
     html.push_str(DEFAULT_CSS);
@@ -1286,8 +1287,13 @@ const DEFAULT_CSS: &str = r#"
   }
 }
 * { box-sizing: border-box; }
+html {
+  color-scheme: light dark;
+  background: var(--bg);
+  scrollbar-gutter: stable;
+}
 body {
-  margin: 0; padding: 18px;
+  margin: 0; padding: 14px 18px;
   background: var(--bg); color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   font-size: 13px; line-height: 1.5;
@@ -1403,7 +1409,7 @@ body {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 5px 10px; border-radius: 7px; border: 1px solid transparent;
   cursor: pointer; user-select: none; color: var(--muted);
-  font-size: 12px; font-weight: 600; transition: all 0.14s ease;
+  font-size: 12px; font-weight: 600; transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 .abi-tab:hover { color: var(--text); background: rgba(128,128,128,0.08); }
 .abi-tab-name { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; }

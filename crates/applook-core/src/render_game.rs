@@ -39,6 +39,7 @@ pub fn render_game_html(
     html.push_str("\" dir=\"");
     html.push_str(t.dir);
     html.push_str("\"><head><meta charset=\"UTF-8\">");
+    html.push_str("<meta name=\"color-scheme\" content=\"light dark\">");
     html.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">");
     html.push_str("<style>");
     html.push_str(GAME_CSS);
@@ -694,39 +695,50 @@ const GAME_CSS: &str = r#"
   }
 }
 * { box-sizing: border-box; }
+html {
+  height: 100%;
+  color-scheme: light dark;
+  background: var(--surface);
+}
 body {
-  margin: 0; padding: 14px;
-  background: var(--bg); color: var(--text);
+  height: 100%;
+  margin: 0; padding: 0;
+  overflow: hidden;
+  background: var(--surface); color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   font-size: 13px; line-height: 1.48;
 }
 .gp-shell {
-  max-width: 960px; margin: 0 auto;
-  display: grid; grid-template-columns: 268px minmax(0, 1fr);
-  background: var(--surface); border: 1px solid var(--border);
-  border-radius: 14px; overflow: hidden;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
-  min-height: 510px;
+  width: 100%; height: 100vh; max-width: none; margin: 0;
+  display: grid; grid-template-columns: 256px minmax(0, 1fr);
+  background: var(--surface);
+  overflow: hidden;
 }
-@media (max-width: 740px) {
-  .gp-shell { grid-template-columns: 1fr; }
+@media (max-width: 680px) {
+  html, body { height: auto; overflow-y: auto; }
+  .gp-shell { height: auto; min-height: 100vh; grid-template-columns: 1fr; overflow: visible; }
 }
 
-/* 左侧氛围封面栏 */
+/* 左侧氛围封面栏：独立 GPU 合成层锁定，切 Tab 或滚动右侧时零重绘零闪烁 */
 .gp-cover-pane {
-  position: relative; overflow: hidden;
+  position: relative; overflow: hidden; height: 100%;
   display: flex; flex-direction: column; justify-content: center;
   padding: 20px 18px; border-right: 1px solid var(--border);
   color: #f8fafc; background: #141824;
+  contain: layout paint style;
+  transform: translateZ(0);
 }
-@media (max-width: 740px) {
-  .gp-cover-pane { border-right: none; border-bottom: 1px solid var(--border); }
+@media (max-width: 680px) {
+  .gp-cover-pane { height: auto; border-right: none; border-bottom: 1px solid var(--border); }
 }
 .gp-ambient-bg {
   position: absolute; inset: -24px;
   background-size: cover; background-position: center;
-  filter: blur(24px) saturate(1.35) brightness(0.55);
-  transform: scale(1.12);
+  filter: blur(22px) saturate(1.32) brightness(0.55);
+  transform: scale(1.12) translateZ(0);
+  will-change: transform;
+  backface-visibility: hidden;
+  pointer-events: none;
 }
 .gp-ambient-fallback {
   position: absolute; inset: 0;
@@ -789,36 +801,41 @@ body {
   color: #f1f5f9; backdrop-filter: blur(6px);
 }
 
-/* 右侧多 Tab 工作台 */
+/* 右侧多 Tab 工作台：顶底固定、仅内容区内部滚动，彻底消除下方留白与 Tab 切换跳动 */
 .gp-main-pane {
-  display: flex; flex-direction: column; min-width: 0;
-  background: var(--surface);
+  display: flex; flex-direction: column; min-width: 0; height: 100%; min-height: 0;
+  overflow: hidden; background: var(--surface);
 }
 .gp-tabbar {
+  flex: 0 0 auto;
   display: flex; align-items: center; gap: 4px;
-  padding: 10px 14px 0; border-bottom: 1px solid var(--border);
-  background: var(--surface-2); flex-wrap: wrap;
+  padding: 8px 14px; border-bottom: 1px solid var(--border);
+  background: var(--surface-2); flex-wrap: nowrap; overflow-x: auto;
 }
 .gp-tab {
-  appearance: none; border: 1px solid transparent; border-bottom: none;
+  appearance: none; border: 1px solid transparent;
   background: transparent; color: var(--muted);
-  padding: 7px 13px; border-radius: 8px 8px 0 0;
+  padding: 5px 10px; border-radius: 7px; white-space: nowrap; flex: 0 0 auto;
   font-size: 12.5px; font-weight: 600; cursor: pointer; font-family: inherit;
-  display: inline-flex; align-items: center; gap: 6px;
-  position: relative; top: 1px; transition: color 0.14s ease, background 0.14s ease;
+  display: inline-flex; align-items: center; gap: 5px;
 }
-.gp-tab:hover { color: var(--text); }
+.gp-tab:hover { color: var(--text); background: rgba(128,128,128,0.08); }
 .gp-tab.active {
   background: var(--surface); color: var(--text);
   border-color: var(--border);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
 }
 .gp-tab-cnt {
   font-size: 10.5px; font-weight: 700; padding: 0 6px; border-radius: 999px;
   background: var(--code-bg); color: var(--muted);
 }
 
-.gp-tabpanel { display: none; padding: 12px 16px; flex: 1 1 auto; }
-.gp-tabpanel.active { display: flex; flex-direction: column; gap: 10px; }
+.gp-tabpanel {
+  display: none; padding: 11px 16px;
+  flex: 1 1 auto; min-height: 0; overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.gp-tabpanel.active { display: flex; flex-direction: column; gap: 9px; }
 
 .gp-alert {
   background: var(--alert-bg); border: 1px solid var(--alert-border);
@@ -844,7 +861,7 @@ body {
 /* 2 列大字规格网格 */
 .gp-spec-grid {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 18px;
+  gap: 7px 16px;
 }
 @media (max-width: 520px) {
   .gp-spec-grid { grid-template-columns: 1fr; }
@@ -898,8 +915,8 @@ body {
 .gp-size-legend i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
 .gp-size-legend b { color: var(--text); }
 
-/* 动作栏与建议命名 */
-.gp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* 动作栏与建议命名（自动沉底贴合状态栏，消除面板底部死白） */
+.gp-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 6px; }
 .gp-btn {
   appearance: none; border: 1px solid var(--border);
   background: var(--surface-2); color: var(--text);
@@ -932,7 +949,7 @@ body {
 .gp-search:focus { border-color: var(--accent); }
 .gp-filter-cnt { font-size: 11px; color: var(--muted); white-space: nowrap; }
 .gp-table-wrap {
-  max-height: 360px; overflow-y: auto;
+  flex: 1 1 auto; min-height: 160px; overflow-y: auto;
   border: 1px solid var(--border); border-radius: 9px;
 }
 .gp-table { width: 100%; border-collapse: collapse; font-size: 12px; }
@@ -995,9 +1012,9 @@ body {
   background: rgba(139,92,246,0.16); color: #a78bfa; border: 1px solid rgba(139,92,246,0.35);
 }
 
-/* 底部状态栏 */
+/* 底部状态栏（永远贴紧视口底边） */
 .gp-statusbar {
-  margin-top: auto; padding: 8px 16px;
+  flex: 0 0 auto; padding: 8px 16px;
   border-top: 1px solid var(--border); background: var(--surface-2);
   display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--muted);
 }

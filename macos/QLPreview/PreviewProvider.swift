@@ -18,14 +18,10 @@ final class PreviewProvider: QLPreviewProvider, QLPreviewingController {
             )
         }
 
-        // 主机游戏包使用宽屏双栏（需 > 740px 避开窄屏折叠断点），普通移动/桌面包保持紧凑高密度尺寸
-        let gameBadges: Set<String> = ["PS5", "PS4", "PS3", "PS2", "PFSC", "NSP", "XCI", "WIIU", "X360"]
-        let isGame = AppLookBridge.detectBadge(for: fileURL).map { gameBadges.contains($0) } ?? false
-        let preferredSize = isGame ? CGSize(width: 920, height: 640) : CGSize(width: 760, height: 680)
-
+        // 全格式统一使用 860×576 黄金尺寸：满信息游戏包首屏零滚动且无下方留白，方向键连续切换文件时弹窗外框零跳动
         let reply = QLPreviewReply(
             dataOfContentType: .html,
-            contentSize: preferredSize
+            contentSize: CGSize(width: 860, height: 576)
         ) { _ in
             data
         }
