@@ -1,4 +1,4 @@
-name: Build AppLook (macOS & Windows)
+name: Build AppLook (macOS, Windows & Linux)
 
 on:
   push:
@@ -91,10 +91,43 @@ jobs:
             windows/dist/QuickLook.Plugin.AppLook.qlplugin
             windows/dist/AppLook-Windows-Thumbnails.zip
 
+  build-linux:
+    name: Build Linux (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build applook-linux & applook-cli
+        run: cargo build --release -p applook-linux -p applook-cli
+      - name: Package AppLook-Linux-${{ matrix.arch }}.tar.gz
+        run: |
+          PKG="AppLook-Linux-${{ matrix.arch }}"
+          mkdir -p "dist/${PKG}/bin" "dist/${PKG}/linux" "dist/${PKG}/scripts" "dist/${PKG}/assets"
+          cp target/release/applook-linux target/release/applook-cli "dist/${PKG}/bin/"
+          cp linux/* "dist/${PKG}/linux/"
+          cp scripts/install-linux.sh "dist/${PKG}/scripts/"
+          cp assets/applook-icon.png "dist/${PKG}/assets/"
+          cp LICENSE "dist/${PKG}/"
+          chmod +x "dist/${PKG}/bin/applook-linux" "dist/${PKG}/bin/applook-cli" "dist/${PKG}/scripts/install-linux.sh"
+          tar -czf "dist/${PKG}.tar.gz" -C dist "${PKG}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AppLook-Linux-${{ matrix.arch }}
+          path: dist/AppLook-Linux-${{ matrix.arch }}.tar.gz
+
   release:
     name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test-core, build-macos, build-windows]
+    needs: [test-core, build-macos, build-windows, build-linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -106,7 +139,7 @@ jobs:
       - name: Generate SHA256SUMS
         working-directory: release-artifacts
         run: |
-          sha256sum AppLook-macOS-universal.dmg AppLook-macOS-universal.zip QuickLook.Plugin.AppLook.qlplugin AppLook-Windows-Thumbnails.zip > SHA256SUMS.txt
+          sha256sum AppLook-macOS-universal.dmg AppLook-macOS-universal.zip QuickLook.Plugin.AppLook.qlplugin AppLook-Windows-Thumbnails.zip AppLook-Linux-x86_64.tar.gz AppLook-Linux-arm64.tar.gz > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Create Release
         uses: softprops/action-gh-release@v2
@@ -126,9 +159,17 @@ jobs:
             irm https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-windows.ps1 | iex
             ```
             Or double-click **`QuickLook.Plugin.AppLook.qlplugin`** directly.
+
+            ### Linux (x86_64 & ARM64 — Nautilus / Dolphin / Thunar / Nemo / RustyFiles)
+            ```bash
+            curl -fsSL https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-linux.sh | bash
+            ```
+            Rootless user-level install (`~/.local`), zero GTK/WebKit dependencies.
           files: |
             release-artifacts/AppLook-macOS-universal.dmg
             release-artifacts/AppLook-macOS-universal.zip
             release-artifacts/QuickLook.Plugin.AppLook.qlplugin
             release-artifacts/AppLook-Windows-Thumbnails.zip
+            release-artifacts/AppLook-Linux-x86_64.tar.gz
+            release-artifacts/AppLook-Linux-arm64.tar.gz
             release-artifacts/SHA256SUMS.txt

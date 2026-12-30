@@ -24,15 +24,16 @@
 <h1 align="center">AppLook</h1>
 
 <p align="center">
-  <b>Instant <kbd>Space</kbd> preview &amp; icon thumbnails for mobile and desktop app packages.</b><br>
-  One pure-Rust core powering native Quick Look extensions for <b>macOS</b> and <b>Windows</b>.<br>
-  Built to work seamlessly with <a href="https://github.com/gelenmedya/rustyfiles">RustyFiles</a>, macOS Finder, and Windows File Explorer.
+  <b>Instant <kbd>Space</kbd> preview &amp; icon thumbnails for mobile, desktop, and console game packages.</b><br>
+  One pure-Rust core powering native extensions for <b>macOS</b>, <b>Windows</b>, and <b>Linux</b>.<br>
+  Built to work seamlessly with <a href="https://github.com/gelenmedya/rustyfiles">RustyFiles</a>, macOS Finder, Windows File Explorer, and Linux file managers (Nautilus / Dolphin / Thunar / Nemo).
 </p>
 
 <p align="center">
   <a href="https://github.com/lx8s8/applook/actions"><img alt="CI Build" src="https://img.shields.io/github/actions/workflow/status/lx8s8/applook/build.yml?label=build&labelColor=232326"></a>
   <img alt="macOS 13+ Apple Silicon & Intel" src="https://img.shields.io/badge/macOS_13%2B-Apple_Silicon_%7C_Intel-3d3d44?labelColor=232326">
   <img alt="Windows x64 & ARM64" src="https://img.shields.io/badge/Windows-x64_%7C_ARM64-3d3d44?labelColor=232326">
+  <img alt="Linux x86_64 & ARM64" src="https://img.shields.io/badge/Linux-x86__64_%7C_ARM64-3d3d44?labelColor=232326">
   <img alt="Pure Rust Core" src="https://img.shields.io/badge/Core-Pure_Rust-ff6a1a?labelColor=232326">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-3d3d44?labelColor=232326"></a>
 </p>
@@ -41,8 +42,8 @@
   <tr>
     <td align="center" width="25%"><h3>30+</h3>Package &amp; game formats<br><sub>APK, IPA, HAP, PKG, NSP, XCI, ISO…</sub></td>
     <td align="center" width="25%"><h3>0 deps</h3>Pure Rust engine<br><sub>Offline LibChecker-Rules · 14 locales</sub></td>
-    <td align="center" width="25%"><h3>macOS &amp; Win</h3>Preview + Auto-Update<br><sub>Game cards · Batch rename · Diff</sub></td>
-    <td align="center" width="25%"><h3>RustyFiles</h3>Ready out of the box<br><sub>macOS Quick Look &amp; Win QuickLook</sub></td>
+    <td align="center" width="25%"><h3>mac / Win / Linux</h3>Preview + Thumbnails<br><sub>Game cards · Batch rename · Diff</sub></td>
+    <td align="center" width="25%"><h3>RustyFiles</h3>Ready out of the box<br><sub>Finder · Explorer · Nautilus · Dolphin</sub></td>
   </tr>
 </table>
 
@@ -74,12 +75,14 @@
 ```text
 applook/
 ├── crates/
-│   ├── applook-core/          # Pure Rust parsers (AXML, ARSC, AAB Protobuf, Vector/SVG, Assets.car, XAR, DEB, APK SigBlock, X.509, RestoolV2) + Diff + HTML/MD renderer + C FFI
-│   ├── applook-cli/           # CLI inspector (summary, JSON, HTML, Markdown report, PNG icon, --diff)
+│   ├── applook-core/          # Pure Rust parsers (AXML, ARSC, AAB Protobuf, Vector/SVG, Assets.car, XAR, DEB, APK SigBlock, X.509, RestoolV2, console games) + Diff + shared thumbnail renderer + HTML/MD renderer + C FFI
+│   ├── applook-cli/           # CLI inspector (summary, JSON, HTML, Markdown report, PNG icon, --diff, --batch-rename)
+│   ├── applook-linux/         # Pure Rust Linux freedesktop thumbnailer + zero-dependency loopback preview workbench
 │   └── applook-win-thumb/     # Pure Rust Windows Shell IThumbnailProvider COM DLL (rounded icon + format badge)
-├── macos/                     # macOS host app (Diff, Export, ADB Install) + modern .appex (QLPreview + QLThumbnail)
+├── linux/                     # freedesktop MIME definitions, .thumbnailer, .desktop launcher, KDE Dolphin ServiceMenu
+├── macos/                     # macOS host app (Diff, Export, ADB Install, Batch Rename) + modern .appex (QLPreview + QLThumbnail)
 ├── windows/                   # Native WPF plugin (.qlplugin) for QL-Win/QuickLook & RustyFiles
-└── .github/workflows/         # Cross-platform CI release + weekly automated LibChecker-Rules sync PRs
+└── .github/workflows/         # Cross-platform CI release (macOS / Windows / Linux) + weekly LibChecker-Rules sync PRs
 ```
 
 ---
@@ -147,6 +150,38 @@ irm https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-windows
 2. Ensure [QL-Win/QuickLook](https://github.com/QL-Win/QuickLook) is installed and running.
 3. Select `QuickLook.Plugin.AppLook.qlplugin`, press <kbd>Space</kbd>, click **Install**, and restart QuickLook.
 4. In **RustyFiles**, enable **Settings › DirectLook › Space opens QuickLook**.
+
+---
+
+### Linux (GNOME / KDE / XFCE / Cinnamon / RustyFiles)
+
+AppLook for Linux ships as a single zero-C-dependency pure-Rust binary (`applook-linux`) that acts as both a standard **freedesktop Thumbnailer** (`applook-thumbnailer`) and a standalone local loopback **Preview Workbench** (sibling `←`/`→` navigation, two-package Diff, clean rename &amp; undo, PNG/Markdown/JSON export, and GitHub release check).
+
+#### Option 1: One-Line Rootless Install (Recommended, `x86_64` &amp; `arm64`)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-linux.sh | bash
+```
+
+> Installs cleanly to `~/.local/bin` and `~/.local/share` (no `sudo` required): registers shared MIME definitions (including magic bytes for PlayStation `.pkg`, `.ffpfsc`, Switch `.nsp`/`.xci`, and Xbox 360 STFS), the freedesktop `.thumbnailer`, desktop "Open With" entry, and KDE Dolphin right-click ServiceMenu. Non-game `.iso` files automatically fall back to your system icon.
+
+#### Option 2: Build from Source or Uninstall
+
+```bash
+# Build and install locally with cargo
+bash scripts/install-linux.sh --from-source
+
+# Preview a single package (arrow keys browse sibling packages in the same folder)
+applook-linux /path/to/game.pkg
+
+# Compare two packages side-by-side
+applook-linux --diff /path/to/old.apk /path/to/new.apk
+
+# Uninstall cleanly
+bash scripts/install-linux.sh --uninstall
+```
+
+> **Custom CSS:** Place your stylesheet at `~/.config/applook/custom.css` to customize the Linux preview workbench appearance.
 
 ---
 

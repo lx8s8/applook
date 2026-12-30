@@ -24,15 +24,16 @@
 <h1 align="center">AppLook</h1>
 
 <p align="center">
-  <b>移动与桌面应用安装包 <kbd>空格</kbd> 快速预览与图标缩略图插件。</b><br>
-  一份纯 Rust 核心解析引擎，同时驱动 <b>macOS</b> 与 <b>Windows</b> 原生快速预览扩展。<br>
-  无缝适配 <a href="https://github.com/gelenmedya/rustyfiles">RustyFiles</a>、macOS 访达（Finder）与 Windows 资源管理器。
+  <b>移动应用、桌面安装包与主机游戏包 <kbd>空格</kbd> 快速预览与图标缩略图工具。</b><br>
+  一份纯 Rust 核心解析引擎，同时驱动 <b>macOS</b>、<b>Windows</b> 与 <b>Linux</b> 原生预览与缩略图扩展。<br>
+  无缝适配 <a href="https://github.com/gelenmedya/rustyfiles">RustyFiles</a>、macOS 访达（Finder）、Windows 资源管理器与 Linux 桌面文件管理器（Nautilus / Dolphin / Thunar / Nemo）。
 </p>
 
 <p align="center">
   <a href="https://github.com/lx8s8/applook/actions"><img alt="CI Build" src="https://img.shields.io/github/actions/workflow/status/lx8s8/applook/build.yml?label=build&labelColor=232326"></a>
   <img alt="macOS 13+ Apple Silicon & Intel" src="https://img.shields.io/badge/macOS_13%2B-Apple_Silicon_%7C_Intel-3d3d44?labelColor=232326">
   <img alt="Windows x64 & ARM64" src="https://img.shields.io/badge/Windows-x64_%7C_ARM64-3d3d44?labelColor=232326">
+  <img alt="Linux x86_64 & ARM64" src="https://img.shields.io/badge/Linux-x86__64_%7C_ARM64-3d3d44?labelColor=232326">
   <img alt="Pure Rust Core" src="https://img.shields.io/badge/Core-Pure_Rust-ff6a1a?labelColor=232326">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-3d3d44?labelColor=232326"></a>
 </p>
@@ -41,8 +42,8 @@
   <tr>
     <td align="center" width="25%"><h3>30+</h3>支持应用与游戏格式<br><sub>APK、IPA、HAP、PKG、NSP、XCI、ISO…</sub></td>
     <td align="center" width="25%"><h3>零外依</h3>纯 Rust 核心<br><sub>离线 LibChecker 规则 · 14 国语言</sub></td>
-    <td align="center" width="25%"><h3>双端全能</h3>预览 + 自动更新<br><sub>游戏卡片 · 批量改名 · 双包对比</sub></td>
-    <td align="center" width="25%"><h3>RustyFiles</h3>开箱即用<br><sub>原生兼容 macOS 与 Windows 版</sub></td>
+    <td align="center" width="25%"><h3>三端全覆盖</h3>macOS / Win / Linux<br><sub>游戏卡片 · 批量改名 · 双包对比</sub></td>
+    <td align="center" width="25%"><h3>RustyFiles</h3>开箱即用<br><sub>Finder · 资源管理器 · Nautilus · Dolphin</sub></td>
   </tr>
 </table>
 
@@ -74,12 +75,14 @@
 ```text
 applook/
 ├── crates/
-│   ├── applook-core/          # 纯 Rust 核心引擎（AXML / ARSC / Protobuf / Vector SVG / Assets.car / XAR / DEB / APK SigBlock / RestoolV2）+ Diff + HTML/MD 渲染 + C FFI
-│   ├── applook-cli/           # 命令行工具（摘要、JSON、HTML、Markdown 报告、PNG 图标、--diff 双包对比）
+│   ├── applook-core/          # 纯 Rust 核心引擎（AXML / ARSC / Protobuf / Vector SVG / Assets.car / XAR / DEB / APK SigBlock / RestoolV2 / 主机游戏）+ Diff + 跨平台缩略图渲染 + HTML/MD 渲染 + C FFI
+│   ├── applook-cli/           # 命令行工具（摘要、JSON、HTML、Markdown 报告、PNG 图标、--diff 双包对比、--batch-rename）
+│   ├── applook-linux/         # 纯 Rust Linux freedesktop 缩略图生成器 + 零依赖本地回环交互预览工作台
 │   └── applook-win-thumb/     # 纯 Rust Windows Shell IThumbnailProvider COM 缩略图扩展（圆角真图标 + 格式角标）
-├── macos/                     # macOS 宿主 App（Diff、导出、ADB 安装）+ 现代 .appex 扩展（QLPreview + QLThumbnail）
+├── linux/                     # freedesktop 共享 MIME 定义、.thumbnailer 缩略图器、.desktop 入口与 KDE Dolphin 右键菜单
+├── macos/                     # macOS 宿主 App（Diff、导出、ADB 安装、批量重命名）+ 现代 .appex 扩展（QLPreview + QLThumbnail）
 ├── windows/                   # Windows QL-Win/QuickLook 原生 WPF 插件（.qlplugin）
-└── .github/workflows/         # 双平台 CI 自动构建发布 + 每周自动同步 LibChecker-Rules PR
+└── .github/workflows/         # 三端 CI 自动构建发布（macOS / Windows / Linux）+ 每周自动同步 LibChecker-Rules PR
 ```
 
 ---
@@ -147,6 +150,38 @@ irm https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-windows
 2. 确保已安装并运行 [QL-Win/QuickLook](https://github.com/QL-Win/QuickLook)。
 3. 选中 `QuickLook.Plugin.AppLook.qlplugin`，按 <kbd>空格</kbd> 点击 **Install** 并重启 QuickLook。
 4. 在 **RustyFiles** 中打开 **设置 › DirectLook › Space opens QuickLook** 即可生效。
+
+---
+
+### Linux（适配 GNOME / KDE / XFCE / Cinnamon 与 RustyFiles）
+
+Linux 版采用零 GTK/WebKit 系统依赖的纯 Rust 单二进制设计（`applook-linux`），同时兼具标准 **freedesktop 缩略图生成器**（`applook-thumbnailer`）与轻量**本地回环桌面预览工作台**（支持同目录 `←`/`→` 零闪烁切换、双包 Diff、规范重命名与一键撤销、PNG/Markdown/JSON 导出及 GitHub 新版检测）。
+
+#### 方式一：免 root 一键安装（推荐，`x86_64` 与 `arm64`）
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-linux.sh | bash
+```
+
+> 自动免 `sudo` 安装至 `~/.local/bin` 与 `~/.local/share`：自动注册共享 MIME 类型（包含 PlayStation `.pkg`、`.ffpfsc`、Switch `.nsp`/`.xci` 与 Xbox 360 无扩展名 STFS 文件头魔数识别）、freedesktop 缩略图器、文件管理器「打开方式」与 KDE Dolphin 右键菜单；普通非游戏 `.iso` 会自动跳过并回退系统默认图标。
+
+#### 方式二：从源码编译安装或卸载
+
+```bash
+# 直接在仓库目录通过 cargo 编译并用户级安装
+bash scripts/install-linux.sh --from-source
+
+# 预览单个应用包或主机游戏包（方向键可无缝切换同目录其余包）
+applook-linux /path/to/game.pkg
+
+# 双包版本 Diff 对比
+applook-linux --diff /path/to/old.apk /path/to/new.apk
+
+# 完整卸载
+bash scripts/install-linux.sh --uninstall
+```
+
+> **自定义样式**：在 `~/.config/applook/custom.css` 放置 CSS 文件即可自定义 Linux 预览工作台的外观。
 
 ---
 
