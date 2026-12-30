@@ -39,9 +39,9 @@
 
 <table align="center">
   <tr>
-    <td align="center" width="25%"><h3>21+</h3>支持包格式<br><sub>APK、AAB、IPA、HAP、AAR、DEB、PKG…</sub></td>
+    <td align="center" width="25%"><h3>30+</h3>支持应用与游戏格式<br><sub>APK、IPA、HAP、PKG、NSP、XCI、ISO…</sub></td>
     <td align="center" width="25%"><h3>零外依</h3>纯 Rust 核心<br><sub>离线 LibChecker 规则 · 14 国语言</sub></td>
-    <td align="center" width="25%"><h3>双端全能</h3>预览 + 缩略图<br><sub>角标图标 · 双包对比 · ADB 安装</sub></td>
+    <td align="center" width="25%"><h3>双端全能</h3>预览 + 自动更新<br><sub>游戏卡片 · 批量改名 · 双包对比</sub></td>
     <td align="center" width="25%"><h3>RustyFiles</h3>开箱即用<br><sub>原生兼容 macOS 与 Windows 版</sub></td>
   </tr>
 </table>
@@ -57,13 +57,15 @@
 | **HarmonyOS** | `.hap`, `.hap.1`, `.hsp`, `.app` | Stage (`module.json`) 与 FA (`config.json`) 包名、**通过二进制 `resources.index` (RestoolV2) 解析真实应用名**、`.app` 整包与 `.hsp` 动态共享包分析、API 等级、设备类型、风险分级权限、原生 ELF `.so` 与图标 |
 | **Linux / 越狱插件** | `.deb` | 纯 Rust `ar` + `tar` (`gz`/`xz`/`zst`) 解析：`control` 元数据、依赖与维护者脚本警告、**iOS 越狱 Tweak 自动识别（MobileSubstrate 与 Rootless `/var/jb`、`.dylib` Mach-O 架构与 `.plist` 注入目标）** |
 | **Windows / 包** | `.msix`, `.appx`, `.msixbundle`, `.appxbundle`, `.nupkg`, `.snupkg` | 应用/包名、发布者、版本、架构、最低/测试系统版本、Capabilities、包体积构成、Logo 图标与描述 |
+| **主机游戏包** | `.pkg` (PS3/PS4/PS5)、`.exfat`、`.ffpfsc`、`.nsp`、`.xci`、`.xex`、STFS (`CON`/`LIVE`/`PIRS`)、主机 `.iso` (PS2/PS3/Xbox 360)、解包目录 (PS5 App / PS3 / Wii U NUS / Xbox 360 GOD) | **文件头魔数精确区分 `.pkg`**（`xar!` macOS 安装包 vs `\x7fFIH`/`\x7fLIH`/`\x7fCNT`/`\x7fPKG` PlayStation 游戏包）、**双栏氛围封面 + 5 标签工作台（概览 / 文件 / 图集 / 奖杯 / 原始参数）**、PS4/PS5 `trophy00.ucp` 与 `trophy00.trp`（AES-128 ESFM 解密与奖杯图标还原）、PS5 `.ffpfsc` 按需块解压、Switch `.nsp`/`.xci`（支持 `*.cnmt.xml` 与自备 `prod.keys` 解密二进制 `*.cnmt.nca` 及 Control NCA）、离线 1200×630 分享卡片 PNG 导出、规范重命名与回滚日志 |
 
-## v0.3.0 新特性亮点
+## v0.4.0 新特性亮点
 
-- **双包版本对比 (Diff Mode)**：把两个包同时拖进 AppLook 窗口（或点击 **「对比…」** / 使用 `applook-cli --diff old new`），一目了然对比体积增减、版本与 SDK 变更、签名证书一致性告警、权限/SDK/原生库/`exported` 组件增删。
-- **高效开发者工具栏**：签名证书 `SHA-256` / `SHA-1` / `MD5` 与文件 `SHA-256` 一键复制；支持一键导出高清 `.png` 图标、Markdown 审计报告 (`.md`) 与 `.json`；macOS 窗口自动检测本机 `adb` 提供 **一键 `ADB 安装`**。
-- **Windows 资源管理器 / RustyFiles 缩略图图标**：纯 Rust 编写的免管理员 HKCU COM 扩展（`applook_thumb.dll`），在 Windows 文件夹内直接渲染带格式角标的透明圆角真图标。
-- **全端 14 国语言国际化**：预览报告、macOS 宿主应用与 Windows WPF 插件自动跟随系统语言。
+- **主机游戏全格式深度预览**：纯 Rust 离线支持 PS5/PS4/PS3/PS2、Nintendo Switch、Wii U NUS 与 Xbox 360 安装包/光盘镜像/解包目录；提供氛围封面双栏布局、奖杯解密列表、内嵌图集画廊与离线 1200×630 分享卡片 PNG 导出，且自动按文件头魔数区分 macOS 与 PlayStation `.pkg`。
+- **规范批量重命名与一键撤销**：macOS 宿主 App 新增 **「批量重命名文件夹」** 图形工作台（支持预设与自定义模板、逐项预览勾选），CLI 同步支持 `--batch-rename` / `--revert`，自动写入 JSONL 回滚日志随时还原。
+- **内置版本检查与自动下载更新（macOS &amp; Windows）**：自动按频控检测 GitHub Releases 新版，展示更新日志、自动对接 `SHA256SUMS.txt` 校验并一键下载安装重启。
+- **Windows WPF 视觉细节修复**：彻底修复高 DPI 下 Android 架构（如 `x86`）与 SDK 标签圆角被截成倒角的问题，全面启用像素对齐与标准圆角模板。
+- **双包对比、高效工具栏与全端 14 国语言**：支持拖入双包 Diff 对比、证书哈希一键复制、导出 PNG/Markdown/JSON、一键 `ADB 安装`，以及全端 14 国语言自动跟随。
 
 ---
 
@@ -160,13 +162,16 @@ cargo run -p applook-cli -- /path/to/app.aab --json --html /tmp/preview.html --m
 # 双包版本 Diff 对比
 cargo run -p applook-cli -- --diff /path/to/old.apk /path/to/new.apk --html /tmp/diff.html
 
+# 批量规范重命名文件夹（默认仅预览，加 --apply 执行，加 --revert <日志> 一键还原）
+cargo run -p applook-cli -- --batch-rename /path/to/games --pattern "{title} [{tid}] [v{version}]"
+
 # 运行全格式集成测试
 cargo test --workspace
 ```
 
 ## 致谢
 
-参考与受启发于 [QLAppBundle](https://github.com/relikd/QLAppBundle)、[RustyFiles](https://github.com/gelenmedya/rustyfiles) 与 [QL-Win/QuickLook](https://github.com/QL-Win/QuickLook)。
+参考与受启发于 [QLAppBundle](https://github.com/relikd/QLAppBundle)、[pkg-viewer](https://github.com/Loopayeh/pkg-viewer)、[RustyFiles](https://github.com/gelenmedya/rustyfiles) 与 [QL-Win/QuickLook](https://github.com/QL-Win/QuickLook)。
 
 ## 开源协议
 

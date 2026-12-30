@@ -39,9 +39,9 @@
 
 <table align="center">
   <tr>
-    <td align="center" width="25%"><h3>21+</h3>Package formats<br><sub>APK, AAB, IPA, HAP, AAR, DEB, PKG…</sub></td>
+    <td align="center" width="25%"><h3>30+</h3>Package &amp; game formats<br><sub>APK, IPA, HAP, PKG, NSP, XCI, ISO…</sub></td>
     <td align="center" width="25%"><h3>0 deps</h3>Pure Rust engine<br><sub>Offline LibChecker-Rules · 14 locales</sub></td>
-    <td align="center" width="25%"><h3>macOS &amp; Win</h3>Preview + Thumbnails<br><sub>App badges · Diff mode · ADB install</sub></td>
+    <td align="center" width="25%"><h3>macOS &amp; Win</h3>Preview + Auto-Update<br><sub>Game cards · Batch rename · Diff</sub></td>
     <td align="center" width="25%"><h3>RustyFiles</h3>Ready out of the box<br><sub>macOS Quick Look &amp; Win QuickLook</sub></td>
   </tr>
 </table>
@@ -57,13 +57,15 @@
 | **HarmonyOS** | `.hap`, `.hap.1`, `.hsp`, `.app` | Stage (`module.json`) &amp; FA (`config.json`) bundle name, **real localized app name via binary `resources.index` (RestoolV2)**, `.app` bundle &amp; `.hsp` shared module inspection, API level, device types, risk-tiered permissions, native ELF `.so` &amp; icon |
 | **Linux / iOS Tweak** | `.deb` | Pure-Rust `ar` + `tar` (`gz`/`xz`/`zst`) parser: Debian `control` metadata, dependencies, maintainer-script warning, **iOS Jailbreak Tweak detection (`MobileSubstrate` &amp; Rootless `/var/jb`, `.dylib` Mach-O &amp; filter `.plist` targets)** |
 | **Windows &amp; Packages** | `.msix`, `.appx`, `.msixbundle`, `.appxbundle`, `.nupkg`, `.snupkg` | Package/app name, publisher, version, architectures, target OS versions, capabilities, size breakdown, logo icon, description &amp; metadata |
+| **Console Games** | `.pkg` (PS3/PS4/PS5), `.exfat`, `.ffpfsc`, `.nsp`, `.xci`, `.xex`, STFS (`CON`/`LIVE`/`PIRS`), game `.iso` (PS2/PS3/Xbox 360), extracted folders (PS5 App / PS3 / Wii U NUS / Xbox 360 GOD) | **Magic-byte `.pkg` disambiguation** (`xar!` macOS vs `\x7fFIH`/`\x7fLIH`/`\x7fCNT`/`\x7fPKG` PlayStation), **two-column ambient cover + 5-tab game workbench (Info / Files / Images / Trophies / Details)**, PS4/PS5 `trophy00.ucp` &amp; `trophy00.trp` (AES-128 ESFM decryption + PNG icon carving), PS5 `.ffpfsc` on-demand zlib/zstd block streaming, Switch `.nsp`/`.xci` (`*.cnmt.xml` &amp; binary `*.cnmt.nca`/Control NCA via user-supplied `prod.keys`), offline 1200×630 share card PNG export, clean batch rename + revert logs |
 
-## Highlights in v0.3.0
+## Highlights in v0.4.0
 
-- **Two-Package Diff Mode**: Drop two packages onto AppLook (or click **Diff…** / run `applook-cli --diff old new`) to compare size delta, version, signing certificate changes, added/removed permissions, SDKs, `.so` libs, and `exported` components.
-- **Quick Productivity Actions**: One-click copy for signing `SHA-256` / `SHA-1` / `MD5` &amp; file `SHA-256`; export high-res `.png` icon, structured `.md` audit report, or `.json`; one-click **`ADB Install`** in the macOS window when `adb` is detected.
-- **Windows File Explorer / RustyFiles Thumbnails**: Zero-admin per-user HKCU COM `IThumbnailProvider` (`applook_thumb.dll`) showing rounded app icons with format badges directly in Windows folders.
-- **14 Built-in UI Languages**: Automatic system locale detection across preview HTML, macOS host app, and Windows WPF plugin.
+- **Console Game Inspector &amp; Dedicated Layout**: Full pure-Rust inspection for PS5/PS4/PS3/PS2, Nintendo Switch, Wii U NUS, and Xbox 360 packages, disc images, and extracted folders—complete with ambient cover art, trophy decryption, image galleries, offline 1200×630 share cards, and automatic `.pkg` magic disambiguation.
+- **Batch Clean Rename &amp; Revert Logs**: Rename single files or entire folders using customizable templates (`{title} [{tid}] [v{version}]`) in the macOS **Batch Rename Folder** GUI or CLI (`--batch-rename` / `--revert`), with automatic JSONL rollback logs.
+- **Built-in Auto-Updater (macOS &amp; Windows)**: Throttled background GitHub Releases check with release notes, SHA-256 verification against `SHA256SUMS.txt`, and one-click download/install/relaunch.
+- **Windows WPF Visual Polish**: Fixed high-DPI beveled corner artifacts on Android ABI tabs, SDK chips, and buttons with crisp rounded WPF templates and `UseLayoutRounding`.
+- **Two-Package Diff, Quick Actions &amp; 14 Locales**: Drop two packages to diff, copy hashes, export PNG/Markdown/JSON, one-click `ADB Install`, and full 14-language UI support.
 
 ---
 
@@ -160,13 +162,16 @@ cargo run -p applook-cli -- /path/to/app.aab --json --html /tmp/preview.html --m
 # Compare two versions of a package (Diff mode)
 cargo run -p applook-cli -- --diff /path/to/old.apk /path/to/new.apk --html /tmp/diff.html
 
+# Batch rename a folder of game/app packages (dry-run by default; add --apply to execute, --revert <log> to undo)
+cargo run -p applook-cli -- --batch-rename /path/to/games --pattern "{title} [{tid}] [v{version}]"
+
 # Run full integration tests
 cargo test --workspace
 ```
 
 ## Acknowledgements
 
-Inspired by [QLAppBundle](https://github.com/relikd/QLAppBundle), [RustyFiles](https://github.com/gelenmedya/rustyfiles), and [QL-Win/QuickLook](https://github.com/QL-Win/QuickLook).
+Inspired by [QLAppBundle](https://github.com/relikd/QLAppBundle), [pkg-viewer](https://github.com/Loopayeh/pkg-viewer), [RustyFiles](https://github.com/gelenmedya/rustyfiles), and [QL-Win/QuickLook](https://github.com/QL-Win/QuickLook).
 
 ## License
 
