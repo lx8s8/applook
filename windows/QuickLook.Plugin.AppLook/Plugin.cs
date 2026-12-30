@@ -23,6 +23,7 @@ namespace QuickLook.Plugin.AppLook
         public void Init()
         {
             NativeBridge.EnsureLoaded();
+            UpdateManager.CheckInBackground(manual: false);
         }
 
         public bool CanHandle(string path)
@@ -33,26 +34,60 @@ namespace QuickLook.Plugin.AppLook
             var lower = Path.GetFileName(path).ToLowerInvariant();
             if (Directory.Exists(path))
             {
-                return lower.EndsWith(".xcarchive") || lower.EndsWith(".appex");
+                if (lower.EndsWith(".xcarchive") || lower.EndsWith(".appex"))
+                    return true;
+                // 解包主机游戏目录快速探测（PS5 App / PS3 / Wii U NUS / Xbox 360 GOD）
+                return File.Exists(Path.Combine(path, "sce_sys", "param.json"))
+                    || File.Exists(Path.Combine(path, "PS3_GAME", "PARAM.SFO"))
+                    || File.Exists(Path.Combine(path, "title.tmd"))
+                    || Directory.Exists(Path.Combine(path, "00007000"));
             }
 
             if (lower.EndsWith(".apk.1") || lower.EndsWith(".hap.1"))
                 return true;
 
             var ext = Path.GetExtension(lower);
-            return ext is ".apk" or ".aab" or ".apkm" or ".apks" or ".xapk" or ".aar"
+            if (ext is ".apk" or ".aab" or ".apkm" or ".apks" or ".xapk" or ".aar"
                 or ".ipa" or ".tipa" or ".xcarchive" or ".appex"
                 or ".mobileprovision" or ".provisionprofile"
                 or ".hap" or ".hsp" or ".app"
                 or ".deb" or ".pkg"
+                or ".nsp" or ".xci" or ".exfat" or ".ffpfsc" or ".xex"
                 or ".msix" or ".appx" or ".msixbundle" or ".appxbundle"
-                or ".nupkg" or ".snupkg";
+                or ".nupkg" or ".snupkg")
+                return true;
+
+            // 对 .iso 仅放行通过核心魔数确认的 PS2 / PS3 / Xbox 360 游戏镜像，绝不劫持常规系统 ISO
+            if (ext == ".iso" && File.Exists(path))
+                return NativeBridge.IsSupportedPath(path);
+
+            // 无扩展名文件快速嗅探 Xbox 360 STFS (CON / LIVE / PIRS)
+            if (string.IsNullOrEmpty(ext) && File.Exists(path))
+            {
+                try
+                {
+                    using var fs = File.OpenRead(path);
+                    var head = new byte[4];
+                    if (fs.Read(head, 0, 4) == 4)
+                    {
+                        var m = System.Text.Encoding.ASCII.GetString(head);
+                        return m == "CON " || m == "LIVE" || m == "PIRS";
+                    }
+                }
+                catch { }
+            }
+            return false;
         }
 
         public void Prepare(string path, ContextObject context)
         {
             context.Title = Path.GetFileName(path);
-            context.PreferredSize = new Size(760, 620);
+            var ext = Path.GetExtension(path ?? "").ToLowerInvariant();
+            var isGameDir = !string.IsNullOrEmpty(path) && Directory.Exists(path)
+                && !path.EndsWith(".xcarchive", StringComparison.OrdinalIgnoreCase)
+                && !path.EndsWith(".appex", StringComparison.OrdinalIgnoreCase);
+            var isGameExt = isGameDir || ext is ".pkg" or ".nsp" or ".xci" or ".exfat" or ".ffpfsc" or ".iso" or ".xex" or "";
+            context.PreferredSize = isGameExt ? new Size(880, 620) : new Size(760, 620);
         }
 
         public void View(string path, ContextObject context)

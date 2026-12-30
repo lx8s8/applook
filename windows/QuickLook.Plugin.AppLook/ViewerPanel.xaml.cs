@@ -16,12 +16,14 @@ namespace QuickLook.Plugin.AppLook
     /// </summary>
     public partial class ViewerPanel : UserControl
     {
+        private readonly bool _isDark;
         private readonly Brush _bgBrush;
         private readonly Brush _cardBrush;
         private readonly Brush _borderBrush;
         private readonly Brush _textBrush;
         private readonly Brush _mutedBrush;
         private readonly Brush _pillBrush;
+        private readonly Brush _hoverBrush;
         private readonly Brush _validBrush;
         private readonly Brush _expiringBrush;
         private readonly Brush _expiredBrush;
@@ -31,12 +33,14 @@ namespace QuickLook.Plugin.AppLook
         public ViewerPanel(bool isDark)
         {
             InitializeComponent();
+            _isDark = isDark;
             _bgBrush = BrushFromHex(isDark ? "#1C1D21" : "#F4F5F7");
             _cardBrush = BrushFromHex(isDark ? "#26282E" : "#FFFFFF");
             _borderBrush = BrushFromHex(isDark ? "#383B44" : "#E2E5EA");
             _textBrush = BrushFromHex(isDark ? "#EEF0F4" : "#181A1F");
             _mutedBrush = BrushFromHex(isDark ? "#9DA4B2" : "#606774");
             _pillBrush = BrushFromHex(isDark ? "#1E2026" : "#F0F2F6");
+            _hoverBrush = BrushFromHex(isDark ? "#2F333D" : "#E5E9F0");
             _validBrush = BrushFromHex(isDark ? "#4ADE80" : "#157F3D");
             _expiringBrush = BrushFromHex(isDark ? "#FBBF24" : "#B56500");
             _expiredBrush = BrushFromHex(isDark ? "#F87171" : "#C62828");
@@ -67,7 +71,14 @@ namespace QuickLook.Plugin.AppLook
             RootStack.Children.Clear();
             _currentRuleDetails = info.RuleDetails ?? new Dictionary<string, RuleDetail>();
 
-            // 1. 头部核心卡片（含文件关联快捷按钮）
+            // 主机游戏包走参考 pkg-viewer 的左封面 + 右多 Tab 专属双栏布局
+            if (info.Game != null)
+            {
+                RenderGame(info, info.Game);
+                return;
+            }
+
+            // 1. 头部核心卡片（含文件关联与更新快捷按钮）
             RootStack.Children.Add(BuildHeroCard(info));
 
             // 2. 警告信息
@@ -313,17 +324,15 @@ namespace QuickLook.Plugin.AppLook
                     });
 
                     var capturedIdx = idx;
-                    var tabBtn = new Button
-                    {
-                        Content = tabContent,
-                        Background = Brushes.Transparent,
-                        BorderBrush = Brushes.Transparent,
-                        BorderThickness = new Thickness(1),
-                        Padding = new Thickness(9, 4, 9, 4),
-                        Margin = new Thickness(0, 0, 6, 2),
-                        Cursor = Cursors.Hand,
-                        ToolTip = $"{s.SwitchToPrefix} {g.Key} ({libs.Count} {s.UnitLibs} · {totalSize})"
-                    };
+                    var tabBtn = CreateRoundedButton(
+                        tabContent,
+                        cornerRadius: 7,
+                        bg: Brushes.Transparent,
+                        border: Brushes.Transparent,
+                        padding: new Thickness(10, 4, 10, 4),
+                        margin: new Thickness(0, 0, 6, 2)
+                    );
+                    tabBtn.ToolTip = $"{s.SwitchToPrefix} {g.Key} ({libs.Count} {s.UnitLibs} · {totalSize})";
                     tabButtons.Add(tabBtn);
                     tabBar.Children.Add(tabBtn);
 
@@ -562,20 +571,25 @@ namespace QuickLook.Plugin.AppLook
             Grid.SetColumn(right, 1);
 
             var topBar = new DockPanel();
-            var assocBtn = new Button
+            var topActions = new StackPanel
             {
-                Content = s.BtnFileAssoc,
-                FontSize = 11,
-                Padding = new Thickness(8, 3, 8, 3),
-                Background = _pillBrush,
-                Foreground = _textBrush,
-                BorderBrush = _borderBrush,
-                Cursor = System.Windows.Input.Cursors.Hand,
-                VerticalAlignment = VerticalAlignment.Top
+                Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(8, 0, 0, 0)
             };
+            topActions.Children.Add(BuildUpdateButton());
+            var assocBtn = CreateRoundedButton(
+                new TextBlock { Text = s.BtnFileAssoc, FontSize = 11, Foreground = _textBrush },
+                cornerRadius: 7,
+                bg: _pillBrush,
+                border: _borderBrush,
+                padding: new Thickness(9, 3, 9, 3),
+                margin: new Thickness(6, 0, 0, 0)
+            );
             assocBtn.Click += (_, _) => new FileAssociationDialog().ShowDialog();
-            DockPanel.SetDock(assocBtn, Dock.Right);
-            topBar.Children.Add(assocBtn);
+            topActions.Children.Add(assocBtn);
+            DockPanel.SetDock(topActions, Dock.Right);
+            topBar.Children.Add(topActions);
 
             var titleBar = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
             titleBar.Children.Add(new TextBlock
@@ -770,19 +784,16 @@ namespace QuickLook.Plugin.AppLook
                     || string.Equals(rowKey, "MD5", StringComparison.OrdinalIgnoreCase))
                 {
                     var cell = new DockPanel();
-                    var cpBtn = new Button
-                    {
-                        Content = "📋",
-                        FontSize = 11,
-                        Padding = new Thickness(5, 1, 5, 1),
-                        Margin = new Thickness(6, 1, 0, 1),
-                        Background = _pillBrush,
-                        Foreground = _textBrush,
-                        BorderBrush = _borderBrush,
-                        Cursor = Cursors.Hand,
-                        VerticalAlignment = VerticalAlignment.Top,
-                        ToolTip = "Copy"
-                    };
+                    var cpBtn = CreateRoundedButton(
+                        new TextBlock { Text = "📋", FontSize = 11, Foreground = _textBrush },
+                        cornerRadius: 5,
+                        bg: _pillBrush,
+                        border: _borderBrush,
+                        padding: new Thickness(6, 1, 6, 1),
+                        margin: new Thickness(6, 1, 0, 1)
+                    );
+                    cpBtn.VerticalAlignment = VerticalAlignment.Top;
+                    cpBtn.ToolTip = "Copy";
                     cpBtn.Click += (_, __) =>
                     {
                         try { Clipboard.SetText(rowVal); } catch { }
@@ -1096,10 +1107,13 @@ namespace QuickLook.Plugin.AppLook
         private Border BuildBadge(string text, string hex) => new Border
         {
             Background = BrushFromHex(hex),
-            CornerRadius = new CornerRadius(999),
+            // 使用精确圆角半径（避免 WPF 在 CornerRadius=999 时高 DPI 下出现畸形斜切倒角）
+            CornerRadius = new CornerRadius(9),
             Padding = new Thickness(8, 2, 8, 2),
             Margin = new Thickness(0, 0, 6, 0),
             VerticalAlignment = VerticalAlignment.Center,
+            SnapsToDevicePixels = true,
+            UseLayoutRounding = true,
             Child = new TextBlock { Text = text, Foreground = Brushes.White, FontSize = 11, FontWeight = FontWeights.Bold }
         };
 
@@ -1108,11 +1122,131 @@ namespace QuickLook.Plugin.AppLook
             Background = _pillBrush,
             BorderBrush = _borderBrush,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(7, 2, 7, 2),
+            CornerRadius = new CornerRadius(7),
+            Padding = new Thickness(8, 2, 8, 2),
             Margin = new Thickness(0, 0, 6, 4),
+            SnapsToDevicePixels = true,
+            UseLayoutRounding = true,
             Child = new TextBlock { Text = text, Foreground = fg, FontSize = 11, FontWeight = FontWeights.SemiBold }
         };
+
+        /// <summary>
+        /// 构造带自定义真圆角 ControlTemplate 的 WPF 按钮（彻底消除 Aero2 默认方框、灰蓝悬停与高 DPI 畸形倒角）
+        /// </summary>
+        private Button CreateRoundedButton(
+            object content,
+            double cornerRadius,
+            Brush bg,
+            Brush border,
+            Thickness padding,
+            Thickness margin,
+            Brush hoverBg = null)
+        {
+            var template = new ControlTemplate(typeof(Button));
+            var bdFactory = new FrameworkElementFactory(typeof(Border));
+            bdFactory.Name = "Bd";
+            bdFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(cornerRadius));
+            bdFactory.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Button.BackgroundProperty));
+            bdFactory.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Button.BorderBrushProperty));
+            bdFactory.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(Button.BorderThicknessProperty));
+            bdFactory.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Button.PaddingProperty));
+            bdFactory.SetValue(UIElement.SnapsToDevicePixelsProperty, true);
+
+            var cpFactory = new FrameworkElementFactory(typeof(ContentPresenter));
+            cpFactory.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            cpFactory.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+            bdFactory.AppendChild(cpFactory);
+            template.VisualTree = bdFactory;
+
+            var hoverTrigger = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+            hoverTrigger.Setters.Add(new Setter(Border.BackgroundProperty, hoverBg ?? _hoverBrush, "Bd"));
+            hoverTrigger.Setters.Add(new Setter(Border.BorderBrushProperty, _techBrush, "Bd"));
+            template.Triggers.Add(hoverTrigger);
+
+            var pressedTrigger = new Trigger { Property = Button.IsPressedProperty, Value = true };
+            pressedTrigger.Setters.Add(new Setter(UIElement.OpacityProperty, 0.85, "Bd"));
+            template.Triggers.Add(pressedTrigger);
+
+            return new Button
+            {
+                Content = content,
+                Template = template,
+                Background = bg,
+                BorderBrush = border,
+                BorderThickness = new Thickness(1),
+                Padding = padding,
+                Margin = margin,
+                Cursor = Cursors.Hand,
+                Focusable = false,
+                SnapsToDevicePixels = true,
+                UseLayoutRounding = true
+            };
+        }
+
+        private Button BuildUpdateButton()
+        {
+            var zh = L10n.Current.PreferZhDesc;
+            var avail = UpdateManager.AvailableRelease;
+            var isAvail = avail != null;
+            var accentBg = BrushFromHex("#2563EB");
+            var accentHover = BrushFromHex("#1D4ED8");
+
+            var lbl = new TextBlock
+            {
+                Text = isAvail
+                    ? (zh ? $"⬆ 更新 {avail.TagName}" : $"⬆ Update {avail.TagName}")
+                    : (zh ? "检查更新" : "Updates"),
+                FontSize = 11,
+                FontWeight = isAvail ? FontWeights.Bold : FontWeights.Normal,
+                Foreground = isAvail ? Brushes.White : _textBrush
+            };
+            var btn = CreateRoundedButton(
+                lbl,
+                cornerRadius: 7,
+                bg: isAvail ? accentBg : _pillBrush,
+                border: isAvail ? accentBg : _borderBrush,
+                padding: new Thickness(9, 3, 9, 3),
+                margin: new Thickness(0),
+                hoverBg: isAvail ? accentHover : _hoverBrush
+            );
+            btn.Click += (_, _) =>
+            {
+                var rel = UpdateManager.AvailableRelease;
+                if (rel != null)
+                {
+                    new UpdateDialog(rel, _isDark).ShowDialog();
+                    return;
+                }
+                lbl.Text = zh ? "检查中…" : "Checking…";
+                btn.IsEnabled = false;
+                UpdateManager.CheckInBackground(manual: true, onManualDone: (found, err) =>
+                {
+                    Dispatcher.Invoke(() =>
+                    {
+                        btn.IsEnabled = true;
+                        if (found != null)
+                        {
+                            lbl.Text = zh ? $"⬆ 更新 {found.TagName}" : $"⬆ Update {found.TagName}";
+                            lbl.Foreground = Brushes.White;
+                            lbl.FontWeight = FontWeights.Bold;
+                            btn.Background = accentBg;
+                            btn.BorderBrush = accentBg;
+                            new UpdateDialog(found, _isDark).ShowDialog();
+                        }
+                        else if (!string.IsNullOrEmpty(err))
+                        {
+                            lbl.Text = zh ? "检查失败" : "Check Failed";
+                            MessageBox.Show(err, "AppLook", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        }
+                        else
+                        {
+                            lbl.Text = zh ? $"✓ 已最新 (v{UpdateManager.CurrentVersion})" : $"✓ Up to date (v{UpdateManager.CurrentVersion})";
+                        }
+                    });
+                });
+            };
+            return btn;
+        }
 
         private static int AbiSortRank(string abi) => abi switch
         {
@@ -1140,6 +1274,10 @@ namespace QuickLook.Plugin.AppLook
             "Apple" => "#2563EB",
             "HarmonyOS" => "#4F46E5",
             "Windows" => "#0284C7",
+            "PlayStation" => "#1D4ED8",
+            "Switch" => "#E11D48",
+            "Nintendo" or "Wii U" => "#009AC7",
+            "Xbox" => "#16A34A",
             _ => "#64748B"
         };
 
@@ -1224,17 +1362,15 @@ namespace QuickLook.Plugin.AppLook
                 };
             }
 
-            var btn = new Button
-            {
-                Content = inner,
-                Background = _pillBrush,
-                BorderBrush = _borderBrush,
-                BorderThickness = new Thickness(1),
-                Padding = new Thickness(8, 4, 8, 4),
-                Margin = new Thickness(0, 0, 8, 6),
-                Cursor = Cursors.Hand,
-                ToolTip = L10n.Current.TooltipDetail
-            };
+            var btn = CreateRoundedButton(
+                inner,
+                cornerRadius: 8,
+                bg: _pillBrush,
+                border: _borderBrush,
+                padding: new Thickness(8, 4, 8, 4),
+                margin: new Thickness(0, 0, 8, 6)
+            );
+            btn.ToolTip = L10n.Current.TooltipDetail;
             var rid = rule.RuleId;
             var src = rule.Source;
             btn.Click += (_, __) => ShowRuleDetailWindow(rid, src);
@@ -1253,27 +1389,24 @@ namespace QuickLook.Plugin.AppLook
                     Background = _pillBrush,
                     BorderBrush = _borderBrush,
                     BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(4),
+                    CornerRadius = new CornerRadius(5),
                     Padding = new Thickness(6, 1, 6, 1),
                     Margin = new Thickness(6, 0, 0, 0),
+                    SnapsToDevicePixels = true,
+                    UseLayoutRounding = true,
                     Child = new TextBlock { Text = label, Foreground = _textBrush, FontSize = 10.5, FontWeight = FontWeights.SemiBold }
                 };
             }
 
-            var btn = new Button
-            {
-                Content = label + " ⓘ",
-                Background = _pillBrush,
-                Foreground = _techBrush,
-                BorderBrush = _borderBrush,
-                BorderThickness = new Thickness(1),
-                Padding = new Thickness(6, 1, 6, 1),
-                Margin = new Thickness(6, 0, 0, 0),
-                FontSize = 10.5,
-                FontWeight = FontWeights.SemiBold,
-                Cursor = Cursors.Hand,
-                ToolTip = L10n.Current.TooltipDetail
-            };
+            var btn = CreateRoundedButton(
+                new TextBlock { Text = label + " ⓘ", Foreground = _techBrush, FontSize = 10.5, FontWeight = FontWeights.SemiBold },
+                cornerRadius: 5,
+                bg: _pillBrush,
+                border: _borderBrush,
+                padding: new Thickness(6, 1, 6, 1),
+                margin: new Thickness(6, 0, 0, 0)
+            );
+            btn.ToolTip = L10n.Current.TooltipDetail;
             btn.Click += (_, __) => ShowRuleDetailWindow(ruleId, matchedSource);
             return btn;
         }
@@ -1456,13 +1589,14 @@ namespace QuickLook.Plugin.AppLook
                     || detail.SourceLink.StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
             {
                 var url = detail.SourceLink;
-                var openBtn = new Button
-                {
-                    Content = s.OpenWebsite,
-                    Padding = new Thickness(12, 5, 12, 5),
-                    Margin = new Thickness(0, 0, 8, 0),
-                    Cursor = Cursors.Hand
-                };
+                var openBtn = CreateRoundedButton(
+                    new TextBlock { Text = s.OpenWebsite, Foreground = _textBrush, FontSize = 12 },
+                    cornerRadius: 7,
+                    bg: _pillBrush,
+                    border: _borderBrush,
+                    padding: new Thickness(12, 5, 12, 5),
+                    margin: new Thickness(0, 0, 8, 0)
+                );
                 openBtn.Click += (_, __) =>
                 {
                     try
@@ -1473,32 +1607,36 @@ namespace QuickLook.Plugin.AppLook
                 };
                 btnBar.Children.Add(openBtn);
 
-                var copyBtn = new Button
-                {
-                    Content = s.CopyLink,
-                    Padding = new Thickness(12, 5, 12, 5),
-                    Margin = new Thickness(0, 0, 8, 0),
-                    Cursor = Cursors.Hand
-                };
+                var copyLbl = new TextBlock { Text = s.CopyLink, Foreground = _textBrush, FontSize = 12 };
+                var copyBtn = CreateRoundedButton(
+                    copyLbl,
+                    cornerRadius: 7,
+                    bg: _pillBrush,
+                    border: _borderBrush,
+                    padding: new Thickness(12, 5, 12, 5),
+                    margin: new Thickness(0, 0, 8, 0)
+                );
                 copyBtn.Click += (_, __) =>
                 {
                     try
                     {
                         Clipboard.SetText(url);
-                        copyBtn.Content = s.Copied;
+                        copyLbl.Text = s.Copied;
                     }
                     catch { }
                 };
                 btnBar.Children.Add(copyBtn);
             }
 
-            var closeBtn = new Button
-            {
-                Content = s.Close,
-                IsCancel = true,
-                Padding = new Thickness(14, 5, 14, 5),
-                Cursor = Cursors.Hand
-            };
+            var closeBtn = CreateRoundedButton(
+                new TextBlock { Text = s.Close, Foreground = _textBrush, FontSize = 12 },
+                cornerRadius: 7,
+                bg: _pillBrush,
+                border: _borderBrush,
+                padding: new Thickness(14, 5, 14, 5),
+                margin: new Thickness(0)
+            );
+            closeBtn.IsCancel = true;
             closeBtn.Click += (_, __) => dlg.Close();
             btnBar.Children.Add(closeBtn);
             root.Children.Add(btnBar);

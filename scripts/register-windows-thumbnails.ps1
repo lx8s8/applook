@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = "Stop"
 $Clsid = "{A79C6F91-6639-4988-AAD3-F5EBB529D8E6}"
 $ThumbIid = "{E357FCCD-A995-4576-B01F-234630154E96}"
-$Extensions = @(".apk", ".aab", ".apkm", ".apks", ".xapk", ".aar", ".ipa", ".tipa", ".hap", ".hsp", ".deb", ".msix", ".appx", ".msixbundle", ".appxbundle", ".nupkg")
+$Extensions = @(".apk", ".aab", ".apkm", ".apks", ".xapk", ".aar", ".ipa", ".tipa", ".hap", ".hsp", ".deb", ".pkg", ".nsp", ".xci", ".exfat", ".ffpfsc", ".xex", ".msix", ".appx", ".msixbundle", ".appxbundle", ".nupkg")
 
 $isZh = [System.Globalization.CultureInfo]::CurrentUICulture.Name.StartsWith("zh", [System.StringComparison]::OrdinalIgnoreCase)
 function T([string]$s) { [regex]::Unescape($s) }

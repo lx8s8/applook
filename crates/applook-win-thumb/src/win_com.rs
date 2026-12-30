@@ -12,7 +12,7 @@ use std::ptr;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 
-use crate::render_thumb::{badge_for_path, compose_thumbnail_bgra};
+use crate::render_thumb::{badge_for_name_and_head, badge_for_path, compose_thumbnail_bgra};
 
 type HResult = i32;
 type HBitmap = *mut c_void;
@@ -239,21 +239,58 @@ impl Seek for ComStreamReader {
     }
 }
 
-/// 当 IStream::Stat 未返回原始文件名时，根据文件头部特征推断默认扩展名，确保仍能正确解析 ZIP 包
+/// 当 IStream::Stat 未返回原始文件名时，根据文件头部魔数推断默认扩展名，确保游戏包与 ZIP 包都能准确解析
 fn infer_fallback_filename(pstream: *mut IStream) -> String {
     let mut reader = ComStreamReader { raw: pstream };
     if reader.seek(SeekFrom::Start(0)).is_err() {
         return "package.apk".to_string();
     }
-    let mut magic = [0u8; 8];
+    let mut magic = [0u8; 16];
     let n = reader.read(&mut magic).unwrap_or(0);
-    let _ = reader.seek(SeekFrom::Start(0));
-    if n >= 8 && &magic == b"!<arch>\n" {
+    if n >= 8 && &magic[..8] == b"!<arch>\n" {
+        let _ = reader.seek(SeekFrom::Start(0));
         return "package.deb".to_string();
     }
-    if n >= 4 && &magic[..4] == b"xar!" {
-        return "package.pkg".to_string();
+    if n >= 4 {
+        let m4 = &magic[..4];
+        if m4 == b"xar!" || m4 == b"\x7fFIH" || m4 == b"\x7fLIH" || m4 == b"\x7fCNT" || m4 == b"\x7fPKG" {
+            let _ = reader.seek(SeekFrom::Start(0));
+            return "package.pkg".to_string();
+        }
+        if m4 == b"PFS0" {
+            let _ = reader.seek(SeekFrom::Start(0));
+            return "game.nsp".to_string();
+        }
+        if m4 == b"XEX2" || m4 == b"CON " || m4 == b"LIVE" || m4 == b"PIRS" {
+            let _ = reader.seek(SeekFrom::Start(0));
+            return "game.xex".to_string();
+        }
     }
+    if n >= 11 && &magic[3..11] == b"EXFAT   " {
+        let _ = reader.seek(SeekFrom::Start(0));
+        return "game.exfat".to_string();
+    }
+    if n >= 4 && &magic[..4] == b"PFSC" {
+        let _ = reader.seek(SeekFrom::Start(0));
+        return "game.ffpfsc".to_string();
+    }
+    // 检查 PS5 压缩 PFS 镜像（标准头位于 0x60000 处的 "PFSC" 魔数）
+    if reader.seek(SeekFrom::Start(0x60000)).is_ok() {
+        let mut pfsc_m = [0u8; 4];
+        if reader.read_exact(&mut pfsc_m).is_ok() && &pfsc_m == b"PFSC" {
+            let _ = reader.seek(SeekFrom::Start(0));
+            return "game.ffpfsc".to_string();
+        }
+    }
+    // 检查 Switch XCI (HEAD @ 0x100)
+    if reader.seek(SeekFrom::Start(0x100)).is_ok() {
+        let mut xci_m = [0u8; 4];
+        if reader.read_exact(&mut xci_m).is_ok() && &xci_m == b"HEAD" {
+            let _ = reader.seek(SeekFrom::Start(0));
+            return "game.xci".to_string();
+        }
+    }
+    let _ = reader.seek(SeekFrom::Start(0));
     // 标准 ZIP 容器：探测核心特征文件区分 APK / AAB / IPA / HAP / MSIX / NUPKG
     if let Ok(zip) = zip::ZipArchive::new(BufReader::new(ComStreamReader { raw: pstream })) {
         let mut has_android_manifest = false;
@@ -535,14 +572,19 @@ unsafe extern "system" fn thumb_get_thumbnail(
 
     let size = cx.clamp(32, 512);
     let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let (icon_png, pseudo_path) = match src {
+        let (icon_png, badge_txt, badge_rgb) = match src {
             ThumbSource::File(path) => {
                 let png = applook_core::extract_icon_png(path, size).ok().flatten();
-                (png, path.clone())
+                let (bt, br) = badge_for_path(path);
+                (png, bt, br)
             }
             ThumbSource::Stream(owned) => {
                 let mut reader = ComStreamReader { raw: owned.raw };
                 let _ = reader.seek(SeekFrom::Start(0));
+                let mut head = [0u8; 16];
+                let hn = reader.read(&mut head).unwrap_or(0);
+                let _ = reader.seek(SeekFrom::Start(0));
+                let (bt, br) = badge_for_name_and_head(&owned.file_name, &head[..hn]);
                 let png = applook_core::extract_icon_png_from_reader(
                     &owned.file_name,
                     BufReader::new(reader),
@@ -550,10 +592,9 @@ unsafe extern "system" fn thumb_get_thumbnail(
                 )
                 .ok()
                 .flatten();
-                (png, PathBuf::from(&owned.file_name))
+                (png, bt, br)
             }
         };
-        let (badge_txt, badge_rgb) = badge_for_path(&pseudo_path);
         let bgra = compose_thumbnail_bgra(icon_png.as_deref(), badge_txt, badge_rgb, size);
         create_argb_hbitmap(size, &bgra)
     }));

@@ -4,25 +4,20 @@ use std::path::Path;
 
 use image::{imageops::FilterType, Rgba, RgbaImage};
 
-/// 按扩展名返回格式胶囊文案与 RGB 颜色（与 macOS ThumbnailProvider 视觉保持一致）
-pub fn badge_for_path(path: &Path) -> (&'static str, [u8; 3]) {
-    let lower = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .map(|s| s.to_ascii_lowercase())
-        .unwrap_or_default();
+/// 按扩展名与文件头前 16 字节返回格式胶囊文案与 RGB 颜色（兼容无路径的 Windows IStream 沙箱场景）
+pub fn badge_for_name_and_head(file_name: &str, head: &[u8]) -> (&'static str, [u8; 3]) {
+    let lower = file_name.to_ascii_lowercase();
     if lower.ends_with(".apk.1") {
         return ("APK", [0x16, 0xA3, 0x4A]);
     }
     if lower.ends_with(".hap.1") {
         return ("HAP", [0x43, 0x38, 0xCA]);
     }
-    let ext = path
+    let ext = Path::new(&lower)
         .extension()
         .and_then(|e| e.to_str())
-        .map(|s| s.to_ascii_lowercase())
-        .unwrap_or_default();
-    match ext.as_str() {
+        .unwrap_or("");
+    match ext {
         "apk" => ("APK", [0x16, 0xA3, 0x4A]),
         "aab" => ("AAB", [0x0D, 0x94, 0x88]),
         "apkm" => ("APKM", [0x15, 0x80, 0x3D]),
@@ -34,12 +29,46 @@ pub fn badge_for_path(path: &Path) -> (&'static str, [u8; 3]) {
         "hap" => ("HAP", [0x43, 0x38, 0xCA]),
         "hsp" => ("HSP", [0x4F, 0x46, 0xE5]),
         "deb" => ("DEB", [0xBE, 0x12, 0x3C]),
-        "pkg" => ("PKG", [0x6D, 0x28, 0xD9]),
+        "pkg" => {
+            if !head.is_empty() {
+                match applook_core::formats::game_ps::sniff_pkg_kind_from_head(head) {
+                    applook_core::model::PackageKind::Ps5Pkg => return ("PS5", [0x1D, 0x4E, 0xD8]),
+                    applook_core::model::PackageKind::Ps4Pkg => return ("PS4", [0x25, 0x63, 0xEB]),
+                    applook_core::model::PackageKind::Ps3Pkg => return ("PS3", [0x4F, 0x46, 0xE5]),
+                    applook_core::model::PackageKind::Ps5Exfat => return ("PS5", [0x1D, 0x4E, 0xD8]),
+                    _ => {}
+                }
+            }
+            ("PKG", [0x6D, 0x28, 0xD9])
+        }
+        "nsp" => ("NSP", [0xE1, 0x1D, 0x48]),
+        "xci" => ("XCI", [0xBE, 0x12, 0x3C]),
+        "exfat" => ("PS5", [0x1D, 0x4E, 0xD8]),
+        "ffpfsc" => ("PFSC", [0x1D, 0x4E, 0xD8]),
+        "xex" => ("X360", [0x16, 0xA3, 0x4A]),
         "msix" | "msixbundle" => ("MSIX", [0x02, 0x84, 0xC7]),
         "appx" | "appxbundle" => ("APPX", [0x03, 0x69, 0xA1]),
         "nupkg" | "snupkg" => ("NUPKG", [0xD9, 0x77, 0x06]),
-        _ => ("APP", [0x47, 0x55, 0x69]),
+        _ => {
+            if head.len() >= 4 && applook_core::formats::game_xbox::is_xbox360_magic(head) {
+                return ("X360", [0x16, 0xA3, 0x4A]);
+            }
+            ("APP", [0x47, 0x55, 0x69])
+        }
     }
+}
+
+/// 按磁盘路径返回格式胶囊文案与 RGB 颜色（自动嗅探 `.pkg` 魔数区分 macOS / PS3 / PS4 / PS5）
+pub fn badge_for_path(path: &Path) -> (&'static str, [u8; 3]) {
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("");
+    let mut head = [0u8; 16];
+    let n = std::fs::File::open(path)
+        .and_then(|mut f| std::io::Read::read(&mut f, &mut head))
+        .unwrap_or(0);
+    badge_for_name_and_head(file_name, &head[..n])
 }
 
 /// 合成透明圆角缩略图 + 右下角格式角标，返回 `size * size * 4` 预乘 BGRA 像素缓冲
@@ -218,6 +247,16 @@ fn lerp_u8(a: u8, b: u8, t: f32) -> u8 {
 /// 零字体依赖的 5×7 点阵像素字形（用于渲染 APK / AAB / IPA / HAP / MSIX / DEB 等角标）
 fn glyph_5x7(ch: char) -> [u8; 7] {
     match ch.to_ascii_uppercase() {
+        '0' => [0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110],
+        '1' => [0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
+        '2' => [0b01110, 0b10001, 0b00001, 0b00110, 0b01000, 0b10000, 0b11111],
+        '3' => [0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110],
+        '4' => [0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010],
+        '5' => [0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110],
+        '6' => [0b01110, 0b10000, 0b11110, 0b10001, 0b10001, 0b10001, 0b01110],
+        '7' => [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000],
+        '8' => [0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110],
+        '9' => [0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00001, 0b01110],
         'A' => [0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
         'B' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10001, 0b10001, 0b11110],
         'C' => [0b01110, 0b10001, 0b10000, 0b10000, 0b10000, 0b10001, 0b01110],
@@ -289,5 +328,15 @@ mod tests {
         // 中心区域应非透明
         let mid = (64 * 128 + 64) * 4;
         assert!(buf[mid + 3] > 200);
+    }
+
+    #[test]
+    fn test_badge_for_name_and_head_stream_disambiguation() {
+        assert_eq!(badge_for_name_and_head("installer.pkg", b"xar!\x00\x1c").0, "PKG");
+        assert_eq!(badge_for_name_and_head("game.pkg", b"\x7fFIH\x00\x00").0, "PS5");
+        assert_eq!(badge_for_name_and_head("game.pkg", b"\x7fCNT\x00\x00").0, "PS4");
+        assert_eq!(badge_for_name_and_head("game.pkg", b"\x7fPKG\x80\x00").0, "PS3");
+        assert_eq!(badge_for_name_and_head("title.nsp", b"PFS0").0, "NSP");
+        assert_eq!(badge_for_name_and_head("4D530AA4", b"LIVE\x00\x00").0, "X360");
     }
 }

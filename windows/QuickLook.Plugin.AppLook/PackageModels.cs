@@ -158,6 +158,79 @@ namespace QuickLook.Plugin.AppLook
     }
 
     [DataContract]
+    public sealed class GameEntryInfo
+    {
+        [DataMember(Name = "path")] public string Path { get; set; }
+        [DataMember(Name = "size")] public long Size { get; set; }
+        [DataMember(Name = "size_human")] public string SizeHuman { get; set; }
+        [DataMember(Name = "codec")] public string Codec { get; set; }
+    }
+
+    [DataContract]
+    public sealed class GameMediaImage
+    {
+        [DataMember(Name = "name")] public string Name { get; set; }
+        [DataMember(Name = "width")] public int Width { get; set; }
+        [DataMember(Name = "height")] public int Height { get; set; }
+        [DataMember(Name = "png_base64")] public string PngBase64 { get; set; }
+    }
+
+    [DataContract]
+    public sealed class TrophyItem
+    {
+        [DataMember(Name = "id")] public string Id { get; set; }
+        [DataMember(Name = "grade")] public string Grade { get; set; }
+        [DataMember(Name = "name")] public string Name { get; set; }
+        [DataMember(Name = "detail")] public string Detail { get; set; }
+        [DataMember(Name = "hidden")] public bool Hidden { get; set; }
+        [DataMember(Name = "icon_base64")] public string IconBase64 { get; set; }
+    }
+
+    [DataContract]
+    public sealed class TrophySummary
+    {
+        [DataMember(Name = "np_comm_id")] public string NpCommId { get; set; }
+        [DataMember(Name = "format")] public string Format { get; set; }
+        [DataMember(Name = "total")] public int Total { get; set; }
+        [DataMember(Name = "platinum")] public int Platinum { get; set; }
+        [DataMember(Name = "gold")] public int Gold { get; set; }
+        [DataMember(Name = "silver")] public int Silver { get; set; }
+        [DataMember(Name = "bronze")] public int Bronze { get; set; }
+        [DataMember(Name = "items")] public List<TrophyItem> Items { get; set; }
+    }
+
+    [DataContract]
+    public sealed class GamePackageInfo
+    {
+        [DataMember(Name = "console")] public string Console { get; set; }
+        [DataMember(Name = "container")] public string Container { get; set; }
+        [DataMember(Name = "title_id")] public string TitleId { get; set; }
+        [DataMember(Name = "content_id")] public string ContentId { get; set; }
+        [DataMember(Name = "concept_id")] public string ConceptId { get; set; }
+        [DataMember(Name = "media_id")] public string MediaId { get; set; }
+        [DataMember(Name = "region")] public string Region { get; set; }
+        [DataMember(Name = "region_short")] public string RegionShort { get; set; }
+        [DataMember(Name = "category")] public string Category { get; set; }
+        [DataMember(Name = "distribution")] public string Distribution { get; set; }
+        [DataMember(Name = "is_official")] public bool? IsOfficial { get; set; }
+        [DataMember(Name = "content_version")] public string ContentVersion { get; set; }
+        [DataMember(Name = "master_version")] public string MasterVersion { get; set; }
+        [DataMember(Name = "required_firmware")] public string RequiredFirmware { get; set; }
+        [DataMember(Name = "sdk_version")] public string SdkVersion { get; set; }
+        [DataMember(Name = "drm_type")] public string DrmType { get; set; }
+        [DataMember(Name = "pfs_image_summary")] public string PfsImageSummary { get; set; }
+        [DataMember(Name = "build_date")] public string BuildDate { get; set; }
+        [DataMember(Name = "language_count")] public int? LanguageCount { get; set; }
+        [DataMember(Name = "entry_count")] public int? EntryCount { get; set; }
+        [DataMember(Name = "background_png_base64")] public string BackgroundPngBase64 { get; set; }
+        [DataMember(Name = "media_images")] public List<GameMediaImage> MediaImages { get; set; }
+        [DataMember(Name = "files")] public List<GameEntryInfo> Files { get; set; }
+        [DataMember(Name = "trophies")] public TrophySummary Trophies { get; set; }
+        [DataMember(Name = "raw_params")] public List<KeyValueItem> RawParams { get; set; }
+        [DataMember(Name = "suggested_filename")] public string SuggestedFilename { get; set; }
+    }
+
+    [DataContract]
     public sealed class PackageInfo
     {
         [DataMember(Name = "kind")] public string Kind { get; set; }
@@ -226,6 +299,8 @@ namespace QuickLook.Plugin.AppLook
         [DataMember(Name = "url_schemes")] public List<string> UrlSchemes { get; set; }
         [DataMember(Name = "query_schemes")] public List<string> QuerySchemes { get; set; }
         [DataMember(Name = "background_modes")] public List<string> BackgroundModes { get; set; }
+
+        [DataMember(Name = "game")] public GamePackageInfo Game { get; set; }
 
         [DataMember(Name = "certificates")] public List<CertificateInfo> Certificates { get; set; }
         [DataMember(Name = "extra_fields")] public List<KeyValueItem> ExtraFields { get; set; }
