@@ -1538,8 +1538,9 @@ mod tests {
             0,
         );
         let mut game = GamePackageInfo::default();
+        // 使用跨平台正斜杠路径，确保 Linux、macOS 与 Windows 下 file_stem 行为一致
         let p = Path::new(
-            r"D:\ns\NS\Rom\[XCI][v2.1.0]Metroid Dread [010093801237C000](1G+1U)(MOD11.0.0).xci",
+            "/ns/NS/Rom/[XCI][v2.1.0]Metroid Dread [010093801237C000](1G+1U)(MOD11.0.0).xci",
         );
         apply_switch_filename_fallback(p, &mut info, &mut game);
         assert_eq!(game.title_id.as_deref(), Some("010093801237C000"));
