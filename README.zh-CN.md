@@ -62,11 +62,12 @@
 
 ## v0.4.0 新特性亮点
 
-- **主机游戏全格式深度预览**：纯 Rust 离线支持 PS5/PS4/PS3/PS2、Nintendo Switch、Wii U NUS 与 Xbox 360 安装包/光盘镜像/解包目录；提供氛围封面双栏布局、奖杯解密列表、内嵌图集画廊与离线 1200×630 分享卡片 PNG 导出，且自动按文件头魔数区分 macOS 与 PlayStation `.pkg`。
-- **规范批量重命名与一键撤销**：macOS 宿主 App 新增 **「批量重命名文件夹」** 图形工作台（支持预设与自定义模板、逐项预览勾选），CLI 同步支持 `--batch-rename` / `--revert`，自动写入 JSONL 回滚日志随时还原。
+- **主机游戏全格式深度预览**：纯 Rust 离线支持 PS5/PS4/PS3/PS2、Nintendo Switch、Wii U NUS 与 Xbox 360 安装包/光盘镜像/解包目录；提供氛围封面双栏布局、奖杯解密列表、内嵌图集画廊与离线 1200×630 分享卡片 PNG 导出，且自动按文件头魔数区分 macOS 与 PlayStation `.pkg`（普通非游戏 `.iso` 自动回退系统默认处理）。
+- **Linux 全栈支持（零 GTK/WebKit 依赖）**：纯 Rust 单二进制 `applook-linux`，同时提供 freedesktop 缩略图生成器（Nautilus / Dolphin / Thunar / Nemo / RustyFiles）与零白闪本地回环预览工作台（支持同目录 `←`/`→` 切换、双包 Diff、规范重命名/撤销与导出），并提供 `x86_64` 与 `arm64` 免 root 一键安装脚本。
+- **规范批量重命名与一键撤销**：macOS 宿主 App 新增 **「批量重命名文件夹」** 图形工作台，Linux 工作台与 CLI 同步支持 `--batch-rename` / `--revert`，自动写入 JSONL 回滚日志随时还原。
 - **内置版本检查与自动下载更新（macOS &amp; Windows）**：自动按频控检测 GitHub Releases 新版，展示更新日志、自动对接 `SHA256SUMS.txt` 校验并一键下载安装重启。
-- **Windows WPF 视觉细节修复**：彻底修复高 DPI 下 Android 架构（如 `x86`）与 SDK 标签圆角被截成倒角的问题，全面启用像素对齐与标准圆角模板。
-- **双包对比、高效工具栏与全端 14 国语言**：支持拖入双包 Diff 对比、证书哈希一键复制、导出 PNG/Markdown/JSON、一键 `ADB 安装`，以及全端 14 国语言自动跟随。
+- **跨端视觉与流畅度打磨**：macOS 双 WebView 离屏无缝切换彻底消除白闪与底部留白；Windows 彻底修复高 DPI 下 Android 架构（如 `x86`）与 SDK 标签圆角被截成倒角的问题。
+- **双包对比、高效工具栏与全端 14 国语言**：支持拖入双包 Diff 对比、证书哈希一键复制、导出 PNG/Markdown/JSON、一键 `ADB 安装`，完整版本历史见 [CHANGELOG.md](CHANGELOG.md)。
 
 ---
 

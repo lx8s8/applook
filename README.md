@@ -62,11 +62,12 @@
 
 ## Highlights in v0.4.0
 
-- **Console Game Inspector &amp; Dedicated Layout**: Full pure-Rust inspection for PS5/PS4/PS3/PS2, Nintendo Switch, Wii U NUS, and Xbox 360 packages, disc images, and extracted folders—complete with ambient cover art, trophy decryption, image galleries, offline 1200×630 share cards, and automatic `.pkg` magic disambiguation.
-- **Batch Clean Rename &amp; Revert Logs**: Rename single files or entire folders using customizable templates (`{title} [{tid}] [v{version}]`) in the macOS **Batch Rename Folder** GUI or CLI (`--batch-rename` / `--revert`), with automatic JSONL rollback logs.
+- **Console Game Inspector &amp; Dedicated Layout**: Full pure-Rust inspection for PS5/PS4/PS3/PS2, Nintendo Switch, Wii U NUS, and Xbox 360 packages, disc images, and extracted folders—complete with ambient cover art, trophy decryption, image galleries, offline 1200×630 share cards, and automatic `.pkg` / `.iso` magic disambiguation.
+- **Full Linux Support (Zero GTK/WebKit Dependencies)**: Single pure-Rust `applook-linux` binary providing freedesktop file-manager thumbnails (Nautilus, Dolphin, Thunar, Nemo, RustyFiles) and a zero-flicker loopback preview workbench with sibling `←`/`→` switching, Diff, rename/undo, and export—plus a rootless one-line installer for `x86_64` and `arm64`.
+- **Batch Clean Rename &amp; Revert Logs**: Rename single files or entire folders using customizable templates (`{title} [{tid}] [v{version}]`) in the macOS **Batch Rename Folder** GUI, Linux workbench, or CLI (`--batch-rename` / `--revert`), with automatic JSONL rollback logs.
 - **Built-in Auto-Updater (macOS &amp; Windows)**: Throttled background GitHub Releases check with release notes, SHA-256 verification against `SHA256SUMS.txt`, and one-click download/install/relaunch.
-- **Windows WPF Visual Polish**: Fixed high-DPI beveled corner artifacts on Android ABI tabs, SDK chips, and buttons with crisp rounded WPF templates and `UseLayoutRounding`.
-- **Two-Package Diff, Quick Actions &amp; 14 Locales**: Drop two packages to diff, copy hashes, export PNG/Markdown/JSON, one-click `ADB Install`, and full 14-language UI support.
+- **Cross-Platform Visual Polish**: Eliminated macOS preview-switch white flashes and bottom whitespace with dual-WebView offscreen swapping and `100vh` layout; fixed Windows high-DPI beveled corner artifacts on Android ABI tabs, SDK chips, and buttons.
+- **Two-Package Diff, Quick Actions &amp; 14 Locales**: Drop two packages to diff, copy hashes, export PNG/Markdown/JSON, one-click `ADB Install`, and full 14-language UI support. See [CHANGELOG.md](CHANGELOG.md) for full release history.
 
 ---
 

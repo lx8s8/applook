@@ -15,7 +15,7 @@
   <a href="README.tr.md">Türkçe</a>
 </p>
 
-<img alt="AppLook: Instant Spacebar Preview for APK, AAB, IPA, HAP, MSIX on macOS and Windows" src="docs/readme/cover.png" width="100%">
+<img alt="AppLook: Instant Spacebar Preview for APK, AAB, IPA, HAP, MSIX, and Console Game Packages" src="docs/readme/cover.png" width="100%">
 
 <p align="center">
   <img alt="AppLook Icon" src="assets/applook-icon.png" width="96">
@@ -24,22 +24,23 @@
 <h1 align="center">AppLook</h1>
 
 <p align="center">
-  <b>モバイル・デスクトップ向けアプリパッケージの <kbd>Space</kbd> クイックプレビュー＆アイコンサムネイル拡張。</b><br>
-  単一のピュア Rust コアで <b>14 言語対応</b>・<b>macOS</b> と <b>Windows</b> の両方に対応。<br>
-  <a href="https://github.com/gelenmedya/rustyfiles">RustyFiles</a>、macOS Finder、Windows エクスプローラーでそのまま動作します。
+  <b>モバイル・デスクトップ・コンソールゲームパッケージ向け <kbd>Space</kbd> クイックプレビュー＆アイコンサムネイル拡張。</b><br>
+  単一のピュア Rust コアで <b>14 言語対応</b>・<b>macOS</b>・<b>Windows</b>・<b>Linux</b> の 3 プラットフォームに対応。<br>
+  <a href="https://github.com/gelenmedya/rustyfiles">RustyFiles</a>、macOS Finder、Windows エクスプローラー、Linux ファイルマネージャー（Nautilus / Dolphin / Thunar / Nemo）でそのまま動作します。
 </p>
 
 <p align="center">
   <a href="https://github.com/lx8s8/applook/actions"><img alt="CI Build" src="https://img.shields.io/github/actions/workflow/status/lx8s8/applook/build.yml?label=build&labelColor=232326"></a>
   <img alt="macOS 13+ Apple Silicon & Intel" src="https://img.shields.io/badge/macOS_13%2B-Apple_Silicon_%7C_Intel-3d3d44?labelColor=232326">
   <img alt="Windows x64 & ARM64" src="https://img.shields.io/badge/Windows-x64_%7C_ARM64-3d3d44?labelColor=232326">
+  <img alt="Linux x86_64 & ARM64" src="https://img.shields.io/badge/Linux-x86__64_%7C_ARM64-3d3d44?labelColor=232326">
   <img alt="Pure Rust Core" src="https://img.shields.io/badge/Core-Pure_Rust-ff6a1a?labelColor=232326">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-3d3d44?labelColor=232326"></a>
 </p>
 
 ---
 
-## 対応フォーマット（21+）
+## 対応フォーマット（30+）
 
 | プラットフォーム | 拡張子 | 解析内容 |
 | :--- | :--- | :--- |
@@ -48,12 +49,15 @@
 | **HarmonyOS** | `.hap`, `.hap.1`, `.hsp`, `.app` | Stage/FA メタデータ、**バイナリ `resources.index` (RestoolV2) による実アプリ名解決**、`.app` バンドル＆`.hsp` 共有モジュール、権限・ELF `.so`・アイコン |
 | **Linux / iOS Tweak** | `.deb` | ピュア Rust `ar` + `tar` (`gz`/`xz`/`zst`)：`control` メタデータ、依存関係＆スクリプト警告、**iOS 脱獄 Tweak 検出（MobileSubstrate / Rootless `/var/jb`、`.dylib`＆`.plist` フィルタ）** |
 | **Windows / パッケージ** | `.msix`, `.appx`, `.msixbundle`, `.appxbundle`, `.nupkg`, `.snupkg` | パッケージ名、発行元、バージョン、アーキテクチャ、対象 OS、Capabilities、容量内訳、ロゴアイコン |
+| **コンソールゲーム** | `.pkg` (PS3/PS4/PS5), `.exfat`, `.ffpfsc`, `.nsp`, `.xci`, `.xex`, STFS (`CON`/`LIVE`/`PIRS`), ゲーム `.iso` (PS2/PS3/Xbox 360), 展開フォルダ (PS5 / PS3 / Wii U NUS / Xbox 360 GOD) | **マジックバイトによる `.pkg`/`.iso` 自動判別**（通常 OS ISO には干渉せず）、**2 カラムカバー＋5 タブ専用画面（Info / Files / Images / Trophies / Details）**、PS4/PS5 トロフィー ESFM 復号＆アイコン復元、PS5 `.ffpfsc` ブロック読込、Switch `.nsp`/`.xci`（`prod.keys` による `.cnmt.nca` 解析対応）、1200×630 共有カード PNG 出力＆一括リネーム |
 
-## v0.3.0 主な機能
+## v0.4.0 主な機能
 
-- **2パッケージ Diff 比較モード**：2 つのファイルをドラッグ＆ドロップ（または **Diff…** / `applook-cli --diff old new`）でサイズ増減、署名証明書変更警告、権限・SDK・`.so`・`exported` の差分を一目で確認。
-- **高速アクション**：証明書指紋・ファイル SHA-256 のワンクリックコピー、`.png` アイコン / `.md` 監査レポート / `.json` エクスポート、macOS ウィンドウでのワンクリック **ADB インストール**。
-- **Windows エクスプローラー / RustyFiles サムネイル拡張**：管理者権限不要の HKCU COM 拡張（`applook_thumb.dll`）でフォーマットバッジ付き角丸アプリアイコンを表示。
+- **コンソールゲーム完全対応**：PS5/PS4/PS3/PS2・Switch・Wii U NUS・Xbox 360 をピュア Rust でオフライン解析し、カバーアート、トロフィー復号、ギャラリー、共有カード出力を提供。
+- **Linux フルサポート（GTK/WebKit 依存ゼロ）**：単一バイナリ `applook-linux` で freedesktop サムネイル生成（Nautilus / Dolphin / Thunar / Nemo / RustyFiles）とローカルループバック・プレビューワークベンチを提供。
+- **一括クリーンリネーム＆ロールバックログ**：テンプレート指定（`{title} [{tid}] [v{version}]`）と JSONL 復元ログに対応。
+- **自動アップデート機能（macOS &amp; Windows）**：GitHub Releases チェック、`SHA256SUMS.txt` 検証、ワンクリック更新＆再起動。
+- **クロスプラットフォーム品質向上**：macOS の切替時ホワイトフラッシュ・下部余白を完全解消、Windows 高 DPI 環境の角丸崩れを修正。詳細は [CHANGELOG.md](CHANGELOG.md) を参照。
 
 ---
 
@@ -75,6 +79,14 @@ irm https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-windows
 
 `QuickLook.Plugin.AppLook.qlplugin` の導入と Windows サムネイル拡張（HKCU）の登録を自動で行います。**RustyFiles** の **Settings › DirectLook › Space opens QuickLook** を有効にしてください。
 
+### Linux（管理者権限不要、`x86_64` &amp; `arm64`）
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-linux.sh | bash
+```
+
+`~/.local` にバイナリ・MIME・freedesktop サムネイル生成器・Dolphin 右クリックメニューを導入します（ソースビルド：`--from-source`、アンインストール：`--uninstall`）。
+
 ---
 
 ## CLI デバッグ＆テスト
@@ -82,6 +94,7 @@ irm https://raw.githubusercontent.com/lx8s8/applook/main/scripts/install-windows
 ```bash
 cargo run -p applook-cli -- /path/to/app.apk --json --html /tmp/preview.html --md /tmp/report.md --icon /tmp/icon.png
 cargo run -p applook-cli -- --diff /path/to/old.apk /path/to/new.apk --html /tmp/diff.html
+cargo run -p applook-cli -- --batch-rename /path/to/games --pattern "{title} [{tid}] [v{version}]"
 cargo test --workspace
 ```
 

@@ -4,7 +4,7 @@ cask "applook" do
 
   url "https://github.com/lx8s8/applook/releases/download/v#{version}/AppLook-macOS-universal.dmg"
   name "AppLook"
-  desc "Cross-platform Quick Look previewer & deep inspector for APK, AAB, IPA, HAP, MSIX"
+  desc "Cross-platform Quick Look previewer & deep inspector for APK, IPA, HAP, MSIX, and console game packages"
   homepage "https://github.com/lx8s8/applook"
 
   depends_on macos: ">= :ventura"
