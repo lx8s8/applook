@@ -46,6 +46,46 @@ fn main() {
         return;
     }
 
+    if args[0] == "--precache-switch" {
+        if args.len() < 2 {
+            eprintln!("Usage: applook-linux --precache-switch <dir>");
+            process::exit(2);
+        }
+        let dir = thumbnailer::decode_input_uri(&args[1]);
+        if !dir.is_dir() {
+            eprintln!("目录不存在: {}", dir.display());
+            process::exit(1);
+        }
+        let report = applook_core::switch_cache::precache_switch_directory(&dir);
+        println!(
+            "已预缓存 {}/{} 款 Switch 游戏封面（扫描 {} 个文件）",
+            report.cached_count, report.matched_titles, report.total_files
+        );
+        return;
+    }
+
+    if args[0] == "--import-prod-keys" {
+        if args.len() < 2 {
+            eprintln!("Usage: applook-linux --import-prod-keys <prod.keys>");
+            process::exit(2);
+        }
+        let src = thumbnailer::decode_input_uri(&args[1]);
+        match applook_core::formats::game_switch::import_prod_keys(&src) {
+            Ok(st) => {
+                println!(
+                    "已校验并导入 prod.keys（{} 组应用密钥）→ {}",
+                    st.app_key_count,
+                    st.path.unwrap_or_default()
+                );
+            }
+            Err(e) => {
+                eprintln!("导入 prod.keys 失败: {e}");
+                process::exit(1);
+            }
+        }
+        return;
+    }
+
     let mut diff_mode = false;
     let mut dump_html: Option<String> = None;
     let mut lang: Option<String> = None;
@@ -192,6 +232,8 @@ fn print_usage() {
            applook-linux <package_path> [--lang <locale>] [--port <port>] [--no-open]\n  \
            applook-linux --diff <old_pkg> <new_pkg> [--lang <locale>] [--no-open]\n  \
            applook-linux --thumbnail <input_uri_or_path> <output.png> [size]\n  \
+           applook-linux --precache-switch <dir>\n  \
+           applook-linux --import-prod-keys <prod.keys>\n  \
            applook-linux <package_path> --dump-html <out.html> [--lang <locale>]\n  \
            applook-thumbnailer <input_uri_or_path> <output.png> [size]",
         env!("CARGO_PKG_VERSION")

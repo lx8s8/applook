@@ -59,7 +59,7 @@ namespace QuickLook.Plugin.AppLook
             get
             {
                 var v = Assembly.GetExecutingAssembly().GetName().Version;
-                return v != null ? $"{v.Major}.{v.Minor}.{v.Build}" : "0.4.2";
+                return v != null ? $"{v.Major}.{v.Minor}.{v.Build}" : "0.4.3";
             }
         }
 

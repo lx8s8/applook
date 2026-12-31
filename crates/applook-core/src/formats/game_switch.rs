@@ -4,9 +4,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 
 use roxmltree::Document;
 
@@ -301,7 +300,101 @@ pub fn inspect_switch_xci(path: &Path, info: &mut PackageInfo) {
     finalize_common_game_fields(path, info, game);
 }
 
-/// 极速提取 Switch 图标（仅当本地存在 prod.keys 或容器内有明文图片时返回）
+/// 从 Switch `.nsp` / `.xci` 容器按条目路径提取原始字节（供全平台内联预览与单文件提取复用）
+pub fn extract_switch_entry_bytes(path: &Path, entry_path: &str) -> Option<Vec<u8>> {
+    let mut file = File::open(path).ok()?;
+    let file_len = file.seek(SeekFrom::End(0)).ok()?;
+    file.seek(SeekFrom::Start(0)).ok()?;
+    let mut head = [0u8; 0x200];
+    let n = file.read(&mut head).ok()?;
+    let entries = if n >= 16 && &head[0..4] == PFS0_MAGIC {
+        parse_pfs0_entries(&mut file, 0, file_len)?
+    } else if n >= 0x200 && &head[0x100..0x104] == XCI_MAGIC {
+        let mut hfs0_off = u64_le(&head, 0x130);
+        if hfs0_off == 0 || hfs0_off + 16 > file_len {
+            hfs0_off = 0x10000;
+        }
+        let roots = parse_hfs0_entries(&mut file, hfs0_off, file_len, None);
+        let mut out = Vec::new();
+        for r in &roots {
+            out.extend(parse_hfs0_entries(&mut file, r.abs_off, file_len, Some(&r.name)));
+        }
+        out
+    } else {
+        return None;
+    };
+
+    let norm_want = entry_path.trim().trim_start_matches('/').replace('\\', "/");
+    let target = entries
+        .iter()
+        .find(|e| e.name.replace('\\', "/").eq_ignore_ascii_case(&norm_want))?;
+    if target.size == 0 || target.size > 64 * 1024 * 1024 {
+        return None;
+    }
+    read_slice(&mut file, target.abs_off, target.size as usize)
+}
+
+/// 极速提取 Switch 图标（支持完整路径：同目录 prod.keys、容器内嵌图片、以及按 *.cnmt.xml / .tik / 文件名 / 父目录命中本地缓存）
+pub fn extract_switch_icon_from_path(path: &Path, max_size: u32) -> Option<Vec<u8>> {
+    let file = File::open(path).ok()?;
+    let path_str = path.to_string_lossy();
+    extract_switch_icon_from_reader(BufReader::new(file), &path_str, max_size)
+}
+
+/// 极速提取 Switch 包的 16 位 Title ID（按 *.cnmt.xml -> .tik -> 文件名 -> 父目录顺序，无需解密全包）
+pub fn extract_switch_title_id_from_path(path: &Path) -> Option<String> {
+    if let Ok(mut file) = File::open(path) {
+        if let Ok(file_len) = file.seek(SeekFrom::End(0)) {
+            if file.seek(SeekFrom::Start(0)).is_ok() {
+                let mut head = [0u8; 0x200];
+                if let Ok(n) = file.read(&mut head) {
+                    let entries = if n >= 16 && &head[0..4] == PFS0_MAGIC {
+                        parse_pfs0_entries(&mut file, 0, file_len)
+                    } else if n >= 0x200 && &head[0x100..0x104] == XCI_MAGIC {
+                        let mut hfs0_off = u64_le(&head, 0x130);
+                        if hfs0_off == 0 || hfs0_off + 16 > file_len {
+                            hfs0_off = 0x10000;
+                        }
+                        let roots = parse_hfs0_entries(&mut file, hfs0_off, file_len, None);
+                        let mut out = Vec::new();
+                        for r in &roots {
+                            out.extend(parse_hfs0_entries(
+                                &mut file,
+                                r.abs_off,
+                                file_len,
+                                Some(&r.name),
+                            ));
+                        }
+                        Some(out)
+                    } else {
+                        None
+                    };
+                    if let Some(ref es) = entries {
+                        if let Some(tid) = extract_title_id_from_cnmt_xml(&mut file, es) {
+                            return Some(tid);
+                        }
+                        if let Some(tid) = extract_title_id_from_tickets(&mut file, es) {
+                            return Some(tid);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+        if let Some(tid) = extract_switch_title_id_from_text(stem) {
+            return Some(tid);
+        }
+    }
+    if let Some(parent_name) = path.parent().and_then(|p| p.file_name()).and_then(|s| s.to_str()) {
+        if let Some(tid) = extract_switch_title_id_from_text(parent_name) {
+            return Some(tid);
+        }
+    }
+    None
+}
+
+/// 极速提取 Switch 图标（按 prod.keys 解密 -> 容器内嵌明文封面 -> 本地磁盘缓存依次回退）
 pub fn extract_switch_icon_from_reader<R: Read + Seek>(
     mut reader: R,
     file_name: &str,
@@ -347,12 +440,27 @@ pub fn extract_switch_icon_from_reader<R: Read + Seek>(
     }
 
     // 兜底：若已通过 AppLook 缓存过该 Switch Title ID 的官方封面图，则直接复用本地磁盘缓存
-    let mut tid = extract_title_id_from_tickets(&mut reader, &entries);
+    // 依次从明文 *.cnmt.xml、*.tik、文件名及父目录提取 Title ID，修复无 [TID] 文件名无法命中缓存的问题
+    let mut tid = extract_title_id_from_cnmt_xml(&mut reader, &entries);
     if tid.is_none() {
-        tid = extract_switch_title_id_from_text(file_name);
+        tid = extract_title_id_from_tickets(&mut reader, &entries);
+    }
+    if tid.is_none() {
+        let p = Path::new(file_name);
+        if let Some(name_only) = p.file_name().and_then(|s| s.to_str()) {
+            tid = extract_switch_title_id_from_text(name_only);
+        }
+        if tid.is_none() {
+            if let Some(parent_name) = p.parent().and_then(|x| x.file_name()).and_then(|s| s.to_str()) {
+                tid = extract_switch_title_id_from_text(parent_name);
+            }
+        }
+        if tid.is_none() {
+            tid = extract_switch_title_id_from_text(file_name);
+        }
     }
     if let Some(tid_s) = tid {
-        if let Some(icon_raw) = load_cached_switch_icon_bytes(&tid_s) {
+        if let Some(icon_raw) = crate::switch_cache::load_cached_switch_icon_bytes(&tid_s) {
             return normalize_icon_to_png(&icon_raw, target_px);
         }
     }
@@ -672,8 +780,41 @@ fn is_switch_embedded_cover_entry(e: &FsEntry) -> bool {
     true
 }
 
-fn is_switch_title_id(s: &str) -> bool {
-    s.len() == 16 && s.chars().all(|c| c.is_ascii_hexdigit())
+pub(crate) fn is_switch_title_id(s: &str) -> bool {
+    s.len() == 16
+        && s.chars().all(|c| c.is_ascii_hexdigit())
+        && !s.bytes().all(|b| b == b'0')
+        && !s.bytes().all(|b| b.eq_ignore_ascii_case(&b'F'))
+}
+
+/// 从容器内明文 `*.cnmt.xml` 极速提取 16 位 Title ID（供缩略图与批量预缓存复用）
+fn extract_title_id_from_cnmt_xml<R: Read + Seek>(r: &mut R, entries: &[FsEntry]) -> Option<String> {
+    for e in entries {
+        if !e.name.to_ascii_lowercase().ends_with(".cnmt.xml") || e.size == 0 || e.size >= 256 * 1024 {
+            continue;
+        }
+        let raw = read_slice(r, e.abs_off, e.size as usize)?;
+        let xml = std::str::from_utf8(&raw).ok()?;
+        let doc = Document::parse(xml).ok()?;
+        // 仅取顶层或 ContentMeta 下的 Id，避免误读 Content 子节点里的 32 位 NCA Id
+        for node in doc.descendants().filter(|n| n.is_element() && n.tag_name().name() == "Id") {
+            let parent_is_content = node
+                .parent_element()
+                .is_some_and(|p| p.tag_name().name() == "Content");
+            if parent_is_content {
+                continue;
+            }
+            let text = node.text().map(str::trim).unwrap_or("");
+            let clean = text
+                .trim_start_matches("0x")
+                .trim_start_matches("0X")
+                .to_ascii_uppercase();
+            if is_switch_title_id(&clean) {
+                return Some(clean);
+            }
+        }
+    }
+    None
 }
 
 fn parse_switch_bracket_version(tag: &str) -> Option<String> {
@@ -786,97 +927,12 @@ pub(crate) fn switch_base_title_id_candidates(tid: &str) -> Vec<String> {
     out
 }
 
-static SWITCH_CACHE_DIR_OVERRIDE: OnceLock<PathBuf> = OnceLock::new();
-
-/// 注册外部指定的 Switch 封面/元数据缓存目录（供 Windows Shell AppContainer 缩略图 DLL 注入真实绝对路径）
-pub fn set_switch_cache_dir(dir: PathBuf) {
-    let _ = SWITCH_CACHE_DIR_OVERRIDE.set(dir);
-}
-
-/// 返回 AppLook 本地 Switch 图集/元数据缓存候选根目录列表
-fn switch_cache_roots() -> Vec<PathBuf> {
-    let mut roots = Vec::new();
-    if let Some(ov) = SWITCH_CACHE_DIR_OVERRIDE.get() {
-        roots.push(ov.clone());
-    }
-    if let Ok(env_dir) = std::env::var("APPLOOK_SWITCH_CACHE_DIR") {
-        let trimmed = env_dir.trim();
-        if !trimmed.is_empty() {
-            roots.push(PathBuf::from(trimmed));
-        }
-    }
-    #[cfg(target_os = "windows")]
-    {
-        if let Ok(local) = std::env::var("LOCALAPPDATA") {
-            roots.push(PathBuf::from(local).join("AppLook").join("cache").join("switch"));
-        }
-        if let Ok(prof) = std::env::var("USERPROFILE") {
-            roots.push(
-                PathBuf::from(prof)
-                    .join("AppData")
-                    .join("Local")
-                    .join("AppLook")
-                    .join("cache")
-                    .join("switch"),
-            );
-        }
-    }
-    #[cfg(target_os = "macos")]
-    {
-        if let Ok(home) = std::env::var("HOME") {
-            roots.push(
-                PathBuf::from(home)
-                    .join("Library")
-                    .join("Caches")
-                    .join("AppLook")
-                    .join("switch"),
-            );
-        }
-    }
-    if let Ok(xdg) = std::env::var("XDG_CACHE_HOME") {
-        if !xdg.trim().is_empty() {
-            roots.push(PathBuf::from(xdg).join("applook").join("switch"));
-        }
-    }
-    if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
-        roots.push(PathBuf::from(home).join(".cache").join("applook").join("switch"));
-    }
-    roots
-}
-
-fn find_cached_switch_dir(tid: &str) -> Option<PathBuf> {
-    let roots = switch_cache_roots();
-    let cands = switch_base_title_id_candidates(tid);
-    for root in &roots {
-        for cand in &cands {
-            let dir = root.join(cand);
-            if dir.is_dir() {
-                return Some(dir);
-            }
-        }
-    }
-    None
-}
-
-fn load_cached_switch_icon_bytes(tid: &str) -> Option<Vec<u8>> {
-    let dir = find_cached_switch_dir(tid)?;
-    for name in ["icon.jpg", "icon.png"] {
-        let p = dir.join(name);
-        if let Ok(bytes) = fs::read(&p) {
-            if bytes.len() >= 128 {
-                return Some(bytes);
-            }
-        }
-    }
-    None
-}
-
 /// 从 AppLook 本地缓存目录读取先前联网保存的 Switch 官方封面、横幅、截图与元数据（纯离线零延迟）
 fn apply_cached_switch_metadata(info: &mut PackageInfo, game: &mut GamePackageInfo) {
     let Some(tid) = game.title_id.as_deref() else {
         return;
     };
-    let Some(dir) = find_cached_switch_dir(tid) else {
+    let Some((_, dir)) = crate::switch_cache::find_cached_switch_dir(tid) else {
         return;
     };
 
@@ -884,7 +940,7 @@ fn apply_cached_switch_metadata(info: &mut PackageInfo, game: &mut GamePackageIn
     for name in ["icon.jpg", "icon.png"] {
         let p = dir.join(name);
         if let Ok(bytes) = fs::read(&p) {
-            if bytes.len() >= 128 {
+            if crate::switch_cache::is_valid_image_bytes(&bytes) {
                 info.icon_png_bytes = Some(bytes.clone());
                 if let Some(m) = encode_media_image("cover.jpg", &bytes, 1024) {
                     game.media_images.push(m);
@@ -1034,17 +1090,76 @@ struct SwitchKeys {
     titlekek: HashMap<u8, [u8; 16]>,
 }
 
-/// 按标准搜索路径加载用户自备 prod.keys 文件（兼容 Windows USERPROFILE 与主流模拟器目录）
-fn load_user_prod_keys(target_path: &Path) -> Option<SwitchKeys> {
+/// 跨平台 `prod.keys` 探测与校验结果（供 macOS / Windows / Linux / CLI 统一展示与诊断）
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProdKeysStatus {
+    pub found: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_path: Option<String>,
+    pub header_key_valid: bool,
+    pub app_key_count: usize,
+    pub title_kek_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// 返回当前平台推荐的 `prod.keys` 默认导入保存路径
+pub fn default_prod_keys_path() -> Option<PathBuf> {
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            let trimmed = appdata.trim();
+            if !trimmed.is_empty() {
+                return Some(PathBuf::from(trimmed).join("AppLook").join("prod.keys"));
+            }
+        }
+        crate::switch_cache::real_home_dir().map(|h| {
+            h.join("AppData")
+                .join("Roaming")
+                .join("AppLook")
+                .join("prod.keys")
+        })
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
+            let trimmed = xdg.trim();
+            if !trimmed.is_empty() {
+                return Some(PathBuf::from(trimmed).join("applook").join("prod.keys"));
+            }
+        }
+        crate::switch_cache::real_home_dir().map(|h| h.join(".config").join("applook").join("prod.keys"))
+    }
+}
+
+/// 汇总本机所有 `prod.keys` 候选路径
+fn prod_keys_candidates(target_path: Option<&Path>) -> Vec<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Ok(env_p) = std::env::var("APPLOOK_PROD_KEYS") {
-        candidates.push(PathBuf::from(env_p));
-    }
-    if let Some(parent) = target_path.parent() {
-        candidates.push(parent.join("prod.keys"));
-        if let Some(grand) = parent.parent() {
-            candidates.push(grand.join("prod.keys"));
+        if !env_p.trim().is_empty() {
+            candidates.push(PathBuf::from(env_p));
         }
+    }
+    if let Some(tp) = target_path {
+        if let Some(parent) = tp.parent() {
+            candidates.push(parent.join("prod.keys"));
+            if let Some(grand) = parent.parent() {
+                candidates.push(grand.join("prod.keys"));
+            }
+        }
+    }
+    if let Some(def) = default_prod_keys_path() {
+        candidates.push(def);
+    }
+    if let Some(h) = crate::switch_cache::real_home_dir() {
+        candidates.push(h.join(".switch").join("prod.keys"));
+        candidates.push(h.join(".config").join("applook").join("prod.keys"));
+        candidates.push(h.join("Library").join("Application Support").join("AppLook").join("prod.keys"));
+        candidates.push(h.join(".local").join("share").join("yuzu").join("keys").join("prod.keys"));
+        candidates.push(h.join(".config").join("Ryujinx").join("system").join("prod.keys"));
     }
     for env_key in ["HOME", "USERPROFILE"] {
         if let Ok(home) = std::env::var(env_key) {
@@ -1069,11 +1184,10 @@ fn load_user_prod_keys(target_path: &Path) -> Option<SwitchKeys> {
     if let Ok(local) = std::env::var("LOCALAPPDATA") {
         candidates.push(PathBuf::from(local).join("AppLook").join("prod.keys"));
     }
+    candidates
+}
 
-    let content = candidates
-        .into_iter()
-        .find_map(|p| fs::read_to_string(p).ok())?;
-
+fn parse_prod_keys_text(content: &str) -> Option<SwitchKeys> {
     let mut header_key: Option<[u8; 32]> = None;
     let mut kaek_app: HashMap<u8, [u8; 16]> = HashMap::new();
     let mut titlekek: HashMap<u8, [u8; 16]> = HashMap::new();
@@ -1108,6 +1222,73 @@ fn load_user_prod_keys(target_path: &Path) -> Option<SwitchKeys> {
         kaek_app,
         titlekek,
     })
+}
+
+/// 探测本机当前 `prod.keys` 状态（返回命中路径、默认保存路径及解析出的密钥数量）
+pub fn prod_keys_status() -> ProdKeysStatus {
+    let default_path = default_prod_keys_path().map(|p| p.display().to_string());
+    for cand in prod_keys_candidates(None) {
+        if let Ok(content) = fs::read_to_string(&cand) {
+            if let Some(ks) = parse_prod_keys_text(&content) {
+                return ProdKeysStatus {
+                    found: true,
+                    path: Some(cand.display().to_string()),
+                    default_path,
+                    header_key_valid: true,
+                    app_key_count: ks.kaek_app.len(),
+                    title_kek_count: ks.titlekek.len(),
+                    error: None,
+                };
+            }
+        }
+    }
+    ProdKeysStatus {
+        found: false,
+        path: None,
+        default_path,
+        header_key_valid: false,
+        app_key_count: 0,
+        title_kek_count: 0,
+        error: None,
+    }
+}
+
+/// 校验并原子导入用户选择的 `prod.keys` 至当前平台标准路径（防止误导入无效文件覆盖已有密钥）
+pub fn import_prod_keys(src: &Path) -> Result<ProdKeysStatus, String> {
+    let raw = fs::read(src).map_err(|e| format!("无法读取密钥文件: {e}"))?;
+    if raw.len() > 2 * 1024 * 1024 {
+        return Err("文件体积过大，不是合法的 Switch prod.keys".to_string());
+    }
+    let text = std::str::from_utf8(&raw)
+        .map_err(|_| "文件不是有效的 UTF-8 文本格式 prod.keys".to_string())?;
+    let parsed = parse_prod_keys_text(text)
+        .ok_or_else(|| "文件中缺少合法的 64 位十六进制 header_key，请确认选择的是正确的 prod.keys".to_string())?;
+
+    let dst = default_prod_keys_path()
+        .ok_or_else(|| "无法确定当前用户配置目录".to_string())?;
+    crate::switch_cache::save_file_atomically(&dst, &raw)?;
+
+    Ok(ProdKeysStatus {
+        found: true,
+        path: Some(dst.display().to_string()),
+        default_path: Some(dst.display().to_string()),
+        header_key_valid: true,
+        app_key_count: parsed.kaek_app.len(),
+        title_kek_count: parsed.titlekek.len(),
+        error: None,
+    })
+}
+
+/// 按标准搜索路径加载用户自备 prod.keys 文件（兼容 Windows USERPROFILE 与主流模拟器目录）
+fn load_user_prod_keys(target_path: &Path) -> Option<SwitchKeys> {
+    for cand in prod_keys_candidates(Some(target_path)) {
+        if let Ok(content) = fs::read_to_string(cand) {
+            if let Some(ks) = parse_prod_keys_text(&content) {
+                return Some(ks);
+            }
+        }
+    }
+    None
 }
 
 fn try_decrypt_switch_control<R: Read + Seek>(

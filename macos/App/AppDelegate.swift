@@ -98,11 +98,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         swap(&self.webView, &self.standbyWebView)
     }
 
-    /// 接收预览页 JS 回传的分享卡片 PNG 数据，实现 macOS 原生保存与图片剪贴板写入
+    /// 接收预览页 JS 统一宿主消息（applookHost）与兼容消息，分发全套桌面端高级能力
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.name == "applookCard",
-              let body = message.body as? [String: Any],
-              let action = body["action"] as? String,
+        if message.name == "applookHost", let body = message.body as? [String: Any], let type = body["type"] as? String {
+            switch type {
+            case "applook:card":
+                handleCardExportMessage(body)
+            case "applook:fetch_switch_meta":
+                if let tid = body["titleId"] as? String, !tid.isEmpty {
+                    handleSwitchMetadataRequest(titleId: tid, from: message.webView)
+                }
+            case "applook:preview_entry":
+                if let entryPath = body["entryPath"] as? String, !entryPath.isEmpty {
+                    handlePreviewGameEntry(entryPath: entryPath, from: message.webView)
+                }
+            case "applook:extract_entry":
+                if let entryPath = body["entryPath"] as? String, !entryPath.isEmpty {
+                    handleExtractGameEntry(entryPath: entryPath)
+                }
+            case "applook:export_images":
+                handleBatchExportGameImages()
+            case "applook:export_trophy_icons":
+                handleBatchExportTrophyIcons()
+            default:
+                break
+            }
+            return
+        }
+
+        if message.name == "applookSwitch",
+           let body = message.body as? [String: Any],
+           let tid = body["titleId"] as? String,
+           !tid.isEmpty
+        {
+            handleSwitchMetadataRequest(titleId: tid, from: message.webView)
+            return
+        }
+
+        if message.name == "applookCard", let body = message.body as? [String: Any] {
+            handleCardExportMessage(body)
+        }
+    }
+
+    private func handleCardExportMessage(_ body: [String: Any]) {
+        guard let action = body["action"] as? String,
               let b64 = body["base64"] as? String,
               let data = Data(base64Encoded: b64)
         else { return }
@@ -115,6 +154,150 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             pb.clearContents()
             pb.writeObjects([img])
             statusLabel.stringValue = isZh ? "✓ 已复制分享卡片图片到剪贴板" : "✓ Card image copied to clipboard"
+        }
+    }
+
+    /// 后台调用统一 Rust 引擎提取并格式化游戏包单个条目，推送至预览抽屉
+    private func handlePreviewGameEntry(entryPath: String, from targetWebView: WKWebView?) {
+        guard let fileURL = currentFileURL else { return }
+        let gen = loadGeneration
+        weak var wv = targetWebView ?? webView
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let json = AppLookBridge.previewGameEntryJSON(for: fileURL, entryPath: entryPath) else { return }
+            DispatchQueue.main.async {
+                guard let self, self.loadGeneration == gen, let view = wv else { return }
+                let script = "if (window.__applookShowEntryPreview) window.__applookShowEntryPreview(\(json));"
+                view.evaluateJavaScript(script, completionHandler: nil)
+            }
+        }
+    }
+
+    /// 弹出保存面板并提取游戏包内单个原始条目至磁盘
+    private func handleExtractGameEntry(entryPath: String) {
+        guard let fileURL = currentFileURL else { return }
+        let suggestedName = URL(fileURLWithPath: entryPath).lastPathComponent
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = suggestedName.isEmpty ? "entry.bin" : suggestedName
+        guard panel.runModal() == .OK, let dest = panel.url else { return }
+
+        statusLabel.stringValue = isZh ? "正在提取 \(suggestedName)…" : "Extracting \(suggestedName)…"
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let data = AppLookBridge.extractGameEntryData(for: fileURL, entryPath: entryPath)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                guard let data else {
+                    self.showAlert(
+                        title: self.isZh ? "提取失败" : "Extract Failed",
+                        message: self.isZh ? "该条目暂不支持直接提取（可能已加密或超限）。" : "Unable to extract this entry."
+                    )
+                    return
+                }
+                do {
+                    try data.write(to: dest)
+                    self.statusLabel.stringValue = (self.isZh ? "✓ 已提取至：" : "✓ Extracted: ") + dest.lastPathComponent
+                } catch {
+                    self.showAlert(title: self.isZh ? "保存失败" : "Save Failed", message: error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    /// 选择目录并批量导出当前游戏包的全部媒体图集
+    private func handleBatchExportGameImages() {
+        guard let fileURL = currentFileURL else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.message = isZh ? "选择保存全部游戏图集的文件夹" : "Choose folder to export all images"
+        guard panel.runModal() == .OK, let outDir = panel.url else { return }
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let cnt = AppLookBridge.exportGameImages(for: fileURL, to: outDir)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if cnt > 0 {
+                    self.statusLabel.stringValue = self.isZh
+                        ? "✓ 已导出 \(cnt) 张图片至 \(outDir.lastPathComponent)"
+                        : "✓ Exported \(cnt) images → \(outDir.lastPathComponent)"
+                } else {
+                    self.statusLabel.stringValue = self.isZh ? "无可导出图片" : "No images exported"
+                }
+            }
+        }
+    }
+
+    /// 选择目录并批量导出当前 PS4/PS5 PKG 的全部高清奖杯图标
+    private func handleBatchExportTrophyIcons() {
+        guard let fileURL = currentFileURL else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.message = isZh ? "选择保存全部奖杯图标的文件夹" : "Choose folder to export trophy icons"
+        guard panel.runModal() == .OK, let outDir = panel.url else { return }
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let cnt = AppLookBridge.exportTrophyIcons(for: fileURL, to: outDir)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if cnt > 0 {
+                    self.statusLabel.stringValue = self.isZh
+                        ? "✓ 已导出 \(cnt) 个奖杯图标至 \(outDir.lastPathComponent)"
+                        : "✓ Exported \(cnt) trophy icons → \(outDir.lastPathComponent)"
+                } else {
+                    self.statusLabel.stringValue = self.isZh ? "未找到可导出奖杯图标" : "No trophy icons exported"
+                }
+            }
+        }
+    }
+
+    /// 后台调用统一 Rust 缓存引擎拉取并落盘 Switch 官方封面/图集/元数据，分段渐进回推至预览页面
+    private func handleSwitchMetadataRequest(titleId: String, from targetWebView: WKWebView?) {
+        let gen = loadGeneration
+        let targetPath = currentFileURL?.path
+        weak var wv = targetWebView ?? webView
+
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            var notifiedFinder = false
+            let pushJson: (String, Bool) -> Void = { json, isFinal in
+                let isFreshDownload = json.contains("\"fromCache\":false")
+                if !notifiedFinder && isFreshDownload {
+                    notifiedFinder = true
+                    let proc = Process()
+                    proc.executableURL = URL(fileURLWithPath: "/usr/bin/qlmanage")
+                    proc.arguments = ["-r", "cache"]
+                    proc.standardOutput = Pipe()
+                    proc.standardError = Pipe()
+                    try? proc.run()
+                }
+                DispatchQueue.main.async {
+                    guard let self, self.loadGeneration == gen, let view = wv else { return }
+                    let script = "if (window.__applookApplySwitchMeta) window.__applookApplySwitchMeta(\(json));"
+                    view.evaluateJavaScript(script, completionHandler: nil)
+                    if let p = targetPath {
+                        NSWorkspace.shared.noteFileSystemChanged(p)
+                    }
+                    if isFinal {
+                        self.statusLabel.stringValue = self.isZh
+                            ? "✓ Switch 官方封面与图集已缓存 (\(titleId))"
+                            : "✓ Switch cover & artwork cached (\(titleId))"
+                    }
+                }
+            }
+
+            if let fullJson = AppLookBridge.fetchSwitchMetadataJSON(
+                titleId: titleId,
+                iconOnly: false,
+                timeoutMs: 6500,
+                onPartial: { partialJson in
+                    pushJson(partialJson, false)
+                }
+            ) {
+                pushJson(fullJson, true)
+            }
         }
     }
 
@@ -161,6 +344,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         appMenu.addItem(
             withTitle: s.menuImportProdKeys,
             action: #selector(importSwitchProdKeys),
+            keyEquivalent: ""
+        )
+        let precacheTitle = AppLookBridge.shellStrings()?.menuPrecacheSwitch
+            ?? (isZh ? "批量预缓存 Switch 封面目录…" : "Pre-cache Switch Covers Folder…")
+        appMenu.addItem(
+            withTitle: precacheTitle,
+            action: #selector(precacheSwitchCoversDirectory),
             keyEquivalent: ""
         )
         appMenu.addItem(
@@ -356,7 +546,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     private func makeWebView() -> WKWebView {
         let config = WKWebViewConfiguration()
+        config.userContentController.add(self, name: "applookHost")
         config.userContentController.add(self, name: "applookCard")
+        config.userContentController.add(self, name: "applookSwitch")
         let wv = WKWebView(frame: .zero, configuration: config)
         // 关闭 WebKit 默认纯白背景绘制，避免深色模式或切页瞬间闪白帧
         wv.setValue(false, forKey: "drawsBackground")
@@ -552,7 +744,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         associationWC?.window?.center()
     }
 
-    /// 引导用户选择自备 Switch prod.keys 并复制到 ~/.config/applook/prod.keys（绝不内置任何密钥）
+    /// 引导用户选择自备 Switch prod.keys 并经 Rust 核心校验合法性后原子写入标准配置目录（绝不内置任何密钥）
     @objc private func importSwitchProdKeys() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
@@ -563,26 +755,69 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             : "Select your Switch prod.keys file (for offline .nsp / .xci title & icon parsing)"
         guard panel.runModal() == .OK, let src = panel.url else { return }
 
-        let dstDir = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config/applook", isDirectory: true)
-        let dstFile = dstDir.appendingPathComponent("prod.keys")
-        do {
-            try FileManager.default.createDirectory(at: dstDir, withIntermediateDirectories: true)
-            if FileManager.default.fileExists(atPath: dstFile.path) {
-                try FileManager.default.removeItem(at: dstFile)
-            }
-            try FileManager.default.copyItem(at: src, to: dstFile)
-            statusLabel.stringValue = isZh
-                ? "✓ 已导入 prod.keys 至 ~/.config/applook/prod.keys"
-                : "✓ Imported prod.keys to ~/.config/applook/prod.keys"
-            if let cur = currentFileURL {
-                previewFile(cur)
-            }
-        } catch {
+        guard let status = AppLookBridge.importProdKeys(from: src) else {
             showAlert(
                 title: isZh ? "导入 prod.keys 失败" : "Import Failed",
-                message: error.localizedDescription
+                message: isZh ? "无法调用核心校验模块。" : "Core validation unavailable."
             )
+            return
+        }
+        if let err = status.error, !err.isEmpty {
+            showAlert(
+                title: isZh ? "导入 prod.keys 失败" : "Import Failed",
+                message: err
+            )
+            return
+        }
+        let savedPath = status.path ?? "~/.config/applook/prod.keys"
+        statusLabel.stringValue = isZh
+            ? "✓ 已校验并导入 prod.keys（\(status.appKeyCount) 组应用密钥）→ \(savedPath)"
+            : "✓ Verified & imported prod.keys (\(status.appKeyCount) app keys) → \(savedPath)"
+        if let cur = currentFileURL {
+            previewFile(cur)
+        }
+    }
+
+    /// 选择包含 Switch .nsp/.xci 的目录并批量预缓存官方封面与图集
+    @objc private func precacheSwitchCoversDirectory() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.message = isZh
+            ? "选择要批量预缓存 Switch 封面与图集的文件夹"
+            : "Select a folder containing Switch .nsp / .xci files to pre-cache covers"
+        guard panel.runModal() == .OK, let dir = panel.url else { return }
+
+        statusLabel.stringValue = isZh
+            ? "正在扫描并预缓存 Switch 封面：\(dir.lastPathComponent)…"
+            : "Pre-caching Switch covers in \(dir.lastPathComponent)…"
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let report = AppLookBridge.precacheSwitchDirectory(dir)
+            if let r = report, r.cachedCount > 0 {
+                // 批量预缓存新封面后异步刷新 Quick Look 缩略图缓存，让 Finder 立即显示新封面
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: "/usr/bin/qlmanage")
+                proc.arguments = ["-r", "cache"]
+                proc.standardOutput = Pipe()
+                proc.standardError = Pipe()
+                try? proc.run()
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let r = report {
+                    NSWorkspace.shared.noteFileSystemChanged(dir.path)
+                    self.statusLabel.stringValue = self.isZh
+                        ? "✓ 已预缓存 \(r.cachedCount)/\(r.matchedTitles) 款 Switch 游戏封面（扫描 \(r.totalFiles) 个文件）"
+                        : "✓ Pre-cached \(r.cachedCount)/\(r.matchedTitles) Switch titles (\(r.totalFiles) files)"
+                    if let cur = self.currentFileURL {
+                        self.previewFile(cur)
+                    }
+                } else {
+                    self.statusLabel.stringValue = self.isZh ? "预缓存 Switch 封面失败" : "Switch cover pre-cache failed"
+                }
+            }
         }
     }
 

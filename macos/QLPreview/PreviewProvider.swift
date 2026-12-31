@@ -8,6 +8,8 @@ final class PreviewProvider: QLPreviewProvider, QLPreviewingController {
         let fileURL = request.fileURL
         let customCSS = AppLookBridge.loadCustomCSS()
 
+        // Quick Look 扩展运行在系统禁网沙箱中，AppLookBridge 会自动定位真实用户共享缓存 ~/Library/Caches/AppLook/switch，
+        // 若宿主 App 或批量预缓存已落盘，此处 0ms 纯离线直接内联全套封面、横幅、截图与官方元数据
         guard let html = AppLookBridge.renderHTML(for: fileURL, customCSS: customCSS),
               let data = html.data(using: .utf8)
         else {

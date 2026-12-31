@@ -1,5 +1,4 @@
 import AppKit
-import CryptoKit
 import Foundation
 
 /// GitHub Release 资产条目
@@ -43,7 +42,7 @@ final class UpdateManager: NSObject, URLSessionDownloadDelegate {
 
     /// 当前安装版本号（读取 Info.plist `CFBundleShortVersionString`）
     var currentVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.4.2"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.4.3"
     }
 
     var skippedTag: String? {
@@ -51,7 +50,7 @@ final class UpdateManager: NSObject, URLSessionDownloadDelegate {
         set { UserDefaults.standard.set(newValue, forKey: skippedTagKey) }
     }
 
-    /// 后台检测是否有新版本（manual = false 时受 12h 节流与跳过版本约束）
+    /// 后台检测是否有新版本（manual = false 时受 12h 节流与跳过版本约束；核心请求、JSON 解析与 SemVer 对比委托给 Rust 统一更新引擎）
     func checkForUpdates(manual: Bool, completion: @escaping (UpdateCheckResult) -> Void) {
         if !manual {
             let last = UserDefaults.standard.double(forKey: lastCheckKey)
@@ -60,70 +59,45 @@ final class UpdateManager: NSObject, URLSessionDownloadDelegate {
             }
         }
 
-        let apiStr = ProcessInfo.processInfo.environment["APPLOOK_UPDATE_API"]
-            ?? "https://api.github.com/repos/\(repo)/releases/latest"
-        guard let url = URL(string: apiStr) else {
-            completion(.failed("Invalid update API URL"))
-            return
-        }
-
-        var req = URLRequest(url: url, timeoutInterval: 12)
-        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        req.setValue("AppLook/\(currentVersion) macOS", forHTTPHeaderField: "User-Agent")
-        req.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
-
-        URLSession.shared.dataTask(with: req) { [weak self] data, response, error in
+        let curVer = currentVersion
+        let targetRepo = repo
+        DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let self else { return }
-            if let error {
-                DispatchQueue.main.async { completion(.failed(error.localizedDescription)) }
+            guard let res = AppLookBridge.checkUpdate(currentVersion: curVer, repo: targetRepo) else {
+                DispatchQueue.main.async { completion(.failed("Update engine unavailable")) }
                 return
             }
-            if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
-                DispatchQueue.main.async { completion(.failed("GitHub API HTTP \(http.statusCode)")) }
-                return
-            }
-            guard let data,
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let tag = json["tag_name"] as? String, !tag.isEmpty
-            else {
-                DispatchQueue.main.async { completion(.failed("Invalid release metadata")) }
+            guard res.ok, let tag = res.tag, !tag.isEmpty else {
+                DispatchQueue.main.async { completion(.failed(res.error ?? "Update check failed")) }
                 return
             }
 
             UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: self.lastCheckKey)
-
-            let name = (json["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? tag
-            let body = (json["body"] as? String) ?? ""
-            let htmlURL = (json["html_url"] as? String).flatMap(URL.init(string:))
-                ?? URL(string: "https://github.com/\(self.repo)/releases/tag/\(tag)")!
-
-            var assets: [ReleaseAsset] = []
-            if let rawAssets = json["assets"] as? [[String: Any]] {
-                for a in rawAssets {
-                    if let aname = a["name"] as? String,
-                       let urlStr = a["browser_download_url"] as? String,
-                       let aurl = URL(string: urlStr)
-                    {
-                        let sz = (a["size"] as? NSNumber)?.int64Value ?? 0
-                        assets.append(ReleaseAsset(name: aname, downloadURL: aurl, size: sz))
-                    }
-                }
+            let htmlURL = res.htmlUrl.flatMap(URL.init(string:))
+                ?? URL(string: "https://github.com/\(targetRepo)/releases/tag/\(tag)")!
+            let assets: [ReleaseAsset] = res.assets.compactMap { a in
+                guard let u = URL(string: a.downloadUrl) else { return nil }
+                return ReleaseAsset(name: a.name, downloadURL: u, size: a.size)
             }
-
-            let info = ReleaseInfo(tag: tag, name: name, body: body, htmlURL: htmlURL, assets: assets)
-            let newer = Self.isNewer(tag, than: self.currentVersion)
+            let info = ReleaseInfo(
+                tag: tag,
+                name: res.name ?? tag,
+                body: res.body ?? "",
+                htmlURL: htmlURL,
+                assets: assets
+            )
 
             DispatchQueue.main.async {
-                if newer {
+                if res.hasUpdate {
                     if !manual && self.skippedTag == tag {
                         return
                     }
                     completion(.available(info))
                 } else {
-                    completion(.upToDate(current: self.currentVersion, latest: tag))
+                    completion(.upToDate(current: curVer, latest: tag))
                 }
             }
-        }.resume()
+        }
     }
 
     /// 下载通用 ZIP、校验 SHA-256、解压并拉起脱离父进程的原地覆盖与重启脚本
@@ -156,14 +130,12 @@ final class UpdateManager: NSObject, URLSessionDownloadDelegate {
             }
 
             // 1. 拉取 SHA256SUMS.txt（若发布包含该校验文件）
-            var expectedSha256: String?
+            var shaSumsText: String?
             if let shaAsset {
                 DispatchQueue.main.async {
                     onStatus(isZh ? "正在获取校验信息…" : "Fetching checksums…")
                 }
-                if let shaText = try? String(contentsOf: shaAsset.downloadURL, encoding: .utf8) {
-                    expectedSha256 = Self.extractExpectedSha256(from: shaText, assetName: zipAsset.name)
-                }
+                shaSumsText = try? String(contentsOf: shaAsset.downloadURL, encoding: .utf8)
             }
 
             // 2. 流式下载安装包并上报进度
@@ -178,17 +150,23 @@ final class UpdateManager: NSObject, URLSessionDownloadDelegate {
                     DispatchQueue.main.async { onError(err.localizedDescription) }
                 case .success(let zipURL):
                     DispatchQueue.global(qos: .userInitiated).async {
-                        // 3. 严格校验 SHA-256
-                        if let expected = expectedSha256 {
+                        // 3. 委托 Rust 统一流式 SHA-256 引擎校验安装包完整性
+                        if let sums = shaSumsText {
                             DispatchQueue.main.async {
                                 onStatus(isZh ? "正在校验安装包完整性…" : "Verifying checksum…")
                             }
-                            guard let actual = Self.computeFileSHA256(url: zipURL),
-                                  actual.caseInsensitiveCompare(expected) == .orderedSame
-                            else {
+                            let verified = AppLookBridge.verifyFileSha256Sums(
+                                fileURL: zipURL,
+                                assetName: zipAsset.name,
+                                sumsText: sums
+                            )
+                            if verified?.ok != true {
                                 try? FileManager.default.removeItem(at: tmpDir)
                                 DispatchQueue.main.async {
-                                    onError(isZh ? "安装包完整性校验失败，已中止更新。" : "Checksum verification failed. Update aborted.")
+                                    onError(
+                                        verified?.error
+                                            ?? (isZh ? "安装包完整性校验失败，已中止更新。" : "Checksum verification failed. Update aborted.")
+                                    )
                                 }
                                 return
                             }
@@ -409,71 +387,6 @@ final class UpdateManager: NSObject, URLSessionDownloadDelegate {
     /// 对 Shell 参数执行安全的单引号转义
     private static func shellQuote(_ s: String) -> String {
         "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
-    }
-
-    /// 从 SHA256SUMS.txt 文本中提取指定文件名的预期 SHA-256 哈希
-    private static func extractExpectedSha256(from text: String, assetName: String) -> String? {
-        for rawLine in text.components(separatedBy: .newlines) {
-            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !line.isEmpty else { continue }
-            let parts = line.split(whereSeparator: { $0.isWhitespace })
-            if parts.count >= 2 {
-                let hash = String(parts[0])
-                let file = String(parts[1]).trimmingCharacters(in: CharacterSet(charactersIn: "*"))
-                if file == assetName && hash.count == 64 {
-                    return hash
-                }
-            }
-        }
-        return nil
-    }
-
-    /// 分块流式计算本地文件 SHA-256 十六进制摘要
-    private static func computeFileSHA256(url: URL) -> String? {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
-        defer { try? handle.close() }
-        var hasher = SHA256()
-        while autoreleasepool(invoking: {
-            let chunk = handle.readData(ofLength: 256 * 1024)
-            if chunk.isEmpty { return false }
-            hasher.update(data: chunk)
-            return true
-        }) {}
-        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
-    }
-
-    /// 语义化版本号对比（例如 v0.4.0 > v0.3.1；v0.4.0 > v0.4.0-pre2 > v0.4.0-pre1）
-    static func isNewer(_ latest: String, than current: String) -> Bool {
-        let a = parseVersion(latest)
-        let b = parseVersion(current)
-        let n = max(a.count, b.count)
-        for i in 0..<n {
-            let av = i < a.count ? a[i] : 0
-            let bv = i < b.count ? b[i] : 0
-            if av != bv { return av > bv }
-        }
-        return false
-    }
-
-    /// 将语义化版本号解析为可比较的整数数组（区分预发布与正式版）
-    private static func parseVersion(_ raw: String) -> [Int] {
-        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if s.lowercased().hasPrefix("v") { s.removeFirst() }
-        let pieces = s.split(separator: "-", maxSplits: 1)
-        let core = String(pieces.first ?? "")
-        var out = core.split(separator: ".").map { part -> Int in
-            let digits = part.prefix(while: { $0.isNumber })
-            return Int(digits) ?? 0
-        }
-        while out.count < 3 { out.append(0) }
-        if pieces.count > 1 {
-            out.append(0)
-            let preDigits = String(pieces[1]).filter { $0.isNumber }
-            out.append(Int(preDigits) ?? 0)
-        } else {
-            out.append(1)
-        }
-        return out
     }
 }
 

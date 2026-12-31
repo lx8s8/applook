@@ -4,5 +4,11 @@
 <dict>
 	<key>com.apple.security.app-sandbox</key>
 	<true/>
+	<key>com.apple.security.temporary-exception.files.home-relative-path.read-only</key>
+	<array>
+		<string>/Library/Caches/AppLook/</string>
+		<string>/.config/applook/</string>
+		<string>/.switch/</string>
+	</array>
 </dict>
 </plist>

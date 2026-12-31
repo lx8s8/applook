@@ -15,44 +15,20 @@ struct AssociableFormat {
 enum FileAssociationManager {
     private static let backupDefaultsKey = "AppLook.PreviousDefaultHandlers"
 
-    static let allFormats: [AssociableFormat] = [
-        // Android
-        AssociableFormat(ext: "apk", group: "Android", title: ".apk (Android 安装包)", fallbackUTIs: ["com.google.android.apk", "public.archive.apk"], isMobileDefault: true),
-        AssociableFormat(ext: "aab", group: "Android", title: ".aab (Android App Bundle)", fallbackUTIs: ["com.google.android.aab"], isMobileDefault: true),
-        AssociableFormat(ext: "apkm", group: "Android", title: ".apkm (APKMirror 分包)", fallbackUTIs: ["com.applook.android.apkm"], isMobileDefault: true),
-        AssociableFormat(ext: "apks", group: "Android", title: ".apks (Split APKs)", fallbackUTIs: ["com.applook.android.apks"], isMobileDefault: true),
-        AssociableFormat(ext: "xapk", group: "Android", title: ".xapk (XAPK 整合包)", fallbackUTIs: ["com.applook.android.xapk"], isMobileDefault: true),
-        AssociableFormat(ext: "aar", group: "Android", title: ".aar (Android Library 归档)", fallbackUTIs: ["com.google.android.aar"], isMobileDefault: false),
-
-        // Apple
-        AssociableFormat(ext: "ipa", group: "Apple", title: ".ipa (iOS 安装包)", fallbackUTIs: ["com.apple.itunes.ipa"], isMobileDefault: true),
-        AssociableFormat(ext: "tipa", group: "Apple", title: ".tipa (TrollStore iOS 包)", fallbackUTIs: ["com.opa334.trollstore.tipa"], isMobileDefault: true),
-        AssociableFormat(ext: "mobileprovision", group: "Apple", title: ".mobileprovision (描述文件)", fallbackUTIs: ["com.apple.mobileprovision"], isMobileDefault: false),
-        AssociableFormat(ext: "provisionprofile", group: "Apple", title: ".provisionprofile (macOS 描述文件)", fallbackUTIs: ["com.apple.provisionprofile"], isMobileDefault: false),
-        AssociableFormat(ext: "xcarchive", group: "Apple", title: ".xcarchive (Xcode 归档)", fallbackUTIs: ["com.apple.xcode.archive"], isMobileDefault: false),
-
-        // HarmonyOS
-        AssociableFormat(ext: "hap", group: "HarmonyOS", title: ".hap (鸿蒙应用包)", fallbackUTIs: ["com.huawei.harmonyos.hap"], isMobileDefault: true),
-        AssociableFormat(ext: "hsp", group: "HarmonyOS", title: ".hsp (鸿蒙动态共享包)", fallbackUTIs: ["com.huawei.harmonyos.hsp"], isMobileDefault: false),
-
-        // Developer / Installer
-        AssociableFormat(ext: "deb", group: "Developer / Installer", title: ".deb (Debian / iOS Tweak 包)", fallbackUTIs: ["org.debian.deb-archive"], isMobileDefault: false),
-        AssociableFormat(ext: "pkg", group: "Developer / Installer", title: ".pkg (macOS 安装包 / PS3·PS4·PS5 游戏包)", fallbackUTIs: ["com.apple.installer-package-archive"], isMobileDefault: false),
-
-        // Console Games (PlayStation / Switch / Xbox)
-        AssociableFormat(ext: "nsp", group: "Console Games", title: ".nsp (Nintendo Switch 安装包)", fallbackUTIs: ["com.applook.game.nsp"], isMobileDefault: false),
-        AssociableFormat(ext: "xci", group: "Console Games", title: ".xci (Nintendo Switch 卡带镜像)", fallbackUTIs: ["com.applook.game.xci"], isMobileDefault: false),
-        AssociableFormat(ext: "exfat", group: "Console Games", title: ".exfat (PS5 exFAT 游戏镜像)", fallbackUTIs: ["com.applook.game.exfat"], isMobileDefault: false),
-        AssociableFormat(ext: "ffpfsc", group: "Console Games", title: ".ffpfsc (PS5 压缩游戏镜像)", fallbackUTIs: ["com.applook.game.ffpfsc"], isMobileDefault: false),
-        AssociableFormat(ext: "xex", group: "Console Games", title: ".xex (Xbox 360 可执行文件)", fallbackUTIs: ["com.applook.game.xex"], isMobileDefault: false),
-
-        // Windows & Packages
-        AssociableFormat(ext: "msix", group: "Windows / 包", title: ".msix (Windows 应用包)", fallbackUTIs: ["com.microsoft.windows.msix"], isMobileDefault: false),
-        AssociableFormat(ext: "appx", group: "Windows / 包", title: ".appx (Windows 应用包)", fallbackUTIs: ["com.microsoft.windows.appx"], isMobileDefault: false),
-        AssociableFormat(ext: "msixbundle", group: "Windows / 包", title: ".msixbundle (Windows 包集合)", fallbackUTIs: ["com.microsoft.windows.msixbundle"], isMobileDefault: false),
-        AssociableFormat(ext: "appxbundle", group: "Windows / 包", title: ".appxbundle (Windows 包集合)", fallbackUTIs: ["com.microsoft.windows.appxbundle"], isMobileDefault: false),
-        AssociableFormat(ext: "nupkg", group: "Windows / 包", title: ".nupkg (NuGet 包)", fallbackUTIs: ["org.nuget.nupkg"], isMobileDefault: false),
-    ]
+    /// 直接从 Rust 权威格式注册表动态加载 macOS 可关联格式列表（单一数据源，消除跨端扩展名漂移）
+    static var allFormats: [AssociableFormat] {
+        AppLookBridge.supportedFormats()
+            .filter { $0.macosAssociable }
+            .map {
+                AssociableFormat(
+                    ext: $0.ext,
+                    group: $0.group,
+                    title: $0.title,
+                    fallbackUTIs: $0.macosUtis,
+                    isMobileDefault: $0.mobileDefault
+                )
+            }
+    }
 
     /// 解析当前系统对该扩展名生效的全部候选 UTType
     static func contentTypes(for format: AssociableFormat) -> [UTType] {

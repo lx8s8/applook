@@ -47,6 +47,13 @@ struct RenameReq {
     apply: bool,
 }
 
+/// 文件条目内联预览请求 JSON 载荷
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EntryPreviewReq {
+    entry_path: String,
+}
+
 /// 重命名响应 JSON 载荷
 #[derive(Serialize)]
 struct RenameResp {
@@ -521,9 +528,53 @@ fn handle_connection(
             }
         }
         ("GET", "/api/check-update") => {
-            let resp = check_github_release();
+            let lang = state
+                .lock()
+                .ok()
+                .map(|g| applook_core::i18n::Lang::resolve(g.lang.as_deref()))
+                .unwrap_or_else(applook_core::i18n::Lang::detect_system);
+            let resp = check_github_release(lang);
             let json = serde_json::to_vec(&resp).unwrap_or_else(|_| b"{}".to_vec());
             write_response(&mut stream, "200 OK", "application/json; charset=utf-8", &json, None);
+        }
+        ("GET", "/api/switch-meta") => {
+            let tid = req.query.get("tid").map(String::as_str).unwrap_or("").trim();
+            if tid.len() == 16 && tid.chars().all(|c| c.is_ascii_hexdigit()) {
+                if let Some(meta) = applook_core::switch_cache::fetch_switch_metadata(tid) {
+                    let payload = meta.to_frontend_payload();
+                    let json = serde_json::to_vec(&payload).unwrap_or_else(|_| b"{}".to_vec());
+                    write_response(&mut stream, "200 OK", "application/json; charset=utf-8", &json, None);
+                } else {
+                    write_response(&mut stream, "404 Not Found", "application/json; charset=utf-8", b"{}", None);
+                }
+            } else {
+                write_response(
+                    &mut stream,
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    b"{\"error\":\"invalid title id\"}",
+                    None,
+                );
+            }
+        }
+        ("POST", "/api/entry-preview") => {
+            let idx = req.query.get("i").and_then(|s| s.parse::<usize>().ok());
+            match handle_entry_preview_api(&req.body, state, idx) {
+                Ok(json) => write_response(&mut stream, "200 OK", "application/json; charset=utf-8", &json, None),
+                Err(e) => write_response(&mut stream, "400 Bad Request", "text/plain; charset=utf-8", e.as_bytes(), None),
+            }
+        }
+        ("GET", "/api/entry-download") => {
+            let idx = req.query.get("i").and_then(|s| s.parse::<usize>().ok());
+            let raw_entry = req.query.get("entry").map(String::as_str).unwrap_or("");
+            let entry_path = crate::thumbnailer::percent_decode_to_string(raw_entry);
+            match handle_entry_download_api(state, idx, &entry_path) {
+                Ok((fname, bytes)) => {
+                    let disp = format!("attachment; filename=\"{}\"", sanitize_header_filename(&fname));
+                    write_response(&mut stream, "200 OK", "application/octet-stream", &bytes, Some(&disp));
+                }
+                Err(e) => write_response(&mut stream, "404 Not Found", "text/plain; charset=utf-8", e.as_bytes(), None),
+            }
         }
         ("POST", "/api/rename") => {
             let resp = handle_rename_api(&req.body, state);
@@ -887,107 +938,81 @@ fn handle_undo_api(state: &Arc<Mutex<AppState>>) -> ApiResp {
     }
 }
 
-/// 通过系统 `curl` 按需检测 GitHub Releases 最新版本（无网络或无 curl 时友好提示）
-fn check_github_release() -> ApiResp {
+/// 统一调用 applook-core 引擎提取并格式化当前游戏包单个条目的内联预览 JSON
+fn handle_entry_preview_api(
+    body: &[u8],
+    state: &Arc<Mutex<AppState>>,
+    req_index: Option<usize>,
+) -> Result<Vec<u8>, String> {
+    let req: EntryPreviewReq =
+        serde_json::from_slice(body).map_err(|e| format!("无效的预览参数: {e}"))?;
+    let path = resolve_single_path(state, req_index)?;
+    let lang = state
+        .lock()
+        .ok()
+        .map(|g| applook_core::i18n::Lang::resolve(g.lang.as_deref()))
+        .unwrap_or_else(applook_core::i18n::Lang::detect_system);
+    let payload = applook_core::host_ops::preview_game_entry(&path, &req.entry_path, lang);
+    serde_json::to_vec(&payload).map_err(|e| format!("序列化预览响应失败: {e}"))
+}
+
+/// 统一调用 applook-core 引擎提取当前游戏包内单个原始条目供下载
+fn handle_entry_download_api(
+    state: &Arc<Mutex<AppState>>,
+    req_index: Option<usize>,
+    entry_path: &str,
+) -> Result<(String, Vec<u8>), String> {
+    if entry_path.trim().is_empty() {
+        return Err("缺少条目路径".to_string());
+    }
+    let path = resolve_single_path(state, req_index)?;
+    let bytes = applook_core::host_ops::extract_game_entry_bytes(&path, entry_path)
+        .ok_or_else(|| "该条目不可提取或已加密".to_string())?;
+    let fname = Path::new(entry_path)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("entry.bin")
+        .to_string();
+    Ok((fname, bytes))
+}
+
+/// 委托跨平台 applook-core 更新引擎检测 GitHub Releases 最新版本
+fn check_github_release(lang: applook_core::i18n::Lang) -> ApiResp {
     let current = env!("CARGO_PKG_VERSION");
-    let repo = env::var("APPLOOK_REPO").unwrap_or_else(|_| "lx8s8/applook".to_string());
-    let api_url = format!("https://api.github.com/repos/{repo}/releases/latest");
-    let output = Command::new("curl")
-        .args([
-            "-fsSL",
-            "--max-time",
-            "8",
-            "-H",
-            "Accept: application/vnd.github+json",
-            "-H",
-            "User-Agent: AppLook-Linux",
-            &api_url,
-        ])
-        .output();
-
-    let Ok(out) = output else {
+    let sh = lang.shell_strings();
+    let res = applook_core::updater::check_latest_release(current, None);
+    if !res.ok {
         return ApiResp {
             ok: false,
-            message: "未检测到 curl 命令，无法在线检查更新".to_string(),
+            message: res
+                .error
+                .map(|e| format!("{}: {e}", sh.status_update_failed))
+                .unwrap_or_else(|| sh.status_update_failed.to_string()),
             latest_version: None,
-            release_url: Some(format!("https://github.com/{repo}/releases")),
-            has_update: None,
-        };
-    };
-
-    if !out.status.success() {
-        return ApiResp {
-            ok: false,
-            message: "无法连接 GitHub Releases，请检查网络".to_string(),
-            latest_version: None,
-            release_url: Some(format!("https://github.com/{repo}/releases")),
+            release_url: res.html_url,
             has_update: None,
         };
     }
-
-    let parsed: serde_json::Value = match serde_json::from_slice(&out.stdout) {
-        Ok(v) => v,
-        Err(_) => {
-            return ApiResp {
-                ok: false,
-                message: "解析 GitHub Release 响应失败".to_string(),
-                latest_version: None,
-                release_url: Some(format!("https://github.com/{repo}/releases")),
-                has_update: None,
-            };
-        }
-    };
-
-    let tag = parsed
-        .get("tag_name")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-    let html_url = parsed
-        .get("html_url")
-        .and_then(|v| v.as_str())
-        .map(str::to_string)
-        .unwrap_or_else(|| format!("https://github.com/{repo}/releases"));
-
-    let has_update = is_newer_version(&tag, current);
-    let msg = if has_update {
-        format!("发现新版本 {tag}（当前 v{current}）")
+    let tag = res.tag.unwrap_or_default();
+    let msg = if res.has_update {
+        format!("{} {tag} (v{current})", sh.status_update_available)
     } else {
-        format!("当前已是最新版本 v{current}")
+        format!("{} (v{current})", sh.status_up_to_date)
     };
-
     ApiResp {
         ok: true,
         message: msg,
         latest_version: Some(tag),
-        release_url: Some(html_url),
-        has_update: Some(has_update),
+        release_url: res.html_url,
+        has_update: Some(res.has_update),
     }
 }
 
-/// 语义化版本号对比（判断 remote 是否严格大于 local）
+/// 语义化版本号对比（委托给 applook-core 统一实现，仅单元测试引用）
+#[cfg(test)]
 pub fn is_newer_version(remote: &str, local: &str) -> bool {
-    let parse = |s: &str| -> Vec<u64> {
-        s.trim()
-            .trim_start_matches(['v', 'V'])
-            .split('-')
-            .next()
-            .unwrap_or("")
-            .split('.')
-            .map(|p| p.parse::<u64>().unwrap_or(0))
-            .collect()
-    };
-    let r = parse(remote);
-    let l = parse(local);
-    let max_len = r.len().max(l.len());
-    for i in 0..max_len {
-        let rv = *r.get(i).unwrap_or(&0);
-        let lv = *l.get(i).unwrap_or(&0);
-        if rv != lv {
-            return rv > lv;
-        }
-    }
-    false
+    applook_core::updater::is_newer_version(remote, local)
 }
 
 /// 构建带极简顶栏与双 iframe 无闪烁切换机制的工作台外壳 HTML
@@ -1018,20 +1043,18 @@ fn build_shell_html(token: &str, state: &Arc<Mutex<AppState>>) -> String {
         lang,
         applook_core::i18n::Lang::ZhHans | applook_core::i18n::Lang::ZhHant
     );
-    let t_prev = if is_zh { "上一个 (←)" } else { "Previous (←)" };
-    let t_next = if is_zh { "下一个 (→)" } else { "Next (→)" };
-    let t_rename = if is_zh { "重命名" } else { "Rename" };
-    let t_undo = if is_zh { "撤销" } else { "Undo" };
-    let t_icon = if is_zh { "图标" } else { "Icon" };
-    let t_update = if is_zh { "更新" } else { "Update" };
-    let t_about = if is_zh { "关于" } else { "About" };
-    let t_about_desc = if is_zh {
-        "应用安装包与主机游戏包快速预览工具"
-    } else {
-        "Instant preview & inspector for app and game packages"
-    };
-    let t_about_gh = if is_zh { "访问 GitHub" } else { "Open GitHub" };
-    let t_close = if is_zh { "关闭" } else { "Close" };
+    let sh = lang.shell_strings();
+    let t_prev = sh.btn_prev;
+    let t_next = sh.btn_next;
+    let t_rename = sh.btn_rename;
+    let t_undo = sh.btn_undo;
+    let t_icon = sh.btn_icon;
+    let t_update = sh.btn_update;
+    let t_about = sh.btn_about;
+    let t_about_desc = sh.about_desc;
+    let t_about_gh = sh.about_open_github;
+    let t_close = sh.btn_close;
+    let t_download = sh.link_download;
     let t_title = names.get(current).cloned().unwrap_or_else(|| "AppLook".to_string());
     let names_json = serde_json::to_string(&names).unwrap_or_else(|_| "[]".to_string());
     let ver = env!("CARGO_PKG_VERSION");
@@ -1395,7 +1418,7 @@ fn build_shell_html(token: &str, state: &Arc<Mutex<AppState>>) -> String {
       const r = await res.json();
       let html = r.message || "";
       if (r.has_update && r.release_url) {{
-        html += ' <a href="' + r.release_url + '" target="_blank" rel="noopener">' + (IS_ZH ? "前往下载" : "Download") + '</a>';
+        html += ' <a href="' + r.release_url + '" target="_blank" rel="noopener">' + "{t_download}" + '</a>';
       }}
       showToast(html);
     }} catch (err) {{
@@ -1433,7 +1456,7 @@ fn build_shell_html(token: &str, state: &Arc<Mutex<AppState>>) -> String {
 </script>
 </body>
 </html>"#,
-        html_lang = if is_zh { "zh-CN" } else { "en" },
+        html_lang = sh.html_lang,
         page_title = escape_html(&t_title),
         nav_hidden = if is_diff || names.len() <= 1 { " hidden" } else { "" },
         single_hidden = if is_diff { " hidden" } else { "" },
@@ -1541,6 +1564,22 @@ mod tests {
             srv.token, srv.port
         ));
         assert!(csrf.starts_with("HTTP/1.1 403"));
+
+        // 6. Switch 元数据缓存接口参数校验
+        let bad_tid = send(&format!(
+            "GET /{}/api/switch-meta?tid=not_a_tid HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\r\n",
+            srv.token, srv.port
+        ));
+        assert!(bad_tid.starts_with("HTTP/1.1 400"));
+
+        // 7. 文件条目内联预览接口返回标准 JSON 载荷
+        let prev_body = r#"{"entryPath":"nonexistent.bin"}"#;
+        let entry_prev = send(&format!(
+            "POST /{}/api/entry-preview HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: http://127.0.0.1:{}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+            srv.token, srv.port, srv.port, prev_body.len(), prev_body
+        ));
+        assert!(entry_prev.starts_with("HTTP/1.1 200"));
+        assert!(entry_prev.contains("\"kind\":\"text\""));
 
         srv.stop();
         let _ = fs::remove_dir_all(&dir);

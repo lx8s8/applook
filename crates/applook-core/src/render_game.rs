@@ -51,11 +51,14 @@ pub fn render_game_html(
     }
     html.push_str("</style></head><body>");
 
-    // 主容器（当 Switch 包缺少本地封面时，向前端暴露 Title ID 以触发无阻塞在线封面/图集补齐）
+    // 主容器（当 Switch 包未经 prod.keys 离线解密且尚未完整落盘缓存时，暴露 Title ID 以触发无阻塞拉取或半截缓存续补）
     html.push_str("<div class=\"gp-shell\" id=\"gp-shell\"");
-    if game.console == "Switch" && info.icon_png_base64.is_none() {
+    let switch_decrypted = info.tech_tags.iter().any(|tag| tag == "prod.keys Decrypted");
+    if game.console == "Switch" && !switch_decrypted {
         if let Some(tid) = game.title_id.as_deref() {
-            if tid.len() == 16 && tid.chars().all(|c| c.is_ascii_hexdigit()) {
+            let needs_online_or_resume = info.icon_png_base64.is_none()
+                || !crate::switch_cache::is_switch_cache_complete(tid);
+            if crate::formats::game_switch::is_switch_title_id(tid) && needs_online_or_resume {
                 html.push_str(" data-switch-tid=\"");
                 html.push_str(&escape_html(tid));
                 html.push_str("\" data-tab-images-label=\"");
@@ -1565,28 +1568,90 @@ const GAME_UI_JS: &str = r#"
     if (lbNext) lbNext.style.display = (currentLbIdx >= 0 && galleryImgs.length > 1) ? '' : 'none';
     lb.classList.add('open');
   }
+  // 7.0 统一跨平台前端↔宿主消息桥（兼容 Windows WebView2、macOS WKWebView 与 Linux 本地回环工作台）
+  var isWinHost = !!(window.chrome && window.chrome.webview && window.chrome.webview.postMessage);
+  var isMacHost = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.applookHost);
+  var isMacLegacyCard = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.applookCard);
+  var isMacLegacySwitch = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.applookSwitch);
+  var isLinuxHost = (window.location.protocol === 'http:')
+    && (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost')
+    && /\/preview$/.test(window.location.pathname || '');
+  var hasDesktopHost = isWinHost || isMacHost || isLinuxHost;
+
+  function buildLinuxEndpoint(rel) {
+    var qs = window.location.search || '';
+    var m = qs.match(/[?&]i=(\d+)/);
+    var idxSuffix = m ? ('&i=' + m[1]) : '';
+    if (rel.indexOf('?') >= 0) return rel + idxSuffix;
+    return m ? (rel + '?i=' + m[1]) : rel;
+  }
+
+  function handleLinuxHostMessage(type, payload) {
+    if (type === 'applook:fetch_switch_meta' && typeof fetch === 'function') {
+      fetch(buildLinuxEndpoint('api/switch-meta?tid=' + encodeURIComponent(payload.titleId || '')))
+        .then(function(r) { return r.ok ? r.json() : null; })
+        .then(function(j) { if (j && window.__applookApplySwitchMeta) window.__applookApplySwitchMeta(j); })
+        .catch(function() {});
+      return true;
+    }
+    if (type === 'applook:preview_entry' && typeof fetch === 'function') {
+      fetch(buildLinuxEndpoint('api/entry-preview'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ entryPath: payload.entryPath || '' })
+      })
+        .then(function(r) { return r.ok ? r.json() : null; })
+        .then(function(j) { if (j && window.__applookShowEntryPreview) window.__applookShowEntryPreview(j); })
+        .catch(function() {});
+      return true;
+    }
+    if (type === 'applook:extract_entry') {
+      window.location.href = buildLinuxEndpoint('api/entry-download?entry=' + encodeURIComponent(payload.entryPath || ''));
+      return true;
+    }
+    return false;
+  }
+
+  var AppLookHost = {
+    post: function(type, payload) {
+      var data = payload || {};
+      var msg = { type: type };
+      for (var k in data) {
+        if (Object.prototype.hasOwnProperty.call(data, k)) msg[k] = data[k];
+      }
+      if (isWinHost) {
+        window.chrome.webview.postMessage(JSON.stringify(msg));
+        return true;
+      }
+      if (isMacHost) {
+        window.webkit.messageHandlers.applookHost.postMessage(msg);
+        return true;
+      }
+      if (type === 'applook:card' && isMacLegacyCard) {
+        window.webkit.messageHandlers.applookCard.postMessage(data);
+        return true;
+      }
+      if (type === 'applook:fetch_switch_meta' && isMacLegacySwitch) {
+        window.webkit.messageHandlers.applookSwitch.postMessage(data);
+        return true;
+      }
+      if (isLinuxHost) {
+        return handleLinuxHostMessage(type, data);
+      }
+      return false;
+    }
+  };
+  window.AppLookHost = AppLookHost;
+
   function postToNativeCard(action, dataUrl, fileName) {
     var url = dataUrl || currentCardDataUrl;
     var fname = fileName || currentCardName;
     var b64 = (url || '').replace(/^data:image\/[^;]+;base64,/, '');
-    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.applookCard) {
-      window.webkit.messageHandlers.applookCard.postMessage({
-        action: action,
-        filename: fname,
-        base64: b64
-      });
-      return true;
-    }
-    if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
-      window.chrome.webview.postMessage(JSON.stringify({
-        type: 'applook:card',
-        action: action,
-        filename: fname,
-        base64: b64
-      }));
-      return true;
-    }
-    return false;
+    return AppLookHost.post('applook:card', {
+      action: action,
+      filename: fname,
+      base64: b64
+    });
   }
   function triggerDownload(dataUrl, fileName) {
     if (!dataUrl) return;
@@ -1666,10 +1731,7 @@ const GAME_UI_JS: &str = r#"
   var exportAllImgsBtn = document.getElementById('gp-export-all-imgs');
   if (exportAllImgsBtn) {
     exportAllImgsBtn.addEventListener('click', function() {
-      if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
-        window.chrome.webview.postMessage(JSON.stringify({ type: 'applook:export_images' }));
-        return;
-      }
+      if (AppLookHost.post('applook:export_images')) return;
       for (var i = 0; i < galleryImgs.length; i++) {
         triggerDownload(galleryImgs[i].src, galleryImgs[i].alt || ('image_' + i + '.png'));
       }
@@ -1678,10 +1740,7 @@ const GAME_UI_JS: &str = r#"
   var exportTrIconsBtn = document.getElementById('gp-export-trophy-icons');
   if (exportTrIconsBtn) {
     exportTrIconsBtn.addEventListener('click', function() {
-      if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
-        window.chrome.webview.postMessage(JSON.stringify({ type: 'applook:export_trophy_icons' }));
-        return;
-      }
+      if (AppLookHost.post('applook:export_trophy_icons')) return;
       var trImgs = document.querySelectorAll('.gp-tr-row');
       for (var i = 0; i < trImgs.length; i++) {
         var im = trImgs[i].querySelector('.gp-tr-icon');
@@ -1693,8 +1752,7 @@ const GAME_UI_JS: &str = r#"
     });
   }
 
-  // 7.5 独立桌面端文件条目在线预览与原始单文件提取桥接
-  var hasNativeWebView = !!(window.chrome && window.chrome.webview && window.chrome.webview.postMessage);
+  // 7.5 独立桌面端文件条目在线预览与原始单文件提取桥接（Windows / macOS / Linux 三端统一）
   var fpBox = document.getElementById('gp-file-preview');
   var fpName = document.getElementById('gp-fp-name');
   var fpMeta = document.getElementById('gp-fp-meta');
@@ -1707,11 +1765,8 @@ const GAME_UI_JS: &str = r#"
   }
   if (fpExtract) {
     fpExtract.addEventListener('click', function() {
-      if (!currentPreviewEntry || !hasNativeWebView) return;
-      window.chrome.webview.postMessage(JSON.stringify({
-        type: 'applook:extract_entry',
-        entryPath: currentPreviewEntry
-      }));
+      if (!currentPreviewEntry || !hasDesktopHost) return;
+      AppLookHost.post('applook:extract_entry', { entryPath: currentPreviewEntry });
     });
   }
   window.__applookShowEntryPreview = function(payload) {
@@ -1734,7 +1789,7 @@ const GAME_UI_JS: &str = r#"
     }
     fpBox.hidden = false;
   };
-  if (hasNativeWebView) {
+  if (hasDesktopHost) {
     var allFileRows = document.querySelectorAll('.gp-file-row');
     for (var fr = 0; fr < allFileRows.length; fr++) {
       allFileRows[fr].classList.add('gp-has-host');
@@ -1755,11 +1810,10 @@ const GAME_UI_JS: &str = r#"
           fpBody.appendChild(loading);
         }
         if (fpBox) fpBox.hidden = false;
-        window.chrome.webview.postMessage(JSON.stringify({
-          type: 'applook:preview_entry',
+        AppLookHost.post('applook:preview_entry', {
           entryPath: entryPath,
           size: parseInt(this.getAttribute('data-entry-size') || '0', 10)
-        }));
+        });
       });
     }
   }
@@ -1991,10 +2045,7 @@ const GAME_UI_JS: &str = r#"
         expBtn.className = 'gp-btn gp-btn-sm';
         expBtn.textContent = '⬇ ' + expLabel;
         expBtn.addEventListener('click', function() {
-          if (hasNativeWebView) {
-            window.chrome.webview.postMessage(JSON.stringify({ type: 'applook:export_images' }));
-            return;
-          }
+          if (AppLookHost.post('applook:export_images')) return;
           for (var k = 0; k < galleryImgs.length; k++) triggerDownload(galleryImgs[k].src, galleryImgs[k].alt || ('switch_' + k + '.jpg'));
         });
         bar.appendChild(cntDiv);
@@ -2054,10 +2105,10 @@ const GAME_UI_JS: &str = r#"
 
   var switchTid = shell ? shell.getAttribute('data-switch-tid') : '';
   if (switchTid && switchTid.length === 16) {
-    if (hasNativeWebView) {
-      window.chrome.webview.postMessage(JSON.stringify({ type: 'applook:fetch_switch_meta', titleId: switchTid }));
+    if (AppLookHost.post('applook:fetch_switch_meta', { titleId: switchTid })) {
+      // 已交由当前桌面宿主（Windows / macOS / Linux）统一处理并持久化落盘
     } else if (typeof fetch === 'function') {
-      // 非 WebView2 环境（macOS/Linux）按多候选本体 ID 依次探测封面与元数据，优先使用支持 CORS 的 nlib 图标以便分享卡导出
+      // 纯静态导出 HTML（无宿主环境）：按多候选本体 ID 前端直连兜底，优先使用支持 CORS 的 nlib 图标以便分享卡导出
       var cands = deriveSwitchBaseTids(switchTid);
       var resolvedCoverUrl = '';
       function probeCoverAt(idx) {

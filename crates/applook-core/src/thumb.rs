@@ -100,6 +100,23 @@ pub fn badge_for_name_and_head(file_name: &str, head: &[u8]) -> (&'static str, [
     }
 }
 
+/// 跨平台统一缩略图角标样式 DTO（供 macOS Swift 等原生缩略图绘制器直接复用，消除多端颜色与文案漂移）
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct BadgeStyleInfo {
+    pub text: String,
+    pub rgb: u32,
+}
+
+/// 按磁盘路径返回统一格式胶囊文案与 0xRRGGBB 品牌色
+pub fn badge_style_for_path(path: &Path) -> BadgeStyleInfo {
+    let (text, [r, g, b]) = badge_for_path(path);
+    let rgb = ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
+    BadgeStyleInfo {
+        text: text.to_string(),
+        rgb,
+    }
+}
+
 /// 按磁盘路径返回格式胶囊文案与 RGB 颜色（自动嗅探 `.pkg` / `.iso` / 解包游戏目录魔数）
 pub fn badge_for_path(path: &Path) -> (&'static str, [u8; 3]) {
     if let Some(kind) = detect_kind(path) {

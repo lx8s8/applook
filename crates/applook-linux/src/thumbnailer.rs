@@ -23,7 +23,7 @@ pub fn decode_input_uri(raw: &str) -> PathBuf {
 }
 
 /// 将百分号编码的 URI 路径解码为 UTF-8 字符串
-fn percent_decode_to_string(input: &str) -> String {
+pub fn percent_decode_to_string(input: &str) -> String {
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -63,7 +63,19 @@ pub fn generate_thumbnail(input_raw: &str, output: &Path, size: u32) -> Result<(
     }
 
     let side = if size == 0 { 256 } else { size.clamp(32, 512) };
-    let icon_png = applook_core::extract_icon_png(&path, side).ok().flatten();
+    let mut icon_png = applook_core::extract_icon_png(&path, side).ok().flatten();
+    if icon_png.is_none() {
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .unwrap_or_default();
+        if (ext == "nsp" || ext == "xci")
+            && applook_core::switch_cache::ensure_switch_icon_cached_for_path(&path).is_some()
+        {
+            icon_png = applook_core::extract_icon_png(&path, side).ok().flatten();
+        }
+    }
     let (badge_text, badge_rgb) = applook_core::thumb::badge_for_path(&path);
     let png_bytes =
         applook_core::thumb::compose_thumbnail_png(icon_png.as_deref(), badge_text, badge_rgb, side)?;

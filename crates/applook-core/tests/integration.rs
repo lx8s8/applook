@@ -1482,8 +1482,9 @@ fn test_ps3_npdrm_retail_pkg_decryption() {
 fn test_switch_nsp_xbox360_and_rename_revert() {
     let dir = temp_dir("switch_x360_rename");
 
-    let nsp_path = dir.join("Zelda TOTK [0100F2C0115B6000][v65536].nsp");
-    let cnmt_xml = br#"<ContentMeta><Type>Application</Type><Id>0x0100f2c0115b6000</Id><Version>65536</Version><RequiredSystemVersion>1074266112</RequiredSystemVersion><Content><Type>Control</Type><Id>abcdef0123456789</Id></Content></ContentMeta>"#;
+    // 使用合成占位 Title ID，避免开发机本地已缓存真实游戏元数据时覆盖文件名回退断言
+    let nsp_path = dir.join("Zelda TOTK [0100999988887000][v65536].nsp");
+    let cnmt_xml = br#"<ContentMeta><Type>Application</Type><Id>0x0100999988887000</Id><Version>65536</Version><RequiredSystemVersion>1074266112</RequiredSystemVersion><Content><Type>Control</Type><Id>abcdef0123456789</Id></Content></ContentMeta>"#;
     let strtab = b"meta.cnmt.xml\0abcdef0123456789.nca\0";
     let mut nsp = Vec::new();
     nsp.extend_from_slice(b"PFS0");
@@ -1508,7 +1509,7 @@ fn test_switch_nsp_xbox360_and_rename_revert() {
     assert_eq!(nsp_info.app_name.as_deref(), Some("Zelda TOTK"));
     assert_eq!(
         nsp_info.game.as_ref().unwrap().title_id.as_deref(),
-        Some("0100F2C0115B6000")
+        Some("0100999988887000")
     );
     assert_eq!(nsp_info.game.as_ref().unwrap().files[1].codec.as_deref(), Some("Control"));
 

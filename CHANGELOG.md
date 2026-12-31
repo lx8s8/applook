@@ -2,6 +2,19 @@
 
 All notable changes to **AppLook** are documented in this file.
 
+## [0.4.3] - 2026-12-31
+
+### 新增与改进
+- **跨平台统一 Switch 封面/图集磁盘缓存引擎 (`applook-core::switch_cache` & `net.rs`)**：将 Switch 官方封面、横幅、截图与元数据拉取、Base/Update/DLC 本体映射、多进程唯一临时文件原子落盘、半截缓存自动续补、404 与传输/沙箱错误分离负缓存统一抽象下沉至 Rust 核心；macOS 注入原生 `URLSession` 自动适配系统代理与证书，Linux/CLI 零依赖回退 `curl`，并与 Windows 磁盘缓存布局 100% 兼容。
+- **修复 macOS Switch 缓存共享与缩略图 `*.cnmt.xml` 命中问题**：打通非沙箱宿主 `AppLook.app` 与只读沙箱扩展（`AppLookPreview.appex`、`AppLookThumbnail.appex`）对 `~/Library/Caches/AppLook/switch/` 及 `prod.keys` 的共享读取；修复 `extract_switch_icon_from_reader` 漏读 `*.cnmt.xml` 导致无 `[TitleID]` 文件名无法命中缩略图缓存的问题，并为 macOS 菜单及 Linux/CLI 新增「批量预缓存 Switch 封面目录」能力。
+- **统一前端 ↔ 宿主消息桥与全端高级能力对齐 (`host_ops.rs` & `AppLookHost`)**：在 `applook-core` 统一实现游戏包单条目原始字节提取（扩展支持 PS4/PS5 PKG、Switch `.nsp`/`.xci` 与解包目录）、内联预览格式化（图片 Data URL / JSON 美化 / 文本 / Hex Dump）及全图集批量导出；macOS 独立端与 Linux 工作台全面接通文件内联预览、单文件提取、图集与奖杯图标导出。
+- **跨平台底层架构统一收口**：
+  - 缩略图格式角标与品牌色统一由 `thumb.rs` 单源输出，消除 macOS `ThumbnailProvider.swift` 硬编码漂移；
+  - 抽离统一 GitHub Release 更新检测与流式 `SHA256SUMS.txt` 校验引擎 (`updater.rs`)，macOS 与 Linux 直接复用；
+  - 统一 Switch `prod.keys` 探测、合法性校验与原子导入 (`--import-prod-keys`)；
+  - 建立权威格式注册表 (`formats/registry.rs`) 与 CI 一致性校验脚本 (`scripts/check_formats_sync.py`)，补齐 Windows 独立端关联窗口遗漏的 5 种主机游戏扩展名；
+  - 在 `i18n.rs` 收口桌面壳层 14 国语言公共词条（Linux 工作台升级完整 14 语言），抽离 `windows/Shared/NativeCoreLoader.cs` 消除 Windows 双端底层 DLL 加载重复代码。
+
 ## [0.4.2] - 2026-12-30
 
 ### Added & Improved

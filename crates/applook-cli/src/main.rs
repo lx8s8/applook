@@ -13,9 +13,52 @@ fn main() {
              applook-cli <file_path> [--json] [--html <out.html>] [--md <out.md>] [--icon <out.png>] [--lang <locale>]\n  \
              applook-cli --diff <old_pkg> <new_pkg> [--json] [--html <out.html>] [--lang <locale>]\n  \
              applook-cli --batch-rename <dir_or_file> [--recursive] [--pattern <tpl>] [--log-dir <dir>] [--no-log] [--apply]\n  \
-             applook-cli --revert <applook_rename_*.json> [--apply]"
+             applook-cli --revert <applook_rename_*.json> [--apply]\n  \
+             applook-cli --precache-switch <dir>\n  \
+             applook-cli --import-prod-keys <prod.keys>"
         );
         process::exit(1);
+    }
+
+    // 校验并导入 Switch prod.keys
+    if args[0] == "--import-prod-keys" {
+        if args.len() < 2 {
+            eprintln!("Usage: applook-cli --import-prod-keys <prod.keys>");
+            process::exit(2);
+        }
+        match applook_core::formats::game_switch::import_prod_keys(Path::new(&args[1])) {
+            Ok(st) => {
+                println!(
+                    "已校验并导入 prod.keys（{} 组应用密钥）→ {}",
+                    st.app_key_count,
+                    st.path.unwrap_or_default()
+                );
+            }
+            Err(e) => {
+                eprintln!("导入 prod.keys 失败: {e}");
+                process::exit(1);
+            }
+        }
+        return;
+    }
+
+    // 批量预缓存 Switch 封面与图集
+    if args[0] == "--precache-switch" {
+        if args.len() < 2 {
+            eprintln!("Usage: applook-cli --precache-switch <dir>");
+            process::exit(2);
+        }
+        let dir = Path::new(&args[1]);
+        if !dir.is_dir() {
+            eprintln!("目录不存在: {}", dir.display());
+            process::exit(1);
+        }
+        let report = applook_core::switch_cache::precache_switch_directory(dir);
+        println!(
+            "已预缓存 {}/{} 款 Switch 游戏封面（扫描 {} 个文件）",
+            report.cached_count, report.matched_titles, report.total_files
+        );
+        return;
     }
 
     // 批量 / 单文件重命名模式（默认 Dry-run，传 --apply 执行并写入标准 JSON 历史记录）

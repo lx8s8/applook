@@ -12,7 +12,7 @@
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <ApplicationIcon>Assets\AppLook.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.4.2.0</Version>
+    <Version>0.4.3.0</Version>
     <Authors>AppLook Contributors</Authors>
     <Product>AppLook</Product>
     <Description>AppLook Standalone Package Inspector &amp; Diff Viewer for Windows</Description>
@@ -29,6 +29,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\NativeCoreLoader.cs" Link="NativeCoreLoader.cs" />
     <Compile Include="..\QuickLook.Plugin.AppLook\SwitchMetadataFetcher.cs" Link="SwitchMetadataFetcher.cs" />
   </ItemGroup>
 

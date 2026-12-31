@@ -21,6 +21,7 @@ pub mod harmony_index;
 pub mod harmony;
 pub mod permissions;
 pub mod pkg_xar;
+pub mod registry;
 pub mod rules;
 pub mod windows_pkg;
 

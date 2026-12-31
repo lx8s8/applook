@@ -1304,7 +1304,7 @@ body {{ font-family:'Segoe UI','Microsoft YaHei UI',sans-serif; padding:28px; ba
             const string repoUrl = "https://github.com/lx8s8/applook";
             var s = L10n.Current;
             var verObj = typeof(MainWindow).Assembly.GetName().Version;
-            var ver = verObj != null ? $"{verObj.Major}.{verObj.Minor}.{verObj.Build}" : "0.4.2";
+            var ver = verObj != null ? $"{verObj.Major}.{verObj.Minor}.{verObj.Build}" : "0.4.3";
 
             var bg = ThemeHelper.BrushFromHex(_isDark ? "#1C1D21" : "#F4F5F7");
             var cardBg = ThemeHelper.BrushFromHex(_isDark ? "#26282E" : "#FFFFFF");

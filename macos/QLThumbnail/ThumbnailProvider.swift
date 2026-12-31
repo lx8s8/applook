@@ -36,6 +36,7 @@ final class ThumbnailProvider: QLThumbnailProvider {
         let badge = badgeStyle(for: fileURL)
         let maxSide = UInt32(max(request.maximumSize.width, request.maximumSize.height) * request.scale)
         let targetPx = max(128, min(512, maxSide))
+        // Quick Look 缩略图扩展由内核禁网，此处纯离线极速读取（prod.keys -> 内嵌封面 -> 共享目录 ~/Library/Caches/AppLook/switch）
         let appIcon = AppLookBridge.extractIconImage(for: fileURL, maxSize: targetPx)
 
         // 按正方形主图标画布绘制，彻底消除非正方形拉伸与直角白边
@@ -154,81 +155,10 @@ final class ThumbnailProvider: QLThumbnailProvider {
     }
 
     private func badgeStyle(for url: URL) -> BadgeStyle {
-        let lowerName = url.lastPathComponent.lowercased()
-        if lowerName.hasSuffix(".apk.1") {
-            return BadgeStyle(text: "APK", color: colorFromHex(0x16A34A))
+        if let dto = AppLookBridge.detectBadgeStyle(for: url) {
+            return BadgeStyle(text: dto.text, color: colorFromHex(dto.rgb))
         }
-        if lowerName.hasSuffix(".hap.1") {
-            return BadgeStyle(text: "HAP", color: colorFromHex(0x4338CA))
-        }
-        switch url.pathExtension.lowercased() {
-        case "apk":
-            return BadgeStyle(text: "APK", color: colorFromHex(0x16A34A))
-        case "aab":
-            return BadgeStyle(text: "AAB", color: colorFromHex(0x0D9488))
-        case "apkm":
-            return BadgeStyle(text: "APKM", color: colorFromHex(0x15803D))
-        case "apks":
-            return BadgeStyle(text: "APKS", color: colorFromHex(0x15803D))
-        case "xapk":
-            return BadgeStyle(text: "XAPK", color: colorFromHex(0x15803D))
-        case "ipa":
-            return BadgeStyle(text: "IPA", color: colorFromHex(0x2563EB))
-        case "tipa":
-            return BadgeStyle(text: "TIPA", color: colorFromHex(0x4F46E5))
-        case "xcarchive":
-            return BadgeStyle(text: "ARC", color: colorFromHex(0x7C3AED))
-        case "appex":
-            return BadgeStyle(text: "EXT", color: colorFromHex(0x6366F1))
-        case "mobileprovision", "provisionprofile":
-            return BadgeStyle(text: "PROV", color: colorFromHex(0x0284C7))
-        case "hap":
-            return BadgeStyle(text: "HAP", color: colorFromHex(0x4338CA))
-        case "hsp":
-            return BadgeStyle(text: "HSP", color: colorFromHex(0x4F46E5))
-        case "aar":
-            return BadgeStyle(text: "AAR", color: colorFromHex(0x059669))
-        case "deb":
-            return BadgeStyle(text: "DEB", color: colorFromHex(0xBE123C))
-        case "pkg":
-            if let badge = AppLookBridge.detectBadge(for: url) {
-                switch badge {
-                case "PS5": return BadgeStyle(text: "PS5", color: colorFromHex(0x1D4ED8))
-                case "PS4": return BadgeStyle(text: "PS4", color: colorFromHex(0x2563EB))
-                case "PS3": return BadgeStyle(text: "PS3", color: colorFromHex(0x4F46E5))
-                default: break
-                }
-            }
-            return BadgeStyle(text: "PKG", color: colorFromHex(0x6D28D9))
-        case "nsp":
-            return BadgeStyle(text: "NSP", color: colorFromHex(0xE11D48))
-        case "xci":
-            return BadgeStyle(text: "XCI", color: colorFromHex(0xBE123C))
-        case "exfat":
-            return BadgeStyle(text: "PS5", color: colorFromHex(0x1D4ED8))
-        case "ffpfsc":
-            return BadgeStyle(text: "PFSC", color: colorFromHex(0x1D4ED8))
-        case "xex":
-            return BadgeStyle(text: "X360", color: colorFromHex(0x16A34A))
-        case "iso":
-            if let badge = AppLookBridge.detectBadge(for: url) {
-                switch badge {
-                case "PS3": return BadgeStyle(text: "PS3", color: colorFromHex(0x4F46E5))
-                case "PS2": return BadgeStyle(text: "PS2", color: colorFromHex(0x1E40AF))
-                case "X360": return BadgeStyle(text: "X360", color: colorFromHex(0x16A34A))
-                default: break
-                }
-            }
-            return BadgeStyle(text: "ISO", color: colorFromHex(0x475569))
-        case "msix", "msixbundle":
-            return BadgeStyle(text: "MSIX", color: colorFromHex(0x0284C7))
-        case "appx", "appxbundle":
-            return BadgeStyle(text: "APPX", color: colorFromHex(0x0369A1))
-        case "nupkg", "snupkg":
-            return BadgeStyle(text: "PKG", color: colorFromHex(0xD97706))
-        default:
-            return BadgeStyle(text: "APP", color: colorFromHex(0x475569))
-        }
+        return BadgeStyle(text: "APP", color: colorFromHex(0x475569))
     }
 
     private func colorFromHex(_ rgb: UInt32) -> NSColor {

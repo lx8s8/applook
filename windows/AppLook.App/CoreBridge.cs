@@ -4,6 +4,7 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using AppLook.Shared;
 
 namespace AppLook.App
 {
@@ -12,33 +13,11 @@ namespace AppLook.App
     /// </summary>
     internal static class CoreBridge
     {
-        private const string DllName = "applook_core.dll";
+        private const string DllName = NativeCoreLoader.DllName;
         private static bool _loaded;
         private static string _loadedPath;
         private static string _loadError;
         private static readonly object LoadLock = new object();
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct SYSTEM_INFO
-        {
-            public ushort wProcessorArchitecture;
-            public ushort wReserved;
-            public uint dwPageSize;
-            public IntPtr lpMinimumApplicationAddress;
-            public IntPtr lpMaximumApplicationAddress;
-            public IntPtr dwActiveProcessorMask;
-            public uint dwNumberOfProcessors;
-            public uint dwProcessorType;
-            public uint dwAllocationGranularity;
-            public ushort wProcessorLevel;
-            public ushort wProcessorRevision;
-        }
-
-        [DllImport("kernel32.dll")]
-        private static extern void GetSystemInfo(out SYSTEM_INFO lpSystemInfo);
-
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        private static extern IntPtr LoadLibrary(string lpFileName);
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
         private static extern IntPtr applook_inspect_json(byte[] pathUtf8);
@@ -62,7 +41,25 @@ namespace AppLook.App
         private static extern int applook_export_trophy_icons(byte[] pathUtf8, byte[] outDirUtf8);
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int applook_export_game_images(byte[] pathUtf8, byte[] outDirUtf8);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
         private static extern IntPtr applook_extract_game_entry(byte[] pathUtf8, byte[] entryPathUtf8, out UIntPtr outLen);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern IntPtr applook_preview_game_entry_json(byte[] pathUtf8, byte[] entryPathUtf8, byte[] langUtf8);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern IntPtr applook_prod_keys_status_json();
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern IntPtr applook_import_prod_keys_json(byte[] srcPathUtf8);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern IntPtr applook_supported_formats_json(byte[] langUtf8);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern IntPtr applook_shell_strings_json(byte[] langUtf8);
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
         private static extern void applook_free_string(IntPtr ptr);
@@ -73,17 +70,7 @@ namespace AppLook.App
         public static string LoadedDllPath => _loadedPath;
         public static string LastLoadError => _loadError;
 
-        public static string CurrentArchFolder()
-        {
-            GetSystemInfo(out var si);
-            // PROCESSOR_ARCHITECTURE_ARM64 = 12, PROCESSOR_ARCHITECTURE_AMD64 = 9
-            return si.wProcessorArchitecture switch
-            {
-                12 => "arm64",
-                9 => "x64",
-                _ => IntPtr.Size == 8 ? "x64" : "x86"
-            };
-        }
+        public static string CurrentArchFolder() => NativeCoreLoader.CurrentArchFolder();
 
         public static bool EnsureLoaded()
         {
@@ -132,19 +119,12 @@ namespace AppLook.App
                 // 兼容源码仓库内开发调试
                 candidates.Add(Path.GetFullPath(Path.Combine(exeDir, "..", "..", "QuickLook.Plugin.AppLook", "native", arch, DllName)));
 
-                int lastWin32Err = 0;
-                foreach (var dllPath in candidates)
+                if (NativeCoreLoader.TryLoadFromCandidates(candidates, out var hitPath, out var lastWin32Err))
                 {
-                    if (!File.Exists(dllPath))
-                        continue;
-                    if (LoadLibrary(dllPath) != IntPtr.Zero)
-                    {
-                        _loaded = true;
-                        _loadedPath = dllPath;
-                        _loadError = null;
-                        return true;
-                    }
-                    lastWin32Err = Marshal.GetLastWin32Error();
+                    _loaded = true;
+                    _loadedPath = hitPath;
+                    _loadError = null;
+                    return true;
                 }
 
                 _loadError = lastWin32Err != 0
@@ -298,12 +278,94 @@ namespace AppLook.App
             }
         }
 
+        /// <summary>
+        /// 调用 Rust 统一引擎批量导出游戏包媒体图集至目标目录
+        /// </summary>
+        public static int ExportGameImages(string path, string outDir)
+        {
+            if (!EnsureLoaded() || string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(outDir))
+                return -1;
+            try
+            {
+                return applook_export_game_images(ToNullTerminatedUtf8(path), ToNullTerminatedUtf8(outDir));
+            }
+            catch (EntryPointNotFoundException)
+            {
+                return -1;
+            }
+            catch
+            {
+                return -1;
+            }
+        }
+
+        /// <summary>
+        /// 调用 Rust 统一引擎生成单文件条目内联预览 JSON（兼容老版 DLL 自动回退）
+        /// </summary>
+        public static string PreviewGameEntryJson(string path, string entryPath, string locale = null)
+        {
+            if (!EnsureLoaded() || string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(entryPath))
+                return null;
+            try
+            {
+                var ptr = applook_preview_game_entry_json(
+                    ToNullTerminatedUtf8(path),
+                    ToNullTerminatedUtf8(entryPath),
+                    string.IsNullOrEmpty(locale) ? null : ToNullTerminatedUtf8(locale));
+                return ConsumeUtf8String(ptr);
+            }
+            catch (EntryPointNotFoundException)
+            {
+                return null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public static string ProdKeysStatusJson()
+        {
+            if (!EnsureLoaded()) return null;
+            try { return ConsumeUtf8String(applook_prod_keys_status_json()); }
+            catch { return null; }
+        }
+
+        public static string ImportProdKeysJson(string srcPath)
+        {
+            if (!EnsureLoaded() || string.IsNullOrWhiteSpace(srcPath)) return null;
+            try { return ConsumeUtf8String(applook_import_prod_keys_json(ToNullTerminatedUtf8(srcPath))); }
+            catch { return null; }
+        }
+
+        public static string SupportedFormatsJson(string locale = null)
+        {
+            if (!EnsureLoaded()) return null;
+            try
+            {
+                return ConsumeUtf8String(applook_supported_formats_json(
+                    string.IsNullOrEmpty(locale) ? null : ToNullTerminatedUtf8(locale)));
+            }
+            catch { return null; }
+        }
+
+        public static string ShellStringsJson(string locale = null)
+        {
+            if (!EnsureLoaded()) return null;
+            try
+            {
+                return ConsumeUtf8String(applook_shell_strings_json(
+                    string.IsNullOrEmpty(locale) ? null : ToNullTerminatedUtf8(locale)));
+            }
+            catch { return null; }
+        }
+
         private static string ConsumeUtf8String(IntPtr ptr)
         {
             if (ptr == IntPtr.Zero) return null;
             try
             {
-                return PtrToUtf8String(ptr);
+                return NativeCoreLoader.PtrToUtf8String(ptr);
             }
             finally
             {
@@ -311,24 +373,6 @@ namespace AppLook.App
             }
         }
 
-        private static byte[] ToNullTerminatedUtf8(string s)
-        {
-            var raw = Encoding.UTF8.GetBytes(s ?? string.Empty);
-            var buf = new byte[raw.Length + 1];
-            Buffer.BlockCopy(raw, 0, buf, 0, raw.Length);
-            buf[raw.Length] = 0;
-            return buf;
-        }
-
-        private static string PtrToUtf8String(IntPtr ptr)
-        {
-            int len = 0;
-            while (Marshal.ReadByte(ptr, len) != 0)
-                len++;
-            if (len == 0) return string.Empty;
-            var bytes = new byte[len];
-            Marshal.Copy(ptr, bytes, 0, len);
-            return Encoding.UTF8.GetString(bytes);
-        }
+        private static byte[] ToNullTerminatedUtf8(string s) => NativeCoreLoader.ToNullTerminatedUtf8(s);
     }
 }

@@ -3,15 +3,19 @@
 pub mod diff;
 pub mod ffi;
 pub mod formats;
+pub mod host_ops;
 pub mod i18n;
 pub mod icon;
 pub mod model;
+pub mod net;
 pub mod rename;
 pub mod render;
 pub mod render_game;
+pub mod switch_cache;
 pub mod thumb;
+pub mod updater;
 
-pub use formats::game_switch::set_switch_cache_dir;
+pub use switch_cache::set_switch_cache_dir;
 
 use std::fs::{self, File};
 use std::io::{BufReader, Read};
@@ -248,6 +252,11 @@ pub fn extract_icon_png(path: &Path, max_size: u32) -> Result<Option<Vec<u8>>, S
             .unwrap_or_default();
         if ext_lower == "iso" {
             return Ok(formats::game_disc::extract_game_iso_or_folder_icon(
+                path, max_size,
+            ));
+        }
+        if ext_lower == "nsp" || ext_lower == "xci" {
+            return Ok(formats::game_switch::extract_switch_icon_from_path(
                 path, max_size,
             ));
         }
